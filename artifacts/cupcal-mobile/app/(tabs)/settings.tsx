@@ -1,13 +1,15 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
+import { signOutAccount, submitAccountAuth, watchAuthSession } from '@/services/accountAuth';
 import {
   isSupabaseConfigured,
+  requestPasswordReset,
   supabase,
   supabaseConfigurationMessage,
 } from '@/services/supabase';
@@ -16,7 +18,7 @@ import { useCupCal } from '@/state/AppContext';
 const DISCLAIMER =
   'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.';
 
-type AuthMode = 'sign-in' | 'sign-up';
+type AuthMode = 'sign-in' | 'sign-up' | 'forgot-password';
 
 function SettingRow({
   icon,
@@ -56,7 +58,14 @@ function SettingRow({
 
 export default function SettingsScreen() {
   const colors = useColors();
-  const { bookmarkedIds, clearBookmarks, storageError } = useCupCal();
+  const {
+    bookmarkedIds,
+    bookmarkSyncError,
+    bookmarkSyncStatus,
+    clearBookmarks,
+    retryBookmarkSync,
+    storageError,
+  } = useCupCal();
   const [session, setSession] = useState<Session | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<AuthMode>('sign-in');
@@ -69,38 +78,28 @@ export default function SettingsScreen() {
   useEffect(() => {
     if (!supabase) return;
 
-    let isMounted = true;
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!isMounted) return;
-      setSession(nextSession);
-      setIsCheckingSession(false);
-      setAuthError(null);
+    return watchAuthSession(supabase.auth, {
+      onSession: (nextSession) => {
+        setSession(nextSession);
+        setAuthError(null);
+      },
+      onError: (error) => {
+        setAuthError(error instanceof Error ? error.message : 'Die Sitzung konnte nicht geladen werden.');
+      },
+      onReady: () => setIsCheckingSession(false),
     });
-
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!isMounted) return;
-      if (error) {
-        setAuthError(error.message);
-      } else {
-        setSession(data.session);
-      }
-      setIsCheckingSession(false);
-    });
-
-    return () => {
-      isMounted = false;
-      subscription.unsubscribe();
-    };
   }, []);
 
   const submitAuth = async () => {
     if (!supabase) return;
 
     const normalizedEmail = email.trim();
-    if (!normalizedEmail || !password) {
-      setAuthError('Bitte gib E-Mail-Adresse und Passwort ein.');
+    if (!normalizedEmail || (authMode !== 'forgot-password' && !password)) {
+      setAuthError(
+        authMode === 'forgot-password'
+          ? 'Bitte gib deine E-Mail-Adresse ein.'
+          : 'Bitte gib E-Mail-Adresse und Passwort ein.',
+      );
       setAuthMessage(null);
       return;
     }
@@ -108,36 +107,19 @@ export default function SettingsScreen() {
     setIsSubmittingAuth(true);
     setAuthError(null);
     setAuthMessage(null);
-    try {
-      if (authMode === 'sign-in') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: normalizedEmail,
-          password,
-        });
-        if (error) throw error;
-        setAuthMessage('Du bist angemeldet.');
-      } else {
-        const { data, error } = await supabase.auth.signUp({
-          email: normalizedEmail,
-          password,
-        });
-        if (error) throw error;
-        setAuthMessage(
-          data.session
-            ? 'Dein Konto ist erstellt und du bist angemeldet.'
-            : 'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
-        );
-        setPassword('');
-      }
-    } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
-      );
-    } finally {
-      setIsSubmittingAuth(false);
+    const result = await submitAccountAuth(supabase.auth, {
+      mode: authMode,
+      email: normalizedEmail,
+      password,
+      requestPasswordReset,
+    });
+    if (result.ok) {
+      setAuthMessage(result.message);
+      if (result.clearPassword) setPassword('');
+    } else {
+      setAuthError(result.error);
     }
+    setIsSubmittingAuth(false);
   };
 
   const signOut = async () => {
@@ -146,20 +128,14 @@ export default function SettingsScreen() {
     setIsSubmittingAuth(true);
     setAuthError(null);
     setAuthMessage(null);
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-      setAuthMessage('Du bist abgemeldet.');
-      setPassword('');
-    } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : 'Die Abmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
-      );
-    } finally {
-      setIsSubmittingAuth(false);
+    const result = await signOutAccount(supabase.auth);
+    if (result.ok) {
+      setAuthMessage(result.message);
+      if (result.clearPassword) setPassword('');
+    } else {
+      setAuthError(result.error);
     }
+    setIsSubmittingAuth(false);
   };
 
   const confirmClear = () => {
@@ -239,12 +215,18 @@ export default function SettingsScreen() {
           ) : (
             <>
               <Text style={[styles.accountTitle, { color: colors.foreground }]}>
-                {authMode === 'sign-in' ? 'Bei CupCal anmelden' : 'Konto erstellen'}
+                {authMode === 'sign-in'
+                  ? 'Bei CupCal anmelden'
+                  : authMode === 'sign-up'
+                    ? 'Konto erstellen'
+                    : 'Passwort zurücksetzen'}
               </Text>
               <Text style={[styles.accountSubtitle, { color: colors.mutedForeground }]}>
                 {authMode === 'sign-in'
                   ? 'Melde dich mit deinem CupCal-Konto an.'
-                  : 'Erstelle ein Konto mit deiner E-Mail-Adresse.'}
+                  : authMode === 'sign-up'
+                    ? 'Erstelle ein Konto mit deiner E-Mail-Adresse.'
+                    : 'Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.'}
               </Text>
               <TextInput
                 accessibilityLabel="E-Mail-Adresse"
@@ -265,25 +247,27 @@ export default function SettingsScreen() {
                   { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground },
                 ]}
               />
-              <TextInput
-                accessibilityLabel="Passwort"
-                testID="auth-password-input"
-                autoCapitalize="none"
-                autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'}
-                placeholder="Passwort"
-                placeholderTextColor={colors.mutedForeground}
-                returnKeyType="done"
-                secureTextEntry
-                selectionColor={colors.primary}
-                textContentType={authMode === 'sign-in' ? 'password' : 'newPassword'}
-                value={password}
-                onChangeText={setPassword}
-                onSubmitEditing={() => void submitAuth()}
-                style={[
-                  styles.input,
-                  { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground },
-                ]}
-              />
+              {authMode !== 'forgot-password' ? (
+                <TextInput
+                  accessibilityLabel="Passwort"
+                  testID="auth-password-input"
+                  autoCapitalize="none"
+                  autoComplete={authMode === 'sign-in' ? 'current-password' : 'new-password'}
+                  placeholder="Passwort"
+                  placeholderTextColor={colors.mutedForeground}
+                  returnKeyType="done"
+                  secureTextEntry
+                  selectionColor={colors.primary}
+                  textContentType={authMode === 'sign-in' ? 'password' : 'newPassword'}
+                  value={password}
+                  onChangeText={setPassword}
+                  onSubmitEditing={() => void submitAuth()}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+              ) : null}
               {authError ? (
                 <Text accessibilityRole="alert" style={[styles.authNotice, { color: colors.destructive }]}>
                   {authError}
@@ -304,24 +288,45 @@ export default function SettingsScreen() {
                 <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
                   {isSubmittingAuth
                     ? 'Einen Moment …'
-                    : authMode === 'sign-in'
-                      ? 'Anmelden'
-                      : 'Konto erstellen'}
+                    : authMode === 'forgot-password'
+                      ? 'Link anfordern'
+                      : authMode === 'sign-in'
+                        ? 'Anmelden'
+                        : 'Konto erstellen'}
                 </Text>
               </Pressable>
+              {authMode === 'sign-in' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="forgot-password-button"
+                  disabled={isSubmittingAuth}
+                  onPress={() => {
+                    setAuthMode('forgot-password');
+                    setAuthError(null);
+                    setAuthMessage(null);
+                  }}
+                  style={styles.modeToggle}
+                >
+                  <Text style={[styles.modeToggleText, { color: colors.primary }]}>Passwort vergessen?</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 testID="auth-mode-toggle"
                 disabled={isSubmittingAuth}
                 onPress={() => {
-                  setAuthMode(authMode === 'sign-in' ? 'sign-up' : 'sign-in');
+                  setAuthMode(authMode === 'forgot-password' || authMode === 'sign-up' ? 'sign-in' : 'sign-up');
                   setAuthError(null);
                   setAuthMessage(null);
                 }}
                 style={styles.modeToggle}
               >
                 <Text style={[styles.modeToggleText, { color: colors.primary }]}>
-                  {authMode === 'sign-in' ? 'Noch kein Konto? Registrieren' : 'Schon ein Konto? Anmelden'}
+                  {authMode === 'sign-in'
+                    ? 'Noch kein Konto? Registrieren'
+                    : authMode === 'sign-up'
+                      ? 'Schon ein Konto? Anmelden'
+                      : 'Zurück zur Anmeldung'}
                 </Text>
               </Pressable>
             </>
@@ -340,7 +345,52 @@ export default function SettingsScreen() {
 
         <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>APP</Text>
         <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <SettingRow icon="wifi-off" title="Offline verfügbar" subtitle="Deine Merkliste wird auf diesem Gerät gespeichert." />
+          <SettingRow
+            icon={bookmarkSyncStatus === 'syncing' || bookmarkSyncStatus === 'synced' ? 'refresh-cw' : 'wifi-off'}
+            title={
+              bookmarkSyncStatus === 'syncing'
+                ? 'Favoriten werden abgeglichen'
+                : bookmarkSyncStatus === 'synced'
+                  ? 'Geräteübergreifend verfügbar'
+                  : 'Offline verfügbar'
+            }
+            subtitle={
+              bookmarkSyncStatus === 'syncing'
+                ? 'Deine Favoriten werden mit deinem Konto abgeglichen.'
+                : bookmarkSyncStatus === 'synced'
+                  ? 'Mit deinem Konto synchronisiert und offline gespeichert.'
+                  : bookmarkSyncStatus === 'pending'
+                    ? 'Lokal gespeichert; Abgleich folgt bei Verbindung.'
+                    : 'Deine Merkliste wird auf diesem Gerät gespeichert.'
+            }
+          />
+          {session ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: bookmarkSyncStatus === 'syncing' }}
+              testID="retry-bookmark-sync-button"
+              disabled={bookmarkSyncStatus === 'syncing'}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void retryBookmarkSync();
+              }}
+              style={({ pressed }) => [
+                styles.syncButton,
+                { borderColor: colors.border },
+                pressed && bookmarkSyncStatus !== 'syncing' ? styles.pressed : null,
+                bookmarkSyncStatus === 'syncing' ? styles.disabled : null,
+              ]}
+            >
+              {bookmarkSyncStatus === 'syncing' ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Feather name="refresh-cw" size={15} color={colors.primary} />
+              )}
+              <Text style={[styles.syncButtonText, { color: colors.foreground }]}>
+                {bookmarkSyncStatus === 'syncing' ? 'Abgleich läuft …' : 'Jetzt erneut abgleichen'}
+              </Text>
+            </Pressable>
+          ) : null}
           <SettingRow icon="bookmark" title="Gespeicherte Turniere" subtitle={`${bookmarkedIds.length} in deiner Merkliste`} />
           <SettingRow
             icon="trash-2"
@@ -354,7 +404,11 @@ export default function SettingsScreen() {
           />
         </View>
 
-        {storageError ? <Text style={[styles.error, { color: colors.warning }]}>{storageError}</Text> : null}
+        {storageError || bookmarkSyncError ? (
+          <Text style={[styles.error, { color: colors.warning }]}>
+            {storageError ?? bookmarkSyncError}
+          </Text>
+        ) : null}
 
         <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>ÜBER CUPCAL</Text>
         <View style={[styles.about, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -390,6 +444,17 @@ const styles = StyleSheet.create({
   primaryButtonText: { fontSize: 14, fontWeight: '700' },
   secondaryButton: { minHeight: 44, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 15 },
   secondaryButtonText: { fontSize: 13, fontWeight: '700' },
+  syncButton: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginVertical: 10,
+  },
+  syncButtonText: { fontSize: 13, fontWeight: '700' },
   modeToggle: { minHeight: 40, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   modeToggleText: { fontSize: 12, fontWeight: '700' },
   authNotice: { fontSize: 12, lineHeight: 17, marginTop: 10 },
