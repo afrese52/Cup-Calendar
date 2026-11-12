@@ -2,12 +2,23 @@ import express, { Router, type IRouter, type Request, type Response, type NextFu
 import { z } from "zod";
 import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import { getAdminImportAccess, getSafeUpcomingEvents, parseAdminEmailAllowlist } from "../services/adminImportAccess";
-import { getSupabaseAdmin } from "../services/supabase";
+import {
+  getSupabaseAdmin,
+  ImportHistoryWriteError,
+  listRecentMhtImports,
+  recordMhtImportHistory,
+  upsertMhtEvents,
+} from "../services/supabase";
 import { MAX_MHT_UPLOAD_BYTES } from "../lib/uploadLimits";
 
 const router: IRouter = Router();
 const uploadText = express.text({ type: "text/plain", limit: MAX_MHT_UPLOAD_BYTES });
 const requestBodySchema = z.string().min(1, "Die Datei ist leer.").max(MAX_MHT_UPLOAD_BYTES);
+const IMPORT_HISTORY_LIMIT = 20;
+
+type ImportAdminRequest = Request & {
+  importAdminUser?: { id: string; email: string | null };
+};
 
 class ExistingEventsQueryError extends Error {
   constructor(cause: unknown) {
@@ -17,7 +28,7 @@ class ExistingEventsQueryError extends Error {
 }
 
 async function resolveSignedInUser(req: Request): Promise<
-  | { email: string | null }
+  | { id: string; email: string | null }
   | { error: "unauthenticated" | "unavailable" }
 > {
   const authorization = req.header("authorization") ?? "";
@@ -38,7 +49,7 @@ async function resolveSignedInUser(req: Request): Promise<
       };
     }
     if (!data.user) return { error: "unauthenticated" };
-    return { email: data.user.email ?? null };
+    return { id: data.user.id, email: data.user.email ?? null };
   } catch (error) {
     req.log.error({ err: error }, "Could not verify admin importer session");
     return { error: "unavailable" };
@@ -72,7 +83,19 @@ async function requireImportAdmin(
     });
     return;
   }
+  (req as ImportAdminRequest).importAdminUser = user;
   next();
+}
+
+function getSourceHint(sourceUrl: string | null): string | null {
+  if (!sourceUrl) return null;
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.hostname.slice(0, 255);
+  } catch {
+    return null;
+  }
 }
 
 function parseUploadBody(req: Request, res: Response): string | null {
@@ -211,62 +234,56 @@ router.post(
         return;
       }
 
-      const admin = getSupabaseAdmin();
       const existingIds = await findExistingEventIds(preview.importableEvents.map((event) => event.id));
-      const insertRows = preview.importableEvents
-        .filter((event) => !existingIds.has(event.id))
-        .map((event) => ({
-          id: event.id,
-          title: event.title,
-          description: event.description,
-          poster_url: event.poster_url,
-          region: event.region,
-          game_mode: event.game_mode,
-          team_format: event.team_format,
-          tournament_type: event.tournament_type,
-          start_time: event.start_time,
-          end_time: event.end_time,
-          is_featured: event.is_featured,
-        }));
-
-      if (insertRows.length > 0) {
-        const { error } = await admin.from("fortnite_events").insert(insertRows);
-        if (error) throw error;
+      await upsertMhtEvents(preview.importableEvents);
+      const insertedCount = preview.importableEvents.filter((event) => !existingIds.has(event.id)).length;
+      const updatedCount = preview.importableEvents.length - insertedCount;
+      const adminUser = (req as ImportAdminRequest).importAdminUser;
+      if (!adminUser?.email) {
+        throw new Error("Die Admin-Anmeldung enthält keine Konto-E-Mail-Adresse.");
       }
-
-      let updatedCount = 0;
-      for (const event of preview.importableEvents) {
-        if (!existingIds.has(event.id)) continue;
-        const { error } = await admin
-          .from("fortnite_events")
-          .update({
-            title: event.title,
-            region: event.region,
-            game_mode: event.game_mode,
-            team_format: event.team_format,
-            tournament_type: event.tournament_type,
-            start_time: event.start_time,
-            end_time: event.end_time,
-          })
-          .eq("id", event.id);
-        if (error) throw error;
-        updatedCount += 1;
-      }
+      const skippedCount = preview.warningCount + preview.skippedPastCount;
+      await recordMhtImportHistory({
+        adminUserId: adminUser.id,
+        adminEmail: adminUser.email,
+        sourceHint: getSourceHint(preview.sourceUrl),
+        insertedCount,
+        updatedCount,
+        skippedCount,
+      });
 
       res.json({
-        importedCount: insertRows.length + updatedCount,
-        insertedCount: insertRows.length,
+        importedCount: preview.importableEvents.length,
+        insertedCount,
         updatedCount,
         skippedWarningCount: preview.warningCount,
         skippedPastCount: preview.skippedPastCount,
+        skippedCount,
       });
     } catch (error) {
-      req.log.error({ err: error }, "MHT schedule import failed");
+      req.log.error("MHT schedule import failed");
+      if (error instanceof ImportHistoryWriteError) {
+        res.status(503).json({
+          error: "Die Termine wurden gespeichert, aber der Historieneintrag fehlt. Bitte wende dich an die Administration, bevor du erneut importierst.",
+        });
+        return;
+      }
       res.status(503).json({
         error: "Der Import konnte nicht vollständig abgeschlossen werden. Prüfe die Termine und starte den Import bei Bedarf erneut.",
       });
     }
   },
 );
+
+router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, res): Promise<void> => {
+  try {
+    const entries = await listRecentMhtImports(IMPORT_HISTORY_LIMIT);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ entries });
+  } catch (error) {
+    req.log.error({ err: error }, "Could not load admin MHT import history");
+    res.status(503).json({ error: "Die Importhistorie kann gerade nicht geladen werden." });
+  }
+});
 
 export default router;

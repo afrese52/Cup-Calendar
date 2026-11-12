@@ -35,7 +35,7 @@ function isPasswordResetRoute(url: string): boolean {
 }
 
 function isUnusableRecoveryError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message.toLowerCase() : '';
+  const message = getErrorMessage(error).toLowerCase();
   return (
     message.includes('expired')
     || message.includes('invalid token')
@@ -47,8 +47,30 @@ function isUnusableRecoveryError(error: unknown): boolean {
   );
 }
 
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') return message;
+  }
+  return '';
+}
+
+function isTransientConnectionError(error: unknown): boolean {
+  const message = getErrorMessage(error).toLowerCase();
+  return (
+    message.includes('network')
+    || message.includes('fetch failed')
+    || message.includes('failed to fetch')
+    || message.includes('connection')
+    || message.includes('timed out')
+    || message.includes('timeout')
+  );
+}
+
 export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
   let recoverySessionPending = false;
+  let passwordSavePending = false;
   let lastPasswordResetUrl: string | null = null;
   let lastPasswordResetPromise: Promise<boolean> | null = null;
 
@@ -112,32 +134,47 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     },
     handlePasswordResetUrl,
     async saveNewPassword(password: string): Promise<void> {
-      if (!recoverySessionPending) {
-        throw new Error('Bitte öffne zuerst einen gültigen Wiederherstellungslink.');
+      if (passwordSavePending) {
+        throw new Error('Der Passwortwechsel läuft bereits. Bitte warte, bis er abgeschlossen ist.');
       }
+      passwordSavePending = true;
 
-      let sessionResult: Awaited<ReturnType<PasswordRecoveryAuth['getSession']>>;
       try {
-        sessionResult = await auth.getSession();
-      } catch (error) {
-        recoverySessionPending = false;
-        throw error;
-      }
-      if (sessionResult.error) {
-        recoverySessionPending = false;
-        throw sessionResult.error;
-      }
-      if (!sessionResult.data.session) {
-        recoverySessionPending = false;
-        throw new Error('Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.');
-      }
+        if (!recoverySessionPending) {
+          throw new Error('Bitte öffne zuerst einen gültigen Wiederherstellungslink.');
+        }
 
-      const { error } = await auth.updateUser({ password });
-      if (error) {
-        if (isUnusableRecoveryError(error)) recoverySessionPending = false;
-        throw error;
+        let sessionResult: Awaited<ReturnType<PasswordRecoveryAuth['getSession']>>;
+        try {
+          sessionResult = await auth.getSession();
+        } catch (error) {
+          if (!isTransientConnectionError(error)) recoverySessionPending = false;
+          throw error;
+        }
+        if (sessionResult.error) {
+          if (!isTransientConnectionError(sessionResult.error)) recoverySessionPending = false;
+          throw sessionResult.error;
+        }
+        if (!sessionResult.data.session) {
+          recoverySessionPending = false;
+          throw new Error('Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.');
+        }
+
+        let error: Awaited<ReturnType<PasswordRecoveryAuth['updateUser']>>['error'];
+        try {
+          ({ error } = await auth.updateUser({ password }));
+        } catch (caughtError) {
+          if (isUnusableRecoveryError(caughtError)) recoverySessionPending = false;
+          throw caughtError;
+        }
+        if (error) {
+          if (isUnusableRecoveryError(error)) recoverySessionPending = false;
+          throw error;
+        }
+        recoverySessionPending = false;
+      } finally {
+        passwordSavePending = false;
       }
-      recoverySessionPending = false;
     },
   };
 }

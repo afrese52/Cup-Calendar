@@ -14,6 +14,8 @@ tags:
     description: Public tournament calendar
   - name: admin-import
     description: Admin-only upload and import of tournament schedules
+  - name: account
+    description: Kontoaktionen für angemeldete Benutzer
 paths:
   /healthz:
     get:
@@ -148,6 +150,68 @@ paths:
           description: The file is too large
         "503":
           description: Supabase is temporarily unavailable
+  /v1/admin/events/import/history:
+    get:
+      operationId: getAdminImportHistory
+      tags: [admin-import]
+      summary: List recent imported schedule records
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Recent imports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MhtImportHistoryResponse"
+        "401":
+          description: Authentication required
+        "403":
+          description: Import access is not granted
+        "503":
+          description: Supabase is temporarily unavailable
+  /v1/account/deletion/request:
+    post:
+      operationId: requestAccountDeletion
+      tags: [account]
+      summary: Erstellt ein kurzlebiges Bestätigungstoken für die Kontolöschung
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Bestätigungstoken für die Kontolöschung
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeletionRequest"
+        "401":
+          description: Anmeldung erforderlich
+        "503":
+          description: Kontodienst ist vorübergehend nicht verfügbar
+  /v1/account/deletion/confirm:
+    post:
+      operationId: confirmAccountDeletion
+      tags: [account]
+      summary: Löscht das angemeldete Konto nach der E-Mail-Bestätigung
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDeletionConfirmation"
+      responses:
+        "204":
+          description: Konto gelöscht
+        "400":
+          description: Bestätigungstoken ist ungültig oder abgelaufen
+        "401":
+          description: Anmeldung erforderlich
+        "403":
+          description: Bestätigungstoken gehört zu einem anderen Konto
+        "503":
+          description: Konto konnte nicht gelöscht werden
 components:
   securitySchemes:
     BearerAuth:
@@ -206,22 +270,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TournamentEvent"
-        sourceStatus:
-          type: object
-          properties:
-            state:
-              type: string
-              enum: [unknown, running, ok, failed]
-            lastAttemptAt:
-              type: string
-              format: date-time
-              nullable: true
-            lastSuccessAt:
-              type: string
-              format: date-time
-              nullable: true
-          required: [state, lastAttemptAt, lastSuccessAt]
-      required: [count, data, sourceStatus]
+      required: [count, data]
     AdminImportAccess:
       type: object
       properties:
@@ -230,6 +279,17 @@ components:
           type: ["string", "null"]
           enum: [not_configured, not_admin, null]
       required: [authorized, reason]
+    AccountDeletionRequest:
+      type: object
+      properties:
+        confirmationToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+      required: [confirmationToken, expiresAt]
+    AccountDeletionConfirmation:
+      type: object
+      properties:
+        confirmationToken: { type: string }
+      required: [confirmationToken]
     MhtScheduleFile:
       type: string
       description: UTF-8 text content of an MHT or MHTML schedule snapshot
@@ -295,5 +355,25 @@ components:
         updatedCount: { type: integer }
         skippedWarningCount: { type: integer }
         skippedPastCount: { type: integer }
-      required: [importedCount, insertedCount, updatedCount, skippedWarningCount, skippedPastCount]
+        skippedCount: { type: integer }
+      required: [importedCount, insertedCount, updatedCount, skippedWarningCount, skippedPastCount, skippedCount]
+    MhtImportHistoryEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        importedAt: { type: string, format: date-time }
+        adminUserId: { type: string, format: uuid }
+        adminEmail: { type: string, format: email }
+        sourceHint: { type: ["string", "null"] }
+        insertedCount: { type: integer }
+        updatedCount: { type: integer }
+        skippedCount: { type: integer }
+      required: [id, importedAt, adminUserId, adminEmail, sourceHint, insertedCount, updatedCount, skippedCount]
+    MhtImportHistoryResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/MhtImportHistoryEntry" }
+      required: [entries]
 

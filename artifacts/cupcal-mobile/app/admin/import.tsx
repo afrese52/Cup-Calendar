@@ -1,5 +1,12 @@
 import { Feather } from '@expo/vector-icons';
-import { getGetEventsQueryKey, useGetAdminImportAccess, useImportMhtSchedule, usePreviewMhtImport } from '@workspace/api-client-react';
+import {
+  getGetAdminImportHistoryQueryKey,
+  getGetEventsQueryKey,
+  useGetAdminImportAccess,
+  useGetAdminImportHistory,
+  useImportMhtSchedule,
+  usePreviewMhtImport,
+} from '@workspace/api-client-react';
 import type { MhtImportPreview, MhtImportResult } from '@workspace/api-client-react';
 import { File as ExpoFile } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
@@ -14,6 +21,23 @@ import { supabase } from '@/services/supabase';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
+type PickedImportSource = {
+  name: string;
+  uri: string;
+  size: number | null | undefined;
+  readText: () => Promise<string | undefined>;
+};
+
+function getUtf8ByteLength(value: string) {
+  let byteLength = 0;
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    byteLength += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+    if (byteLength > MAX_FILE_BYTES) return byteLength;
+  }
+  return byteLength;
+}
+
 function formatImportTime(value: string, timeZone: string) {
   return new Intl.DateTimeFormat('de-DE', {
     day: '2-digit',
@@ -23,6 +47,24 @@ function formatImportTime(value: string, timeZone: string) {
     minute: '2-digit',
     timeZone,
   }).format(new Date(value));
+}
+
+function getImportPeriod(preview: MhtImportPreview) {
+  const eligibleEvents = preview.events.filter((event) => event.warnings.length === 0);
+  if (eligibleEvents.length === 0) return null;
+
+  const start = eligibleEvents.reduce(
+    (earliest, event) => Math.min(earliest, Date.parse(event.startTime)),
+    Number.POSITIVE_INFINITY,
+  );
+  const end = eligibleEvents.reduce(
+    (latest, event) => Math.max(latest, Date.parse(event.endTime)),
+    Number.NEGATIVE_INFINITY,
+  );
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+  };
 }
 
 function resultCopy(result: MhtImportResult) {
@@ -58,6 +100,13 @@ export default function AdminImportScreen() {
     query: { enabled: Boolean(supabase && accessToken && !isCheckingSession), retry: false },
     request: authRequest,
   });
+  const historyQuery = useGetAdminImportHistory({
+    query: {
+      enabled: Boolean(supabase && accessToken && !isCheckingSession && accessQuery.data?.authorized),
+      retry: false,
+    },
+    request: authRequest,
+  });
   const previewMutation = usePreviewMhtImport({ request: authRequest });
   const importMutation = useImportMhtSchedule({ request: authRequest });
   const [pickedFile, setPickedFile] = useState<{ name: string; content: string } | null>(null);
@@ -67,43 +116,88 @@ export default function AdminImportScreen() {
 
   const chooseFile = async () => {
     setError(null);
-    setPreview(null);
-    setImportResult(null);
     try {
-      const selection = await DocumentPicker.getDocumentAsync({
+      let selection: PickedImportSource | null = null;
+      let canceled = false;
+
+      const picked = await DocumentPicker.getDocumentAsync({
         type: '*/*',
-        copyToCacheDirectory: true,
+        copyToCacheDirectory: Platform.OS !== 'android',
         multiple: false,
       });
-      if (selection.canceled) return;
+      canceled = picked.canceled;
+      const asset = picked.canceled ? null : picked.assets[0];
+      if (asset) {
+        selection = {
+          name: asset.name,
+          uri: asset.uri,
+          size: asset.size
+            ?? (Platform.OS === 'web'
+              ? asset.file?.size
+              : Platform.OS === 'ios'
+                ? new ExpoFile(asset.uri).size
+                : undefined),
+          readText: () => {
+            if (Platform.OS === 'web') return asset.file?.text() ?? Promise.resolve(undefined);
+            return new ExpoFile(asset.uri).text();
+          },
+        };
+      }
 
-      const asset = selection.assets[0];
-      if (!asset) {
-        setError('Es wurde keine Datei ausgewählt.');
+      if (canceled) {
+        setError(pickedFile
+          ? 'Dateiauswahl abgebrochen. Die zuvor ausgewählte Datei bleibt erhalten.'
+          : 'Dateiauswahl abgebrochen. Du kannst jederzeit erneut eine Datei auswählen.');
         return;
       }
-      if (!/\.(mht|mhtml)$/i.test(asset.name)) {
+
+      if (!selection) {
+        setPickedFile(null);
+        setPreview(null);
+        setError('Es wurde keine Datei bereitgestellt. Bitte wähle sie erneut aus.');
+        return;
+      }
+      if (!/\.(mht|mhtml)$/i.test(selection.name)) {
+        setPickedFile(null);
+        setPreview(null);
         setError('Bitte wähle eine MHT- oder MHTML-Datei aus.');
         return;
       }
-      if (asset.size != null && asset.size > MAX_FILE_BYTES) {
-        setError('Die Datei ist größer als 25 MB.');
+      if (!selection.uri) {
+        setPickedFile(null);
+        setPreview(null);
+        setError('Die Datei ist nicht mehr verfügbar. Bitte wähle sie erneut aus.');
+        return;
+      }
+      const fileSize = selection.size;
+      if (fileSize != null && fileSize > MAX_FILE_BYTES) {
+        setPickedFile(null);
+        setPreview(null);
+        setError('Die Datei ist größer als 25 MB. Bitte wähle eine kleinere Datei aus.');
         return;
       }
 
-      const content = Platform.OS === 'web'
-        ? await asset.file?.text()
-        : await new ExpoFile(asset.uri).text();
+      const content = await selection.readText();
       if (content === undefined) {
-        throw new Error('Der Browser konnte den Inhalt der ausgewählten Datei nicht lesen. Bitte wähle sie erneut aus.');
+        throw new Error('Die Datei konnte nicht gelesen werden.');
+      }
+      if (fileSize == null && getUtf8ByteLength(content) > MAX_FILE_BYTES) {
+        setPickedFile(null);
+        setPreview(null);
+        setError('Die Datei ist größer als 25 MB. Bitte wähle eine kleinere Datei aus.');
+        return;
       }
       if (!content.trim()) {
+        setPickedFile(null);
+        setPreview(null);
         setError('Die ausgewählte Datei ist leer.');
         return;
       }
-      setPickedFile({ name: asset.name, content });
+      setPickedFile({ name: selection.name, content });
+      setPreview(null);
+      setImportResult(null);
     } catch (pickError) {
-      setError(pickError instanceof Error ? pickError.message : 'Die Datei konnte nicht geöffnet werden.');
+      setError('Die Datei konnte nicht gelesen werden. Bitte prüfe, ob sie noch verfügbar ist, und wähle sie erneut aus.');
     }
   };
 
@@ -128,6 +222,7 @@ export default function AdminImportScreen() {
       setPreview(null);
       setPickedFile(null);
       await queryClient.invalidateQueries({ queryKey: getGetEventsQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: getGetAdminImportHistoryQueryKey() });
     } catch (importError) {
       setError(importError instanceof Error ? importError.message : 'Der Import ist fehlgeschlagen.');
     }
@@ -135,8 +230,13 @@ export default function AdminImportScreen() {
 
   const confirmImport = () => {
     if (!preview) return;
+    const period = getImportPeriod(preview);
+    const periodCopy = period
+      ? ` Zeitraum: ${formatImportTime(period.start, preview.timeZone)} bis ${formatImportTime(period.end, preview.timeZone)}.`
+      : '';
     const message =
-      `${preview.importableCount} eindeutige zukünftige Termine importieren. ` +
+      `${preview.importableCount} geprüfte Termine importieren.${periodCopy} ` +
+      `${preview.warningCount} Termine mit Zuordnungswarnungen bleiben ausgelassen. ` +
       `${preview.updateCount} vorhandene Einträge werden aktualisiert; persönliche Admin-Notizen bleiben erhalten.`;
     if (Platform.OS === 'web') {
       if (window.confirm(message)) void saveImport();
@@ -151,6 +251,20 @@ export default function AdminImportScreen() {
   const isAuthorized = accessQuery.data?.authorized === true;
   const busy = previewMutation.isPending || importMutation.isPending;
   const isCheckingAccess = isCheckingSession || (Boolean(accessToken) && accessQuery.isLoading);
+  const importPeriod = preview ? getImportPeriod(preview) : null;
+  const visiblePreviewEvents = preview
+    ? [
+        ...new Map(
+          [
+            ...preview.events.slice(0, 20),
+            ...preview.events.filter((event) => event.warnings.length > 0),
+          ].map((event) => [event.id, event]),
+        ).values(),
+      ]
+    : [];
+  const omittedUnwarnedEvents = preview
+    ? preview.events.slice(20).filter((event) => event.warnings.length === 0).length
+    : 0;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -290,6 +404,12 @@ export default function AdminImportScreen() {
                       ? formatImportTime(preview.snapshotAt, preview.timeZone)
                       : 'ohne Zeitstempel'}
                   </Text>
+                  <Text style={[styles.periodCopy, { color: colors.foreground }]}>
+                    Importzeitraum:{' '}
+                    {importPeriod
+                      ? `${formatImportTime(importPeriod.start, preview.timeZone)} bis ${formatImportTime(importPeriod.end, preview.timeZone)}`
+                      : 'keine eindeutig zugeordneten Termine'}
+                  </Text>
                   <View style={styles.stats}>
                     <Stat value={preview.importableCount} label="importierbar" color={colors.primary} />
                     <Stat value={preview.newCount} label="neu" color={colors.success} />
@@ -304,10 +424,10 @@ export default function AdminImportScreen() {
                   ) : null}
                 </View>
 
-                {preview.events.length > 0 ? (
+                  {visiblePreviewEvents.length > 0 ? (
                   <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                    <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Zukünftige Termine</Text>
-                    {preview.events.slice(0, 20).map((event) => {
+                    <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Zukünftige Termine und Zuordnungswarnungen</Text>
+                    {visiblePreviewEvents.map((event) => {
                       const hasWarnings = event.warnings.length > 0;
                       return (
                         <View key={event.id} style={[styles.eventRow, { borderBottomColor: colors.border }]}>
@@ -326,11 +446,21 @@ export default function AdminImportScreen() {
                         </View>
                       );
                     })}
-                    {preview.events.length > 20 ? (
+                    {omittedUnwarnedEvents > 0 ? (
                       <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                        Weitere {preview.events.length - 20} Termine sind in der Zusammenfassung enthalten.
+                        {omittedUnwarnedEvents} weitere Termine ohne Warnung sind in der Anzahl enthalten.
                       </Text>
                     ) : null}
+                  </View>
+                ) : null}
+                {preview.issues.length > 0 ? (
+                  <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.warning }]}>
+                    <Text style={[styles.sectionTitle, { color: colors.warning }]}>Nicht importierte Karten</Text>
+                    {preview.issues.map((issue, index) => (
+                      <Text key={`${issue.title ?? 'karte'}-${index}`} style={[styles.detailCopy, { color: colors.mutedForeground }]}>
+                        {issue.title ?? 'Turnierkarte'}: {issue.errors.join(' ')}
+                      </Text>
+                    ))}
                   </View>
                 ) : null}
 
@@ -365,6 +495,54 @@ export default function AdminImportScreen() {
                 <Text accessibilityRole="alert" style={[styles.messageText, { color: colors.foreground }]}>{resultCopy(importResult)}</Text>
               </View>
             ) : null}
+
+            <View
+              testID="admin-import-history"
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <View style={styles.historyHeader}>
+                <View style={styles.historyHeading}>
+                  <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Letzte Importe</Text>
+                  <Text style={[styles.cardCopy, { color: colors.mutedForeground }]}>
+                    Nach Zeitpunkt sortiert · höchstens 20 Einträge
+                  </Text>
+                </View>
+                <Feather name="clock" size={18} color={colors.mutedForeground} />
+              </View>
+              {historyQuery.isLoading ? (
+                <View style={styles.historyState}>
+                  <ActivityIndicator color={colors.primary} />
+                  <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>Historie wird geladen …</Text>
+                </View>
+              ) : historyQuery.isError ? (
+                <Text accessibilityRole="alert" style={[styles.detailCopy, { color: colors.destructive }]}>
+                  Die Importhistorie konnte nicht geladen werden. Bitte versuche es später erneut.
+                </Text>
+              ) : historyQuery.data?.entries.length ? (
+                historyQuery.data.entries.map((entry) => (
+                  <View key={entry.id} style={[styles.historyRow, { borderBottomColor: colors.border }]}>
+                    <View style={styles.historyRowHeader}>
+                      <Text style={[styles.historyDate, { color: colors.foreground }]}>
+                        {formatImportTime(entry.importedAt, 'Europe/Berlin')}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.historySource, { color: colors.mutedForeground }]}>
+                        {entry.sourceHint ?? 'Quelle nicht angegeben'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.historyAdmin, { color: colors.mutedForeground }]}>
+                      Admin: {entry.adminEmail}
+                    </Text>
+                    <Text style={[styles.historyCounts, { color: colors.foreground }]}>
+                      {entry.insertedCount} neu · {entry.updatedCount} aktualisiert · {entry.skippedCount} übersprungen
+                    </Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
+                  Bisher wurde noch kein Dateiimport gespeichert.
+                </Text>
+              )}
+            </View>
           </>
         )}
       </ScrollView>
@@ -394,6 +572,7 @@ const styles = StyleSheet.create({
   uploadIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 13 },
   cardTitle: { fontSize: 16, fontWeight: '700' },
   cardCopy: { fontSize: 12, lineHeight: 17, marginTop: 5 },
+  periodCopy: { fontSize: 12, lineHeight: 18, fontWeight: '700', marginTop: 12 },
   secondaryButton: { minHeight: 44, borderWidth: 1, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 15 },
   secondaryButtonText: { fontSize: 13, fontWeight: '700' },
   fileBadge: { minHeight: 38, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, marginTop: 10 },
@@ -409,6 +588,15 @@ const styles = StyleSheet.create({
   noticeTitle: { fontSize: 14, fontWeight: '700', marginBottom: 4 },
   noticeText: { flex: 1, fontSize: 12, lineHeight: 18 },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
+  historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  historyHeading: { flex: 1 },
+  historyState: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  historyRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12, gap: 5 },
+  historyRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  historyDate: { fontSize: 12, fontWeight: '700', flexShrink: 0 },
+  historySource: { fontSize: 10, flex: 1, textAlign: 'right' },
+  historyAdmin: { fontSize: 10 },
+  historyCounts: { fontSize: 11, lineHeight: 16, fontWeight: '600' },
   stats: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 10 },
   stat: { flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center' },
   statValue: { fontSize: 19, fontWeight: '800' },

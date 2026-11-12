@@ -77,28 +77,9 @@ export interface TournamentEvent {
   featured: boolean;
 }
 
-export type EventListResponseSourceStatusState = typeof EventListResponseSourceStatusState[keyof typeof EventListResponseSourceStatusState];
-
-
-export const EventListResponseSourceStatusState = {
-  unknown: 'unknown',
-  running: 'running',
-  ok: 'ok',
-  failed: 'failed',
-} as const;
-
-export type EventListResponseSourceStatus = {
-  state: EventListResponseSourceStatusState;
-  /** @nullable */
-  lastAttemptAt: string | null;
-  /** @nullable */
-  lastSuccessAt: string | null;
-};
-
 export interface EventListResponse {
   count: number;
   data: TournamentEvent[];
-  sourceStatus: EventListResponseSourceStatus;
 }
 
 /**
@@ -116,6 +97,15 @@ export interface AdminImportAccess {
   authorized: boolean;
   /** @nullable */
   reason: AdminImportAccessReason;
+}
+
+export interface AccountDeletionRequest {
+  confirmationToken: string;
+  expiresAt: string;
+}
+
+export interface AccountDeletionConfirmation {
+  confirmationToken: string;
 }
 
 /**
@@ -206,6 +196,23 @@ export interface MhtImportResult {
   updatedCount: number;
   skippedWarningCount: number;
   skippedPastCount: number;
+  skippedCount: number;
+}
+
+export interface MhtImportHistoryEntry {
+  id: number;
+  importedAt: string;
+  adminUserId: string;
+  adminEmail: string;
+  /** @nullable */
+  sourceHint: string | null;
+  insertedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+}
+
+export interface MhtImportHistoryResponse {
+  entries: MhtImportHistoryEntry[];
 }
 
 export type GetEventsParams = {

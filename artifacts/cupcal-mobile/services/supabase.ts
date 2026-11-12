@@ -1,11 +1,14 @@
 import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 import type { RemoteBookmark, PendingBookmarkChange } from '@/services/localBookmarkStore';
+import { createCupCalSupabaseClient } from './createSupabaseClient';
 import { createPasswordRecovery } from './passwordRecovery';
-import { createPasswordResetRedirectUrl } from './authRedirectUrl';
+import {
+  createAccountDeletionRedirectUrl,
+  createPasswordResetRedirectUrl,
+} from './authRedirectUrl';
 import { normalizeSupabaseBaseUrl } from './supabaseUrl';
 export { friendlyAuthError } from './accountAuth';
 
@@ -36,14 +39,7 @@ if (configuredSupabaseUrl && supabaseUrl !== configuredSupabaseUrl.replace(/\/+$
 
 export const supabase = isSupabaseConfigured
   && (Platform.OS !== 'web' || typeof window !== 'undefined')
-  ? createClient(supabaseUrl, supabasePublishableKey, {
-      auth: {
-        storage: AsyncStorage,
-        autoRefreshToken: true,
-        persistSession: true,
-        detectSessionInUrl: false,
-      },
-    })
+  ? createCupCalSupabaseClient(supabaseUrl, supabasePublishableKey, AsyncStorage)
   : null;
 
 const passwordRecovery = supabase
@@ -64,10 +60,38 @@ export function getPasswordResetRedirectUrl(): string {
   });
 }
 
+export function getAccountDeletionRedirectUrl(confirmationToken: string): string {
+  const nativeUrl = Linking.createURL('auth/confirm', {
+    queryParams: {
+      flow: 'cupcal-account-deletion',
+      deletion_token: confirmationToken,
+    },
+  });
+  return createAccountDeletionRedirectUrl({
+    platform: Platform.OS === 'web' ? 'web' : 'native',
+    webOrigin: Platform.OS === 'web' && typeof window !== 'undefined'
+      ? window.location.origin
+      : null,
+    nativeUrl,
+    confirmationToken,
+  });
+}
+
 export function getEmailConfirmationRedirectUrl(): string {
   return Linking.createURL('auth/confirm', {
     queryParams: { flow: 'cupcal-email-confirmation' },
   });
+}
+
+export async function requestEmailConfirmation(email: string, emailRedirectTo: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase ist nicht verfügbar.');
+
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim(),
+    options: { emailRedirectTo },
+  });
+  if (error) throw error;
 }
 
 export function isPasswordRecoveryPending(): boolean {
@@ -102,7 +126,7 @@ export async function fetchRemoteBookmarks(userId: string): Promise<RemoteBookma
 
   const { data, error } = await supabase
     .from('user_event_bookmarks')
-    .select('event_id, is_favorite, updated_at')
+    .select('event_id, is_favorite, updated_at, revision')
     .eq('user_id', userId);
   if (error) throw error;
   return (data ?? []) as RemoteBookmark[];

@@ -42,12 +42,7 @@ export const GetEventsResponse = zod.object({
   "startTime": zod.coerce.date(),
   "endTime": zod.coerce.date(),
   "featured": zod.boolean()
-})),
-  "sourceStatus": zod.object({
-  "state": zod.enum(['unknown', 'running', 'ok', 'failed']),
-  "lastAttemptAt": zod.coerce.date().nullable(),
-  "lastSuccessAt": zod.coerce.date().nullable()
-})
+}))
 })
 
 
@@ -102,7 +97,44 @@ export const ImportMhtScheduleResponse = zod.object({
   "insertedCount": zod.number().int(),
   "updatedCount": zod.number().int(),
   "skippedWarningCount": zod.number().int(),
-  "skippedPastCount": zod.number().int()
+  "skippedPastCount": zod.number().int(),
+  "skippedCount": zod.number().int()
 })
+
+
+/**
+ * @summary List recent imported schedule records
+ */
+export const GetAdminImportHistoryResponse = zod.object({
+  "entries": zod.array(zod.object({
+  "id": zod.number().int(),
+  "importedAt": zod.coerce.date(),
+  "adminUserId": zod.string().uuid(),
+  "adminEmail": zod.string().email(),
+  "sourceHint": zod.string().nullable(),
+  "insertedCount": zod.number().int(),
+  "updatedCount": zod.number().int(),
+  "skippedCount": zod.number().int()
+}))
+})
+
+
+/**
+ * @summary Create a short-lived account deletion confirmation token
+ */
+export const RequestAccountDeletionResponse = zod.object({
+  "confirmationToken": zod.string(),
+  "expiresAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Delete the authenticated account after email confirmation
+ */
+export const ConfirmAccountDeletionBody = zod.object({
+  "confirmationToken": zod.string()
+})
+
+export const ConfirmAccountDeletionResponse = zod.void()
 
 

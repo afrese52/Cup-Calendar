@@ -6,11 +6,11 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './accountDeletionConfirmation';
+export * from './accountDeletionRequest';
 export * from './adminImportAccess';
 export * from './adminImportAccessReason';
 export * from './eventListResponse';
-export * from './eventListResponseSourceStatus';
-export * from './eventListResponseSourceStatusState';
 export * from './getEventsGameMode';
 export * from './getEventsParams';
 export * from './getEventsRegion';
@@ -21,6 +21,8 @@ export * from './mhtImportEventCategory';
 export * from './mhtImportEventGameMode';
 export * from './mhtImportEventTeamFormat';
 export * from './mhtImportEventTournamentType';
+export * from './mhtImportHistoryEntry';
+export * from './mhtImportHistoryResponse';
 export * from './mhtImportIssue';
 export * from './mhtImportPreview';
 export * from './mhtImportResult';
