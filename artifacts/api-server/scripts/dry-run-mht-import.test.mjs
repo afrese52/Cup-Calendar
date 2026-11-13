@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { parseMhtSchedule } from "./dry-run-mht-import.mjs";
+import {
+  extractMhtHtml,
+  getSnapshotFreshness,
+  MAX_SNAPSHOT_AGE_MS,
+  mapTeamFormat,
+  parseMhtSchedule,
+} from "./dry-run-mht-import.mjs";
 
 function makeMht(html, { region = "EU", date = "Mon, 09 Nov 2026 23:37:49 GMT" } = {}) {
   const boundary = "CupCalTestBoundary";
@@ -29,8 +36,8 @@ test("liest Eventkarten und wandelt die Berliner Ortszeit nach UTC um", () => {
       <h2>10. November 2026</h2>
       <a id="schedule-event-link-epicgames_S43_Cup_EU-S43_Cup_Event1_EU"
         href="https://www.fortnite.com/competitive/events/S43_Cup?round=S43_Cup_Event1_EU"
-        aria-label="19:00–22:00 Uhr - Solo Cash Cup – Wettkampfabschnitt 1">
-        <span>Solo Cash Cup</span>
+        aria-label="19:00–22:00 Uhr - Battle Royale Solo Cash Cup – Wettkampfabschnitt 1">
+        <span>Battle Royale Solo Cash Cup</span>
       </a>
     </body></html>`;
   const result = parseMhtSchedule(makeMht(html));
@@ -40,7 +47,7 @@ test("liest Eventkarten und wandelt die Berliner Ortszeit nach UTC um", () => {
   assert.equal(result.validCount, 1);
   assert.equal(result.upcomingAtSnapshot, 1);
   assert.equal(result.events[0].id, "epic:S43_Cup:S43_Cup_Event1_EU");
-  assert.equal(result.events[0].title, "Solo Cash Cup");
+  assert.equal(result.events[0].title, "Battle Royale Solo Cash Cup");
   assert.equal(result.events[0].start_time, "2026-11-10T18:00:00.000Z");
   assert.equal(result.events[0].end_time, "2026-11-10T21:00:00.000Z");
   assert.equal(result.events[0].team_format, "Solo");
@@ -52,7 +59,7 @@ test("ordnet mehrere Karten dem jeweils zuletzt gelesenen Datum zu", () => {
     <html><body>
       <h2>10. November 2026</h2>
       <a id="schedule-event-link-a" href="/competitive/events/CupA?round=RoundA"
-        aria-label="19:00–20:00 Uhr - Solo Cup A"><span>Solo Cup A</span></a>
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cup A"><span>Battle Royale Solo Cup A</span></a>
       <h2>12. November 2026</h2>
       <a id="schedule-event-link-b" href="/competitive/events/CupB?round=RoundB"
         aria-label="18:00–20:00 Uhr - Duos Reload Cup"><span>Duos Reload Cup</span></a>
@@ -85,10 +92,10 @@ test("erkennt FNCS Reload Solos als eindeutiges Solo-Format", () => {
 
 test("erkennt ausdrücklich angegebene Solo-, Duo-, Trio- und Squads-Formate", () => {
   const formats = [
-    ["Solo Cash Cup", "Solo"],
-    ["Duos Reload Cup", "Duos"],
-    ["Trio Victory Cup", "Trios"],
-    ["Squads Battle Royale Cup", "Squads"],
+    ["Battle Royale Solo Cash Cup", "Solo"],
+    ["Reload Duos Cup", "Duos"],
+    ["Zero Build Trio Victory Cup", "Trios"],
+    ["Creative Squads Cup", "Squads"],
   ];
   const cards = formats.map(([title], index) => `
     <a id="schedule-event-link-format-${index}"
@@ -105,19 +112,79 @@ test("erkennt ausdrücklich angegebene Solo-, Duo-, Trio- und Squads-Formate", (
   assert.deepEqual(result.issues, []);
 });
 
+test("importiert nur eindeutig erkennbare Spielmodi", () => {
+  const cards = [
+    "Battle Royale Solo Cash Cup",
+    "Zero Build Duos Cup",
+    "Reload Trios Cup",
+    "Creative Squads Cup",
+  ].map((title, index) => `
+    <a id="schedule-event-link-mode-${index}"
+      href="/competitive/events/Mode${index}?round=Round${index}"
+      aria-label="19:00–20:00 Uhr - ${title}">
+      <span>${title}</span>
+    </a>`).join("") + `
+    <a id="schedule-event-link-mode-in-label"
+      href="/competitive/events/ModeInLabel?round=ModeInLabel"
+      aria-label="19:00–20:00 Uhr - Reload Solos – Runden">
+      <span>Solo Cash Cup</span>
+    </a>`;
+  const result = parseMhtSchedule(makeMht(`
+    <html><body><h2>10. November 2026</h2>${cards}</body></html>
+  `));
+
+  assert.equal(result.validCount, 5);
+  assert.deepEqual(
+    result.events.map((event) => event.game_mode),
+    ["Battle Royale", "Zero Build", "Reload", "Community", "Reload"],
+  );
+  assert.deepEqual(result.issues, []);
+});
+
+test("sperrt fehlende, allgemeine und widersprüchliche Spielmodusangaben", () => {
+  const titles = [
+    "Solo Cash Cup",
+    "Duos Community Cup",
+    "Zero Build Reload Trios Cup",
+    "Duos Team Rumble Cup",
+  ];
+  const cards = titles.map((title, index) => `
+    <a id="schedule-event-link-unknown-mode-${index}"
+      href="/competitive/events/UnknownMode${index}?round=UnknownRound${index}"
+      aria-label="19:00–20:00 Uhr - ${title}">
+      <span>${title}</span>
+    </a>`).join("");
+  const result = parseMhtSchedule(makeMht(`
+    <html><body><h2>10. November 2026</h2>${cards}</body></html>
+  `));
+
+  assert.equal(result.cardCount, 4);
+  assert.equal(result.validCount, 0);
+  assert.equal(result.invalidCount, 4);
+  assert.deepEqual(result.events, []);
+  assert.deepEqual(
+    result.issues.map(({ id, title, errors }) => ({ id, title, errors })),
+    titles.map((title, index) => ({
+      id: `epic:UnknownMode${index}:UnknownRound${index}`,
+      title,
+      errors: ["Spielmodus fehlt oder ist nicht eindeutig angegeben."],
+    })),
+  );
+});
+
 test("sperrt ein unbekanntes oder widersprüchliches Spielformat mit Kennung und Titel", () => {
   const html = `
     <html><body>
       <h2>10. November 2026</h2>
       <a id="schedule-event-link-unknown"
         href="/competitive/events/UnknownCup?round=UnknownRound"
-        aria-label="19:00–22:00 Uhr - Team Cash Cup">
-        <span>Team Cash Cup</span>
+        aria-label="19:00–22:00 Uhr - Battle Royale Team Cash Cup">
+        <span>Battle Royale Team Cash Cup</span>
       </a>
       <a id="schedule-event-link-conflict"
         href="/competitive/events/ConflictCup?round=ConflictRound"
-        aria-label="19:00–22:00 Uhr - Solo Duos Cup">
-        <span>Solo Duos Cup</span>
+        aria-label="19:00–22:00 Uhr - Zero Build Solo Duos Cup">
+        <span>Zero Build Solo Duos Cup</span>
       </a>
     </body></html>`;
   const result = parseMhtSchedule(makeMht(html));
@@ -131,12 +198,71 @@ test("sperrt ein unbekanntes oder widersprüchliches Spielformat mit Kennung und
     [
       {
         id: "epic:UnknownCup:UnknownRound",
-        title: "Team Cash Cup",
+        title: "Battle Royale Team Cash Cup",
         errors: ["Spielformat fehlt oder ist nicht eindeutig angegeben."],
       },
       {
         id: "epic:ConflictCup:ConflictRound",
-        title: "Solo Duos Cup",
+        title: "Zero Build Solo Duos Cup",
+        errors: ["Spielformat fehlt oder ist nicht eindeutig angegeben."],
+      },
+    ],
+  );
+});
+
+test("prüft Spielformate an echten, anonymisierten MHT-Turnierkarten", async () => {
+  const fixture = await readFile(
+    new URL("./fixtures/real-schedule-format-sample.mht", import.meta.url),
+  );
+  const result = parseMhtSchedule(fixture);
+  const { html } = extractMhtHtml(fixture);
+  const cards = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
+    .map(([, attributes, fragment]) => {
+      const getAttribute = (name) =>
+        attributes.match(new RegExp(`\\b${name}="([^"]*)"`, "i"))?.[1] ?? "";
+      return {
+        id: getAttribute("id"),
+        title: fragment.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+        ariaLabel: getAttribute("aria-label"),
+      };
+    })
+    .filter((card) => card.id.startsWith("schedule-event-link-"));
+  const expectedFormats = new Map([
+    ["schedule-event-link-solo", "Solo"],
+    ["schedule-event-link-duo", "Duos"],
+    ["schedule-event-link-trio", "Trios"],
+    ["schedule-event-link-team-unknown", null],
+    ["schedule-event-link-format-unknown", null],
+  ]);
+
+  assert.equal(result.cardCount, expectedFormats.size);
+  for (const card of cards) {
+    const expected = expectedFormats.get(card.id);
+    assert.equal(expectedFormats.has(card.id), true, `Unerwartete Karte ${card.id}`);
+    assert.equal(mapTeamFormat(card.title), expected, `${card.id}: sichtbarer Titel`);
+    assert.equal(mapTeamFormat(card.ariaLabel), expected, `${card.id}: aria-label`);
+  }
+
+  const acceptedByTitle = new Map(result.events.map((event) => [event.title, event]));
+  assert.equal(acceptedByTitle.get("Solo Reload Test Cup")?.team_format, "Solo");
+  assert.equal(acceptedByTitle.get("Trio Cash Cup Battle Royale")?.team_format, "Trios");
+  assert.equal(result.issues.length, 3);
+  assert.deepEqual(
+    result.issues.map(({ id, title, errors }) => ({ id, title, errors })),
+    [
+      {
+        id: "epic:S43_RankedCupReloadDuos:S43_RankedCupReloadDuos_Event1_EU",
+        title: "Reload Ranked Cup (Duo) Battle Royale",
+        errors: ["Spielmodus fehlt oder ist nicht eindeutig angegeben."],
+      },
+      {
+        id: "epic:S43_SquadsVictoryCup:S43_SquadsVictoryCup_Event1_Round1_EU",
+        title: "Victory Cash Cup (Team) Battle Royale",
+        errors: ["Spielformat fehlt oder ist nicht eindeutig angegeben."],
+      },
+      {
+        id: "epic:S43_OnePieceZoroCup:S43_OnePieceZoroCup_EU",
+        title: "ONE PIECE: „ZORRO“-CUP Battle Royale",
         errors: ["Spielformat fehlt oder ist nicht eindeutig angegeben."],
       },
     ],
@@ -161,4 +287,55 @@ test("meldet unvollständige Karten, statt sie als importierbar auszugeben", () 
 test("weist eine ungültige Region zurück", () => {
   const html = "<html><body>leer</body></html>";
   assert.throws(() => parseMhtSchedule(makeMht(html, { region: "INVALID" })), /Region/);
+});
+
+test("warnt erst, wenn der Snapshot strikt älter als 24 Stunden ist", () => {
+  const now = Date.parse("2026-11-13T12:00:00.000Z");
+  const snapshotAtDeadline = new Date(now - MAX_SNAPSHOT_AGE_MS).toISOString();
+  const snapshotJustTooOld = new Date(now - MAX_SNAPSHOT_AGE_MS - 1).toISOString();
+
+  assert.deepEqual(getSnapshotFreshness(snapshotAtDeadline, now), {
+    snapshotAgeMs: MAX_SNAPSHOT_AGE_MS,
+    isSnapshotStale: false,
+  });
+  assert.deepEqual(getSnapshotFreshness(snapshotJustTooOld, now), {
+    snapshotAgeMs: MAX_SNAPSHOT_AGE_MS + 1,
+    isSnapshotStale: true,
+  });
+});
+
+test("meldet unbekannte und zukünftige Snapshot-Zeitpunkte ohne falsche Alterswarnung", () => {
+  const now = Date.parse("2026-11-13T12:00:00.000Z");
+
+  assert.deepEqual(getSnapshotFreshness(null, now), {
+    snapshotAgeMs: null,
+    isSnapshotStale: false,
+  });
+  assert.deepEqual(getSnapshotFreshness("not-a-date", now), {
+    snapshotAgeMs: null,
+    isSnapshotStale: false,
+  });
+  assert.deepEqual(getSnapshotFreshness("2026-11-13T12:00:01.000Z", now), {
+    snapshotAgeMs: -1000,
+    isSnapshotStale: false,
+  });
+});
+
+test("gibt Snapshot-Alter und Warnstatus auch im Parser-Ergebnis zurück", () => {
+  const result = parseMhtSchedule(
+    makeMht(`
+      <html><body>
+        <h2>14. November 2026</h2>
+        <a id="schedule-event-link-freshness" href="/competitive/events/FreshnessCup?round=FreshnessRound"
+          aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+          <span>Battle Royale Solo Cash Cup</span>
+        </a>
+      </body></html>`, {
+      date: "Thu, 12 Nov 2026 11:59:59 GMT",
+    }),
+    { now: Date.parse("2026-11-13T12:00:00.000Z") },
+  );
+
+  assert.equal(result.snapshotAgeMs, MAX_SNAPSHOT_AGE_MS + 1000);
+  assert.equal(result.isSnapshotStale, true);
 });

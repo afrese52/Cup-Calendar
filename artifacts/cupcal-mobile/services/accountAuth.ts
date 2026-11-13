@@ -133,8 +133,14 @@ export function friendlyAuthError(
 }
 
 export type AuthOperationResult =
-  | { ok: true; message: string; clearPassword?: boolean }
+  | { ok: true; message: string; clearPassword?: boolean; emailConfirmationRequired?: boolean }
   | { ok: false; error: string };
+
+export type ResendAccountConfirmationResult =
+  | { ok: true; message: string; resendCooldownSeconds: number }
+  | { ok: false; error: string };
+
+export const ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS = 30;
 
 export function watchAuthSession(
   auth: AuthApi,
@@ -281,6 +287,7 @@ export async function submitAccountAuth(
         ? 'Dein Konto ist erstellt und du bist angemeldet.'
         : 'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
       clearPassword: true,
+      ...(data.session ? {} : { emailConfirmationRequired: true }),
     };
   } catch (error) {
     return {
@@ -301,7 +308,7 @@ export async function resendAccountConfirmation(options: {
   email: string;
   emailConfirmationRedirectTo?: string;
   requestEmailConfirmation: (email: string, emailRedirectTo: string) => Promise<void>;
-}): Promise<AuthOperationResult> {
+}): Promise<ResendAccountConfirmationResult> {
   const email = options.email.trim();
   const emailRedirectTo = options.emailConfirmationRedirectTo?.trim();
   if (!email) {
@@ -319,6 +326,7 @@ export async function resendAccountConfirmation(options: {
     return {
       ok: true,
       message: 'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+      resendCooldownSeconds: ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS,
     };
   } catch (error) {
     return {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS,
   confirmEmailCode,
   emailConfirmationLinkError,
   friendlyAuthError,
@@ -186,6 +187,7 @@ test('registriert erfolgreich mit und ohne sofortige Sitzung', async (t) => {
       ok: true,
       message: 'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
       clearPassword: true,
+      emailConfirmationRequired: true,
     });
   });
 });
@@ -327,6 +329,7 @@ test('fordert einen Bestätigungslink mit der CupCal-Rücksprungadresse erneut a
     assert.deepEqual(result, {
       ok: true,
       message: 'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+      resendCooldownSeconds: ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS,
     });
   });
 

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const REGION_CODES = new Set(["EU", "NAE", "NAW", "BR", "ASIA", "OCE", "ME", "GLOBAL"]);
+export const MAX_SNAPSHOT_AGE_MS = 24 * 60 * 60 * 1000;
 const MONTHS = new Map([
   ["januar", 1], ["january", 1],
   ["februar", 2], ["february", 2],
@@ -110,6 +111,24 @@ export function extractMhtHtml(buffer) {
     snapshotAt: Number.isFinite(parsedSnapshotDate)
       ? new Date(parsedSnapshotDate).toISOString()
       : null,
+  };
+}
+
+export function getSnapshotFreshness(snapshotAt, now = new Date()) {
+  if (!snapshotAt) {
+    return { snapshotAgeMs: null, isSnapshotStale: false };
+  }
+
+  const snapshotTime = Date.parse(snapshotAt);
+  const nowTime = now instanceof Date ? now.getTime() : now;
+  if (!Number.isFinite(snapshotTime) || !Number.isFinite(nowTime)) {
+    return { snapshotAgeMs: null, isSnapshotStale: false };
+  }
+
+  const snapshotAgeMs = nowTime - snapshotTime;
+  return {
+    snapshotAgeMs,
+    isSnapshotStale: snapshotAgeMs > MAX_SNAPSHOT_AGE_MS,
   };
 }
 
@@ -288,13 +307,21 @@ function mapCategory(title, tournamentType) {
 
 function mapGameMode(title) {
   const lower = title.toLowerCase();
-  if (lower.includes("zero build") || lower.includes("null bauen")) return "Zero Build";
-  if (lower.includes("reload")) return "Reload";
-  if (lower.includes("creative") || lower.includes("community")) return "Community";
-  return "Battle Royale";
+  const modes = [
+    [/\bzero[\s-]+build\b|\bnull bauen\b/i, "Zero Build"],
+    [/\breload\b/i, "Reload"],
+    [/\bcreative\b/i, "Community"],
+    [/\bbattle royale\b/i, "Battle Royale"],
+  ];
+  const matches = [...new Set(
+    modes
+      .filter(([pattern]) => pattern.test(lower))
+      .map(([, mode]) => mode),
+  )];
+  return matches.length === 1 ? matches[0] : null;
 }
 
-function mapTeamFormat(cardText) {
+export function mapTeamFormat(cardText) {
   const formats = [
     [/\bsolos?\b/i, "Solo"],
     [/\bduos?\b/i, "Duos"],
@@ -429,6 +456,17 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
 
       const tournamentType = mapTournamentType(title);
       const teamFormat = mapTeamFormat(`${title} ${attributes["aria-label"] ?? ""}`);
+      const gameMode = mapGameMode(`${title} ${attributes["aria-label"] ?? ""}`);
+      if (!gameMode) {
+        issues.push({
+          anchorId: attributes.id,
+          id,
+          title,
+          errors: ["Spielmodus fehlt oder ist nicht eindeutig angegeben."],
+        });
+        cursor = closingAnchorPattern.lastIndex;
+        continue;
+      }
       if (!teamFormat) {
         issues.push({
           anchorId: attributes.id,
@@ -446,7 +484,7 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
         description: "",
         poster_url: null,
         region,
-        game_mode: mapGameMode(title),
+        game_mode: gameMode,
         team_format: teamFormat,
         tournament_type: tournamentType,
         category: mapCategory(title, tournamentType),
@@ -486,6 +524,7 @@ export function parseMhtSchedule(buffer, options = {}) {
   }
 
   const snapshotTime = snapshotAt ? Date.parse(snapshotAt) : Number.NaN;
+  const freshness = getSnapshotFreshness(snapshotAt, options.now);
   const upcomingAtSnapshot = Number.isFinite(snapshotTime)
     ? events.filter((event) => Date.parse(event.start_time) >= snapshotTime).length
     : null;
@@ -493,6 +532,7 @@ export function parseMhtSchedule(buffer, options = {}) {
   return {
     sourceUrl,
     snapshotAt,
+    ...freshness,
     region,
     timeZone,
     cardCount: events.length + issues.length,
@@ -553,6 +593,14 @@ export async function runDryRun(options) {
   console.log(`Datei: ${path.basename(filePath)}`);
   console.log(`Quellseite: ${result.sourceUrl ?? "nicht in der Datei angegeben"}`);
   console.log(`Snapshot: ${result.snapshotAt ?? "Zeitpunkt nicht angegeben"}`);
+  console.log(
+    `Snapshot-Alter: ${result.snapshotAgeMs === null
+      ? "nicht bestimmbar"
+      : `${Math.max(0, Math.floor(result.snapshotAgeMs / (60 * 60 * 1000)))} Stunden`}`,
+  );
+  if (result.isSnapshotStale) {
+    console.log("WARNUNG: Der Snapshot ist älter als 24 Stunden. Prüfe vor dem Import eine aktuelle Datei.");
+  }
   console.log(`Region: ${result.region} · Zeitzone: ${result.timeZone}`);
   console.log(`Karten erkannt: ${result.cardCount}`);
   console.log(`Importierbar: ${result.validCount} · fehlerhaft: ${result.invalidCount}`);

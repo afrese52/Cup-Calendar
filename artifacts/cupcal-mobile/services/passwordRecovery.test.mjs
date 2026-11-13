@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPasswordRecovery } from './passwordRecovery.ts';
+import { createPasswordRecovery, PASSWORD_MIN_LENGTH } from './passwordRecovery.ts';
 import { friendlyAuthError } from './accountAuth.ts';
 
 const validSession = {
@@ -102,6 +102,41 @@ test('weist den Passwortwechsel ohne gültige Wiederherstellungssitzung ab', asy
     friendlyAuthError(new Error('Die Wiederherstellungssitzung ist abgelaufen oder ungültig.')),
     /ungültig, abgelaufen oder wurde bereits verwendet/,
   );
+});
+
+test('weist ein zu kurzes Passwort vor der Serveranfrage ab', async () => {
+  let updateCalled = false;
+  const recovery = createPasswordRecovery(createAuth({
+    updateUser: async () => {
+      updateCalled = true;
+      return { error: null };
+    },
+  }));
+  recovery.markRecoverySession(true);
+
+  await assert.rejects(
+    recovery.saveNewPassword('A1!xyz'.slice(0, PASSWORD_MIN_LENGTH - 1)),
+    new RegExp(`mindestens ${PASSWORD_MIN_LENGTH} Zeichen lang sein`, 'i'),
+  );
+  assert.equal(updateCalled, false);
+  assert.equal(recovery.isPending(), true);
+});
+
+test('akzeptiert ein Passwort mit der bestätigten Mindestlänge', async () => {
+  let updatedPassword;
+  const recovery = createPasswordRecovery(createAuth({
+    updateUser: async ({ password }) => {
+      updatedPassword = password;
+      return { error: null };
+    },
+  }));
+  recovery.markRecoverySession(true);
+
+  const password = 'A1!xyz'.padEnd(PASSWORD_MIN_LENGTH, 'z');
+  await recovery.saveNewPassword(password);
+
+  assert.equal(updatedPassword, password);
+  assert.equal(recovery.isPending(), false);
 });
 
 test('erlaubt nur den einmaligen Passwortwechsel mit aktueller Sitzung', async () => {
@@ -222,6 +257,48 @@ test('verarbeitet Supabase-Recovery-Links ohne CupCal-Flow-Parameter', async () 
     true,
   );
   assert.equal(exchangedCode, 'recovery-code');
+  assert.equal(recovery.isPending(), true);
+});
+
+test('ordnet gleichzeitige Wiederherstellungslinks auch bei möglicher umgekehrter Abschlussreihenfolge', async () => {
+  let releaseFirstExchange;
+  const firstExchange = new Promise((resolve) => {
+    releaseFirstExchange = resolve;
+  });
+  const calls = [];
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: (code, options) => {
+      calls.push({ code, options });
+      if (code === 'older-code') return firstExchange;
+      return Promise.resolve({ error: null });
+    },
+  }));
+  const olderUrl =
+    'cupcal-android://auth/reset?code=older-code&type=recovery&flow_id=older-flow';
+  const newerUrl =
+    'cupcal-android://auth/reset?code=newer-code&type=recovery&flow_id=newer-flow';
+
+  const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
+  await Promise.resolve();
+  assert.deepEqual(calls, [{
+    code: 'older-code',
+    options: { flowId: 'older-flow' },
+  }]);
+
+  const newerRequest = recovery.handlePasswordResetUrl(newerUrl);
+  assert.equal(recovery.isPending(), false);
+  await Promise.resolve();
+  assert.equal(calls.length, 1);
+
+  // The newer exchange would finish immediately, so it must wait rather than
+  // letting an older result overwrite Supabase's active recovery session.
+  releaseFirstExchange({ error: null });
+  assert.equal(await olderRequest, true);
+  assert.equal(await newerRequest, true);
+  assert.deepEqual(calls, [
+    { code: 'older-code', options: { flowId: 'older-flow' } },
+    { code: 'newer-code', options: { flowId: 'newer-flow' } },
+  ]);
   assert.equal(recovery.isPending(), true);
 });
 

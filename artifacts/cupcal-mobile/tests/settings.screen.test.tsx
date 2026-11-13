@@ -3,6 +3,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SettingsScreen from '../app/(tabs)/settings';
 import { supabase } from '@/services/supabase';
+import { ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS } from '../services/accountAuth';
 
 type AuthListener = (event: string, session: unknown) => void;
 type MockAuth = Record<string, any>;
@@ -53,6 +54,9 @@ jest.mock('@/services/supabase', () => {
   const auth = {
     signInWithPassword: jest.fn(async () => ({ error: null })),
     signUp: jest.fn(async () => ({ data: { session: null }, error: null })),
+    resetPasswordForEmail: jest.fn(
+      async (_email: string, _options: { redirectTo: string }) => ({ error: null as Error | null }),
+    ),
     signInWithOtp: jest.fn(async () => ({ error: null })),
     resend: jest.fn(async () => ({ error: null })),
     signOut: jest.fn(async () => {
@@ -74,7 +78,12 @@ jest.mock('@/services/supabase', () => {
     getAccountDeletionRedirectUrl: (token: string) =>
       `cupcal-test://auth/confirm?flow=cupcal-account-deletion&deletion_token=${token}`,
     requestEmailConfirmation: jest.fn(async () => {}),
-    requestPasswordReset: jest.fn(),
+    requestPasswordReset: jest.fn(async (email: string) => {
+      const { error } = await auth.resetPasswordForEmail(email, {
+        redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+      });
+      if (error) throw error;
+    }),
     __emitAuthStateChange: (event: string, nextSession: unknown) => listener?.(event, nextSession),
   };
 });
@@ -97,10 +106,19 @@ function restoreAuthMocks() {
     return { error: null };
   });
   auth.signUp.mockReset().mockImplementation(async () => ({ data: { session: null }, error: null }));
+  auth.resetPasswordForEmail.mockReset().mockImplementation(async () => ({ error: null }));
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
+    requestPasswordReset: jest.Mock;
   };
   mockedSupabase.requestEmailConfirmation.mockReset().mockImplementation(async () => {});
+  mockedSupabase.requestPasswordReset.mockReset().mockImplementation(async (...args: unknown[]) => {
+    const email = String(args[0] ?? '');
+    const { error } = await auth.resetPasswordForEmail(email, {
+      redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+    });
+    if (error) throw error;
+  });
   auth.signOut.mockReset().mockImplementation(async () => {
     mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
     return { error: null };
@@ -138,8 +156,28 @@ test('zeigt den Anmeldestatus und Erfolg nach der Anmeldung', async () => {
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
+  const successMessage = await view.findByTestId('auth-success-message');
+  expect(successMessage.props.accessibilityRole).toBe('alert');
+  expect(successMessage.props.accessibilityLiveRegion).toBe('polite');
+  expect(successMessage.props.children).toBe('Du bist angemeldet.');
   expect(view.getByText('Angemeldet')).toBeTruthy();
+});
+
+test('beschriftet E-Mail- und Passwortfelder passend zu Anmeldung und Registrierung', async () => {
+  const view = await openSettings();
+  expect(view.getByTestId('auth-email-input').props.accessibilityLabel).toBe('E-Mail-Adresse');
+  expect(view.getByTestId('auth-email-input').props.accessibilityHint).toBe(
+    'Gib die E-Mail-Adresse für dein CupCal-Konto ein.',
+  );
+  expect(view.getByTestId('auth-password-input').props.accessibilityLabel).toBe('Passwort');
+
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  expect(view.getByTestId('auth-password-input').props.accessibilityLabel).toBe(
+    'Passwort für das neue Konto',
+  );
+  expect(view.getByTestId('auth-password-input').props.accessibilityHint).toBe(
+    'Wähle das Passwort für dein CupCal-Konto.',
+  );
 });
 
 test('zeigt einen Anmeldefehler sichtbar an', async () => {
@@ -151,9 +189,12 @@ test('zeigt einen Anmeldefehler sichtbar an', async () => {
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(await view.findByText(
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+  expect(errorMessage.props.children).toBe(
     'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
-  )).toBeTruthy();
+  );
 });
 
 test('zeigt Ladezustand und sperrt die Anmeldeschaltfläche während der Anfrage', async () => {
@@ -168,7 +209,11 @@ test('zeigt Ladezustand und sperrt die Anmeldeschaltfläche während der Anfrage
 
   await waitFor(() => {
     expect(view.getByText('Einen Moment …')).toBeTruthy();
-    expect(view.getByTestId('auth-submit-button').props.accessibilityState.disabled).toBe(true);
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Anmeldung läuft');
   });
   await act(async () => finishSignIn({ error: null }));
   expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
@@ -181,10 +226,114 @@ test('registriert ein Konto und zeigt die Bestätigungsmeldung', async () => {
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(await view.findByText(
+  const successMessage = await view.findByTestId('auth-success-message');
+  expect(successMessage.props.accessibilityRole).toBe('alert');
+  expect(successMessage.props.accessibilityLiveRegion).toBe('polite');
+  expect(successMessage.props.children).toBe(
     'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
-  )).toBeTruthy();
+  );
+  expect(view.getByTestId('registration-resend-confirmation-button')).toBeTruthy();
   expect(view.getByTestId('auth-password-input').props.value).toBe('');
+});
+
+test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Versandaktion', async () => {
+  auth.signUp.mockResolvedValue({
+    data: { session: testSession },
+    error: null,
+  });
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByText('Dein Konto ist erstellt und du bist angemeldet.')).toBeTruthy();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+});
+
+test('sendet nach der Registrierung den Bestätigungslink erneut und zeigt den Erfolg', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await view.findByTestId('registration-resend-confirmation-button');
+
+  await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
+
+  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+    'test@example.invalid',
+    'cupcal-test://auth/confirm',
+  );
+  expect(await view.findByText(
+    'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+  )).toBeTruthy();
+  const resendButton = view.getByTestId('registration-resend-confirmation-button');
+  expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+  expect(view.getByText(/Erneut senden in \d+ Sekunden/)).toBeTruthy();
+});
+
+test('sperrt erneute Bestätigungsanfragen mit Countdown und gibt sie danach frei', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  const button = view.getByTestId('resend-confirmation-button');
+  jest.useFakeTimers();
+
+  try {
+    await fireEvent.press(button);
+    await waitFor(() => expect(button.props.accessibilityState).toEqual({
+      disabled: true,
+      busy: false,
+    }));
+
+    expect(view.getByText(
+      `Erneut senden in ${ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS} Sekunden`,
+    )).toBeTruthy();
+    expect(button.props.accessibilityLabel).toBe(
+      `Bestätigungslink erneut senden in ${ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS} Sekunden`,
+    );
+
+    await fireEvent.press(button);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+    });
+
+    expect(button.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(view.getByText('Bestätigungslink erneut senden')).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('zeigt einen Fehler beim erneuten Senden direkt nach der Registrierung', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  mockedSupabase.requestEmailConfirmation.mockImplementation(async () => {
+    throw new Error('Email rate limit exceeded');
+  });
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await view.findByTestId('registration-resend-confirmation-button');
+
+  await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
+
+  expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+  expect(view.getByText(
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+  )).toBeTruthy();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+    .toMatchObject({ disabled: false, busy: false });
 });
 
 test('zeigt einen Registrierungsfehler sichtbar an', async () => {
@@ -198,9 +347,80 @@ test('zeigt einen Registrierungsfehler sichtbar an', async () => {
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(await view.findByText(
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+  expect(errorMessage.props.children).toBe(
     'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.',
+  );
+});
+
+test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer anonymen Erfolgsmeldung an', async () => {
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+
+  expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+  expect(view.queryByTestId('auth-password-input')).toBeNull();
+  expect(view.getByTestId('auth-email-input').props.accessibilityHint).toBe(
+    'Gib die E-Mail-Adresse für den Wiederherstellungslink ein.',
+  );
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), ' test@example.invalid ');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByText(
+    'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink.',
   )).toBeTruthy();
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.invalid', {
+    redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+  });
+});
+
+test('zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungslinks', async () => {
+  auth.resetPasswordForEmail.mockResolvedValue({
+    error: new Error('Email rate limit exceeded'),
+  });
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByText(
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+  )).toBeTruthy();
+});
+
+test('zeigt den Ladezustand und sperrt die Schaltflächen während der Linkanfrage', async () => {
+  let finishReset!: (result: { error: null }) => void;
+  auth.resetPasswordForEmail.mockImplementation(
+    () => new Promise((resolve) => { finishReset = resolve; }),
+  );
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  await waitFor(() => {
+    expect(view.getByText('Einen Moment …')).toBeTruthy();
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe(
+      'Passwortlink wird angefordert',
+    );
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityState).toEqual({
+      disabled: true,
+    });
+  });
+  await act(async () => finishReset({ error: null }));
+
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+    disabled: false,
+    busy: false,
+  });
 });
 
 test('fordert im Kontobereich einen neuen Bestätigungslink an', async () => {
@@ -236,6 +456,37 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
   expect(await view.findByText(
     'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
   )).toBeTruthy();
+});
+
+test('kennzeichnet das erneute Senden des Bestätigungslinks als laufende Anfrage', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  let finishConfirmation!: () => void;
+  mockedSupabase.requestEmailConfirmation.mockImplementation(
+    () => new Promise<void>((resolve) => {
+      finishConfirmation = resolve;
+    }),
+  );
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+
+  await waitFor(() => {
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState).toEqual({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityLabel).toBe(
+      'Bestätigungslink wird gesendet',
+    );
+  });
+  await act(async () => finishConfirmation());
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getByTestId('resend-confirmation-button').props.accessibilityState).toMatchObject({
+    disabled: true,
+    busy: false,
+  });
 });
 
 test('meldet über die Einstellungsseite ab und zeigt den Erfolg', async () => {

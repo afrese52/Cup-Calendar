@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
@@ -11,6 +11,7 @@ import {
   handlePasswordResetUrl,
   isPasswordRecoveryPending,
   markPasswordRecoverySession,
+  PASSWORD_MIN_LENGTH,
   saveNewPassword,
   supabase,
 } from '@/services/supabase';
@@ -22,6 +23,7 @@ export default function ResetPasswordScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const isSavingRef = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -93,6 +95,8 @@ export default function ResetPasswordScreen() {
   }, []);
 
   const submitNewPassword = async () => {
+    if (isSavingRef.current) return;
+
     if (!password || !confirmPassword) {
       setErrorMessage('Bitte gib dein neues Passwort zweimal ein.');
       return;
@@ -102,6 +106,7 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    isSavingRef.current = true;
     setIsSaving(true);
     setErrorMessage(null);
     try {
@@ -113,6 +118,7 @@ export default function ResetPasswordScreen() {
       setIsRecoveryReady(isPasswordRecoveryPending());
       setErrorMessage(friendlyAuthError(error, 'Das Passwort konnte nicht gespeichert werden.'));
     } finally {
+      isSavingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -146,6 +152,12 @@ export default function ResetPasswordScreen() {
 
         {!isCheckingLink && isRecoveryReady && !isSaved ? (
           <>
+            <Text
+              testID="reset-password-policy"
+              style={[styles.passwordPolicy, { color: colors.mutedForeground }]}
+            >
+              Mindestens {PASSWORD_MIN_LENGTH} Zeichen.
+            </Text>
             <TextInput
               accessibilityLabel="Neues Passwort"
               testID="reset-password-input"
@@ -189,6 +201,7 @@ export default function ResetPasswordScreen() {
         {!isCheckingLink && isRecoveryReady && !isSaved ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: isSaving, busy: isSaving }}
             testID="reset-password-submit-button"
             disabled={isSaving}
             onPress={() => void submitNewPassword()}
@@ -229,6 +242,7 @@ const styles = StyleSheet.create({
   eyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginBottom: 8 },
   heading: { fontSize: 28, fontWeight: '700', letterSpacing: -0.6 },
   description: { fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 18 },
+  passwordPolicy: { fontSize: 13, lineHeight: 18, marginBottom: 2 },
   input: { minHeight: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 14, marginTop: 12 },
   notice: { fontSize: 12, lineHeight: 18, marginTop: 13 },
   primaryButton: { minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 18 },
