@@ -94,6 +94,9 @@ const preview = {
   snapshotAgeMs: null,
   isSnapshotStale: false,
   timeZone: 'Europe/Berlin',
+  startDate: '2026-11-12',
+  endDate: '2026-11-12',
+  outOfRangeCount: 0,
   sourceUrl: null,
 };
 
@@ -104,6 +107,21 @@ function selectedFile(name: string, size = 128) {
       name,
       size,
       uri: 'content://com.android.providers.downloads.documents/document/msf%3A123456',
+    }],
+  };
+}
+
+function selectedWebFile(name: string, size = 128) {
+  return {
+    canceled: false,
+    assets: [{
+      name,
+      size,
+      uri: 'blob:test-file',
+      file: {
+        size,
+        text: async () => 'MIME-Version: 1.0\n',
+      },
     }],
   };
 }
@@ -161,8 +179,164 @@ test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', asy
   expect(screen.getByText('maximal 25 MB', { exact: false })).toBeTruthy();
 
   await fireEvent.press(screen.getByTestId('preview-import-file-button'));
-  await waitFor(() => expect(mockPreviewImport).toHaveBeenCalledWith({ data: 'MIME-Version: 1.0\n' }));
+  await waitFor(() => expect(mockPreviewImport).toHaveBeenCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: undefined,
+  }));
   expect(await screen.findByText('Prüfergebnis')).toBeTruthy();
+  expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
+  expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+});
+
+test('wendet den gewählten Datumsbereich auf Vorschau, Bestätigung und Import an', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockImplementation(async ({ params }: { params?: { startDate?: string; endDate?: string } }) => ({
+    ...preview,
+    importableCount: 1,
+    outOfRangeCount: params ? 4 : 0,
+    startDate: params?.startDate ?? preview.startDate,
+    endDate: params?.endDate ?? preview.endDate,
+  }));
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_title, message, buttons) => {
+    expect(message).toContain('15.11.2026 bis 15.11.2026');
+    expect(message).toContain('4 Termine außerhalb der Spanne bleiben unverändert.');
+    buttons?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.changeText(screen.getByTestId('import-start-date'), '15.11.2026');
+  await fireEvent.changeText(screen.getByTestId('import-end-date'), '15.11.2026');
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await waitFor(() => expect(mockPreviewImport).toHaveBeenLastCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: { startDate: '2026-11-15', endDate: '2026-11-15' },
+  }));
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: {
+      startDate: '2026-11-15',
+      endDate: '2026-11-15',
+      confirmStaleSnapshot: false,
+    },
+  }));
+  expect(mockPreviewImport).toHaveBeenCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: { startDate: '2026-11-15', endDate: '2026-11-15' },
+  });
+  alertSpy.mockRestore();
+});
+
+test('bricht bei fehlgeschlagener Vorschau vor der Bestätigung ab und erlaubt eine neue Dateiauswahl', async () => {
+  mockGetDocumentAsync
+    .mockResolvedValueOnce(selectedFile('plan.mht'))
+    .mockResolvedValueOnce(selectedFile('neuer-plan.mht'));
+  mockPreviewImport
+    .mockResolvedValueOnce({ ...preview, importableCount: 1 })
+    .mockRejectedValueOnce(new Error('temporärer Vorschaufehler'));
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+  expect(await screen.findByText(
+    'Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+  )).toBeTruthy();
+  expect(mockPreviewImport).toHaveBeenCalledTimes(2);
+  expect(mockImportSchedule).not.toHaveBeenCalled();
+  expect(screen.getByTestId('choose-import-file-button').props.accessibilityState.disabled).not.toBe(true);
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  expect(await screen.findByText('neuer-plan.mht')).toBeTruthy();
+  expect(mockGetDocumentAsync).toHaveBeenCalledTimes(2);
+});
+
+test('zeigt Titel, Eventkennung und Prüfgrund für nicht importierte Karten', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    issues: [{
+      id: 'epic:solo-cash-cup:round-1',
+      title: 'Solo Cash Cup',
+      errors: ['Turnierart fehlt oder ist nicht eindeutig angegeben.'],
+    }],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByText('Solo Cash Cup')).toBeTruthy();
+  expect(screen.getByTestId('import-issue-id-0').props.children).toContain('epic:solo-cash-cup:round-1');
+  expect(screen.getByText('Prüfgrund: Turnierart fehlt oder ist nicht eindeutig angegeben.')).toBeTruthy();
+});
+
+test('zeigt unbekannte und widersprüchliche Turnierarten getrennt von gültigen Terminen', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    importableCount: 1,
+    invalidCount: 2,
+    events: [{
+      id: 'valid-cash-cup',
+      title: 'Gültiger Solo Cash Cup',
+      startTime: '2026-11-12T18:00:00.000Z',
+      endTime: '2026-11-12T20:00:00.000Z',
+      previousTitle: null,
+      previousGameMode: null,
+      previousTeamFormat: null,
+      previousTournamentType: null,
+      previousCategory: null,
+      previousStartTime: null,
+      previousEndTime: null,
+      gameMode: 'Battle Royale',
+      teamFormat: 'Solo',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      warnings: [],
+      willUpdate: false,
+    }],
+    issues: [
+      {
+        id: 'epic:unknown-invitational:round-1',
+        title: 'Battle Royale Solo Invitational',
+        errors: ['Turnierart fehlt oder ist nicht eindeutig angegeben.'],
+      },
+      {
+        id: 'epic:conflicting-fncs-cash-cup:round-1',
+        title: 'Battle Royale Solo FNCS Cash Cup',
+        errors: ['Turnierart fehlt oder ist nicht eindeutig angegeben.'],
+      },
+    ],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByText('Nicht importierte Karten')).toBeTruthy();
+  expect(screen.getByText('Diese Karten werden wegen fehlender oder widersprüchlicher Angaben nicht importiert. Gültige Termine bleiben davon unberührt.')).toBeTruthy();
+  expect(screen.getByText('Battle Royale Solo Invitational')).toBeTruthy();
+  expect(screen.getByText('Battle Royale Solo FNCS Cash Cup')).toBeTruthy();
+  expect(screen.getAllByText('Prüfgrund: Turnierart fehlt oder ist nicht eindeutig angegeben.', { exact: false })).toHaveLength(2);
+  expect(screen.getByTestId('import-issue-id-0').props.children).toContain('epic:unknown-invitational:round-1');
+  expect(screen.getByTestId('import-issue-id-1').props.children).toContain('epic:conflicting-fncs-cash-cup:round-1');
+  expect(screen.getByText('Gültiger Solo Cash Cup')).toBeTruthy();
+  expect(screen.getByTestId('import-event-count-summary').props.children.join('')).toBe('1 Termin · 0 geändert');
+  expect(screen.getByText('1 Termine importieren')).toBeTruthy();
 });
 
 test('zeigt das Alter und warnt vor einem mehr als 24 Stunden alten Snapshot', async () => {
@@ -187,10 +361,176 @@ test('zeigt das Alter und warnt vor einem mehr als 24 Stunden alten Snapshot', a
   await fireEvent.press(screen.getByTestId('confirm-import-button'));
   expect(alertSpy).toHaveBeenCalledWith(
     'Veralteten Spielplan importieren?',
-    expect.stringContaining('Achtung: Der Snapshot ist älter als 24 Stunden.'),
+    expect.stringContaining('Achtung: Der Snapshot ist inzwischen älter als 24 Stunden.'),
     expect.any(Array),
   );
   alertSpy.mockRestore();
+});
+
+test('aktualisiert eine zunächst frische Vorschau und verlangt Bestätigung, wenn sie inzwischen veraltet ist', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAgeMs: 24 * 60 * 60 * 1000 + 1,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport
+    .mockResolvedValueOnce(freshPreview)
+    .mockResolvedValueOnce(stalePreview)
+    .mockResolvedValueOnce(stalePreview);
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+    buttons?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+  expect(alertSpy).toHaveBeenCalledWith(
+    'Veralteten Spielplan importieren?',
+    expect.stringContaining('Der Snapshot ist inzwischen älter als 24 Stunden.'),
+    expect.any(Array),
+  );
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: {
+      startDate: '2026-11-12',
+      endDate: '2026-11-12',
+      confirmStaleSnapshot: true,
+    },
+  }));
+  expect(mockPreviewImport).toHaveBeenCalledTimes(3);
+  alertSpy.mockRestore();
+});
+
+test('zeigt auf iOS die aktuelle Veraltung im nativen Dialog und übermittelt die Bestätigung', async () => {
+  setPlatformOS('ios');
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport.mockResolvedValueOnce(freshPreview).mockResolvedValue(stalePreview);
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_title, message, buttons) => {
+    expect(message).toContain(
+      'Achtung: Der Snapshot ist inzwischen älter als 24 Stunden. Prüfe eine aktuelle Datei oder bestätige ausdrücklich den Import dieser veralteten Vorschau.',
+    );
+    buttons?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+  expect(alertSpy).toHaveBeenCalledWith(
+    'Veralteten Spielplan importieren?',
+    expect.stringContaining('Achtung: Der Snapshot ist inzwischen älter als 24 Stunden.'),
+    expect.any(Array),
+  );
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: {
+      startDate: '2026-11-12',
+      endDate: '2026-11-12',
+      confirmStaleSnapshot: true,
+    },
+  }));
+  alertSpy.mockRestore();
+});
+
+test('zeigt im Web dieselbe aktuelle Veraltungswarnung und übermittelt die Bestätigung', async () => {
+  setPlatformOS('web');
+  mockGetDocumentAsync.mockResolvedValue(selectedWebFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport.mockResolvedValueOnce(freshPreview).mockResolvedValue(stalePreview);
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const confirmSpy = jest.fn<(message: string) => boolean>().mockReturnValue(true);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { confirm: confirmSpy },
+  });
+
+  try {
+    const screen = await openImportScreen();
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining(
+      'Achtung: Der Snapshot ist inzwischen älter als 24 Stunden. Prüfe eine aktuelle Datei oder bestätige ausdrücklich den Import dieser veralteten Vorschau.',
+    ));
+    await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledWith({
+      data: 'MIME-Version: 1.0\n',
+      params: {
+        startDate: '2026-11-12',
+        endDate: '2026-11-12',
+        confirmStaleSnapshot: true,
+      },
+    }));
+  } finally {
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });
 
 test('meldet ein unbekanntes Snapshot-Alter, ohne es als veraltet auszugeben', async () => {
@@ -211,7 +551,7 @@ test('meldet ein unbekanntes Snapshot-Alter, ohne es als veraltet auszugeben', a
   expect(screen.getByText('Alter nicht bestimmbar', { exact: false })).toBeTruthy();
 });
 
-test('zeigt geänderte Zeiten in der Vorschau, aber keine Änderungen für neue oder gleiche Termine', async () => {
+test('zeigt geänderte Zeiten und Turnierdetails, aber keine Änderungen für neue oder gleiche Termine', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   mockPreviewImport.mockResolvedValue({
     ...preview,
@@ -224,6 +564,11 @@ test('zeigt geänderte Zeiten in der Vorschau, aber keine Änderungen für neue 
         title: 'Neuer Termin',
         startTime: '2026-11-12T18:00:00.000Z',
         endTime: '2026-11-12T20:00:00.000Z',
+        previousTitle: null,
+        previousGameMode: null,
+        previousTeamFormat: null,
+        previousTournamentType: null,
+        previousCategory: null,
         previousStartTime: null,
         previousEndTime: null,
         gameMode: 'Battle Royale',
@@ -238,6 +583,11 @@ test('zeigt geänderte Zeiten in der Vorschau, aber keine Änderungen für neue 
         title: 'Unveränderter Termin',
         startTime: '2026-11-12T18:00:00.000Z',
         endTime: '2026-11-12T20:00:00.000Z',
+        previousTitle: null,
+        previousGameMode: null,
+        previousTeamFormat: null,
+        previousTournamentType: null,
+        previousCategory: null,
         previousStartTime: null,
         previousEndTime: null,
         gameMode: 'Battle Royale',
@@ -252,6 +602,11 @@ test('zeigt geänderte Zeiten in der Vorschau, aber keine Änderungen für neue 
         title: 'Termin mit Zeitänderung',
         startTime: '2026-11-12T18:00:00.000Z',
         endTime: '2026-11-12T20:00:00.000Z',
+        previousTitle: 'Alter Titel',
+        previousGameMode: 'Reload',
+        previousTeamFormat: 'Duos',
+        previousTournamentType: 'FNCS',
+        previousCategory: 'Liga',
         previousStartTime: '2026-11-12T17:00:00.000Z',
         previousEndTime: '2026-11-12T21:00:00.000Z',
         gameMode: 'Battle Royale',
@@ -273,6 +628,135 @@ test('zeigt geänderte Zeiten in der Vorschau, aber keine Änderungen für neue 
   expect(screen.getByText(/Ende 12\.11\.2026, 22:00 → 12\.11\.2026, 21:00/)).toBeTruthy();
   expect(screen.queryByTestId('event-time-changes-new-event')).toBeNull();
   expect(screen.queryByTestId('event-time-changes-same-event')).toBeNull();
+  expect(screen.getByTestId('event-detail-changes-changed-event')).toBeTruthy();
+  expect(screen.getByText(/Titel „Alter Titel“ → „Termin mit Zeitänderung“/)).toBeTruthy();
+  expect(screen.getByText(/Spielformat Duos → Solo/)).toBeTruthy();
+  expect(screen.getByText(/Spielmodus Reload → Battle Royale/)).toBeTruthy();
+  expect(screen.getByText(/Turniertyp FNCS → Cash Cup/)).toBeTruthy();
+  expect(screen.getByText(/Kategorie Liga → Turnier/)).toBeTruthy();
+  expect(screen.queryByTestId('event-detail-changes-new-event')).toBeNull();
+  expect(screen.queryByTestId('event-detail-changes-same-event')).toBeNull();
+});
+
+test('zeigt auch geänderte Termine außerhalb der ersten zwanzig Vorschauzeilen', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    importableCount: 21,
+    events: [
+      ...Array.from({ length: 20 }, (_, index) => ({
+        id: `event-${index + 1}`,
+        title: `Turnier ${index + 1}`,
+        startTime: '2026-11-12T18:00:00.000Z',
+        endTime: '2026-11-12T20:00:00.000Z',
+        previousTitle: null,
+        previousGameMode: null,
+        previousTeamFormat: null,
+        previousTournamentType: null,
+        previousCategory: null,
+        previousStartTime: null,
+        previousEndTime: null,
+        gameMode: 'Battle Royale',
+        teamFormat: 'Solo',
+        tournamentType: 'Cash Cup',
+        category: 'Turnier',
+        warnings: [],
+        willUpdate: false,
+      })),
+      {
+        id: 'changed-outside-limit',
+        title: 'Turnier mit geänderter Kategorie',
+        startTime: '2026-11-12T18:00:00.000Z',
+        endTime: '2026-11-12T20:00:00.000Z',
+        previousTitle: null,
+        previousGameMode: null,
+        previousTeamFormat: null,
+        previousTournamentType: null,
+        previousCategory: 'Liga',
+        previousStartTime: null,
+        previousEndTime: null,
+        gameMode: 'Battle Royale',
+        teamFormat: 'Solo',
+        tournamentType: 'Cash Cup',
+        category: 'Turnier',
+        warnings: [],
+        willUpdate: true,
+      },
+    ],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByTestId('event-detail-changes-changed-outside-limit')).toBeTruthy();
+  expect(screen.getByText(/Kategorie Liga → Turnier/)).toBeTruthy();
+  expect(screen.queryByText(/weitere Termine ohne Warnung/)).toBeNull();
+});
+
+test('wechselt zwischen allen Vorschauterminen und Änderungen mit passenden Zählern', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const unchangedEvent = {
+    id: 'unchanged-event',
+    title: 'Unveränderter Termin',
+    startTime: '2026-11-12T18:00:00.000Z',
+    endTime: '2026-11-12T20:00:00.000Z',
+    previousTitle: null,
+    previousGameMode: null,
+    previousTeamFormat: null,
+    previousTournamentType: null,
+    previousCategory: null,
+    previousStartTime: null,
+    previousEndTime: null,
+    gameMode: 'Battle Royale',
+    teamFormat: 'Solo',
+    tournamentType: 'Cash Cup',
+    category: 'Turnier',
+    warnings: [],
+    willUpdate: true,
+  };
+  const changedEvents = [
+    { id: 'changed-start', title: 'Startzeit geändert', previousStartTime: '2026-11-12T17:00:00.000Z' },
+    { id: 'changed-end', title: 'Endzeit geändert', previousEndTime: '2026-11-12T21:00:00.000Z' },
+    { id: 'changed-title', title: 'Titel geändert', previousTitle: 'Alter Titel' },
+    { id: 'changed-mode', title: 'Spielmodus geändert', previousGameMode: 'Reload' },
+    { id: 'changed-format', title: 'Spielformat geändert', previousTeamFormat: 'Duos' },
+    { id: 'changed-type', title: 'Turniertyp geändert', previousTournamentType: 'FNCS' },
+    { id: 'changed-category', title: 'Kategorie geändert', previousCategory: 'Liga' },
+  ].map((change) => ({ ...unchangedEvent, ...change }));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    importableCount: 8,
+    updateCount: 8,
+    events: [unchangedEvent, ...changedEvents],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByText('Vorschautermine')).toBeTruthy();
+  expect(screen.getByTestId('import-event-count-summary').props.children.join(''))
+    .toBe('8 Termine · 7 geändert');
+  expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
+  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(true);
+  expect(screen.getByText('Alle (8)')).toBeTruthy();
+  expect(screen.getByText('Geändert (7)')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('import-event-filter-changed'));
+
+  expect(screen.getByTestId('import-event-filter-changed').props.accessibilityState.selected).toBe(true);
+  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(false);
+  expect(screen.getByTestId('import-event-count-summary').props.children.join(''))
+    .toBe('8 Termine · 7 geändert');
+  expect(screen.queryByText('Unveränderter Termin')).toBeNull();
+  for (const event of changedEvents) {
+    expect(screen.getByText(event.title)).toBeTruthy();
+  }
+
+  await fireEvent.press(screen.getByTestId('import-event-filter-all'));
+  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(true);
+  expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
 });
 
 test('meldet einen Abbruch verständlich und lässt die Auswahl erneut zu', async () => {
@@ -367,18 +851,84 @@ test('meldet eine leere Dateiauswahl, ohne den Bildschirm zu blockieren', async 
   expect(screen.getByTestId('choose-import-file-button').props.accessibilityState.disabled).not.toBe(true);
 });
 
-test('zeigt Admins die gespeicherte Importhistorie mit Konto, Quelle und Zählern', async () => {
+test.each(['android', 'ios'])(
+  'zeigt Importanzahl und alle Gründe auf %s getrennt und mitskalierbar',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [{
+          id: 19,
+          importedAt: '2026-11-11T12:00:00.000Z',
+          adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+          adminEmail: 'admin@example.org',
+          sourceHint: 'fortnite.com',
+          startDate: '2026-11-10',
+          endDate: '2026-11-20',
+          insertedCount: 2,
+          updatedCount: 1,
+          skippedCount: 4,
+          skippedWarningCount: 2,
+          skippedPastCount: 1,
+          skippedInvalidCount: 1,
+          skippedCards: [{
+            id: 'epic:warning-cup:round-2',
+            title: 'Battle Royale Duos Cash Cup',
+            reason: 'Zuordnung manuell prüfen',
+          }],
+        }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    const screen = await openImportScreen();
+
+    expect(screen.getByTestId('admin-import-history')).toBeTruthy();
+    expect(screen.getByText('Admin: admin@example.org')).toBeTruthy();
+    expect(screen.getByText('fortnite.com')).toBeTruthy();
+    expect(screen.getByTestId('import-history-period-19').props.allowFontScaling).toBe(true);
+    expect(screen.getByText('Zeitraum: 10.11.2026 – 20.11.2026')).toBeTruthy();
+    const totalCounts = screen.getByText('2 neu · 1 aktualisiert · 4 übersprungen');
+    expect(totalCounts.props.allowFontScaling).toBe(true);
+    for (const reason of [
+      'Unklare Zuordnung: 2',
+      'Vergangene Termine: 1',
+      'Fehlerhafte Karten: 1',
+    ]) {
+      const reasonText = screen.getByText(reason);
+      expect(reasonText.props.allowFontScaling).toBe(true);
+      expect(reasonText.props.numberOfLines).toBeUndefined();
+    }
+    expect(screen.getByTestId('import-history-counts-19').props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Neu: 2. Aktualisiert: 1. Übersprungen insgesamt: 4. Unklare Zuordnung: 2. Vergangene Termine: 1. Fehlerhafte Karten: 1.',
+    });
+    const skippedCards = screen.getByTestId('import-history-skipped-cards-19');
+    expect(skippedCards).toBeTruthy();
+    expect(screen.getByText('Battle Royale Duos Cash Cup')).toBeTruthy();
+    expect(screen.getByText('Kennung: epic:warning-cup:round-2')).toBeTruthy();
+    expect(screen.getByText('Prüfgrund: Zuordnung manuell prüfen')).toBeTruthy();
+  },
+);
+
+test('zeigt bei älteren Historieneinträgen weiterhin die Gesamtzahl ohne erfundene Aufschlüsselung', async () => {
   mockImportHistory.mockReturnValue({
     data: {
       entries: [{
-        id: 19,
-        importedAt: '2026-11-11T12:00:00.000Z',
+        id: 20,
+        importedAt: '2026-11-10T12:00:00.000Z',
         adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
         adminEmail: 'admin@example.org',
-        sourceHint: 'fortnite.com',
-        insertedCount: 2,
-        updatedCount: 1,
-        skippedCount: 4,
+        sourceHint: null,
+        startDate: null,
+        endDate: null,
+        insertedCount: 1,
+        updatedCount: 0,
+        skippedCount: 3,
+        skippedWarningCount: null,
+        skippedPastCount: null,
+        skippedInvalidCount: null,
       }],
     },
     isLoading: false,
@@ -386,8 +936,63 @@ test('zeigt Admins die gespeicherte Importhistorie mit Konto, Quelle und Zähler
   });
   const screen = await openImportScreen();
 
-  expect(screen.getByTestId('admin-import-history')).toBeTruthy();
-  expect(screen.getByText('Admin: admin@example.org')).toBeTruthy();
-  expect(screen.getByText('fortnite.com')).toBeTruthy();
-  expect(screen.getByText('2 neu · 1 aktualisiert · 4 übersprungen')).toBeTruthy();
+  expect(screen.getByText('1 neu · 0 aktualisiert · 3 übersprungen')).toBeTruthy();
+  const historicalDetail = screen.getByText(
+    'Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.',
+  );
+  expect(historicalDetail.props.allowFontScaling).toBe(true);
+  expect(historicalDetail.props.numberOfLines).toBeUndefined();
+  expect(screen.getByTestId('import-history-counts-20').props).toMatchObject({
+    accessible: true,
+    accessibilityRole: 'text',
+    accessibilityLabel: 'Neu: 1. Aktualisiert: 0. Übersprungen insgesamt: 3. Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.',
+  });
+});
+
+test('zeigt fehlerhafte Karten getrennt im Importergebnis an', async () => {
+  setPlatformOS('android');
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    importableCount: 1,
+    events: [{
+      id: 'event-1',
+      title: 'Turnier',
+      startTime: '2026-11-12T18:00:00.000Z',
+      endTime: '2026-11-12T20:00:00.000Z',
+      previousTitle: null,
+      previousGameMode: null,
+      previousTeamFormat: null,
+      previousTournamentType: null,
+      previousCategory: null,
+      gameMode: 'Battle Royale',
+      teamFormat: 'Solo',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      warnings: [],
+      willUpdate: false,
+    }],
+  });
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 2,
+    skippedPastCount: 3,
+    skippedInvalidCount: 4,
+    skippedCount: 9,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+    buttons?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+  expect(await screen.findByText(
+    '1 Termine gespeichert: 1 neu, 0 aktualisiert. 2 mit unklarer Zuordnung, 3 vergangene Termine und 4 fehlerhafte Karten wurden übersprungen.',
+  )).toBeTruthy();
+  alertSpy.mockRestore();
 });

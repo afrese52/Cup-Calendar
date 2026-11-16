@@ -9,7 +9,7 @@ export const PASSWORD_MIN_LENGTH = 6;
 
 const passwordResetFlowMarker = 'cupcal-password-reset';
 
-function newPasswordRequirementError(password: string): string | null {
+export function passwordLengthRequirementError(password: string): string | null {
   return [...password].length < PASSWORD_MIN_LENGTH
     ? `Das Passwort muss mindestens ${PASSWORD_MIN_LENGTH} Zeichen lang sein.`
     : null;
@@ -64,10 +64,35 @@ function getErrorMessage(error: unknown): string {
   return '';
 }
 
+function getHttpStatus(error: unknown): number | null {
+  if (typeof error !== 'object' || error === null) return null;
+
+  const errorDetails = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    response?: { status?: unknown } | null;
+  };
+  if (typeof errorDetails.status === 'number') return errorDetails.status;
+  if (typeof errorDetails.statusCode === 'number') return errorDetails.statusCode;
+  if (
+    typeof errorDetails.response === 'object'
+    && errorDetails.response !== null
+    && typeof errorDetails.response.status === 'number'
+  ) {
+    return errorDetails.response.status;
+  }
+  return null;
+}
+
 function isTransientConnectionError(error: unknown): boolean {
   const message = getErrorMessage(error).toLowerCase();
+  const status = getHttpStatus(error);
   return (
-    message.includes('network')
+    status === 408
+    || status === 425
+    || status === 429
+    || (status !== null && status >= 500 && status < 600)
+    || message.includes('network')
     || message.includes('fetch failed')
     || message.includes('failed to fetch')
     || message.includes('connection')
@@ -94,10 +119,16 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     const isRecoveryType = getParameter('type') === 'recovery';
     const code = getParameter('code');
     const isCupCalReset = getParameter('flow') === passwordResetFlowMarker;
+    const hasLinkError = Boolean(
+      getParameter('error_description') || getParameter('error_code'),
+    );
     return {
       query,
       hash,
-      isResetLink: isCupCalReset || isRecoveryType || Boolean(code && isPasswordResetRoute(url)),
+      isResetLink: isCupCalReset
+        || isRecoveryType
+        || Boolean(code && isPasswordResetRoute(url))
+        || Boolean(hasLinkError && isPasswordResetRoute(url)),
     };
   }
 
@@ -110,9 +141,18 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     const isRecoveryType = getParameter('type') === 'recovery';
     const code = getParameter('code');
     const isCupCalReset = getParameter('flow') === passwordResetFlowMarker;
-    if (!isCupCalReset && !isRecoveryType && !(code && isPasswordResetRoute(url))) return false;
+    const isResetRoute = isPasswordResetRoute(url);
+    const hasLinkError = Boolean(getParameter('error_description') || getParameter('error_code'));
+    if (
+      !isCupCalReset
+      && !isRecoveryType
+      && !(code && isResetRoute)
+      && !(hasLinkError && isResetRoute)
+    ) {
+      return false;
+    }
 
-    const linkError = getParameter('error_description') ?? getParameter('error_code');
+    const linkError = getParameter('error_description') || getParameter('error_code');
     if (linkError) {
       throw new Error('Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.');
     }
@@ -122,7 +162,7 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     }
 
     if (code) {
-      const flowId = getParameter('flow_id');
+      const flowId = getParameter('sb_flow_id') ?? getParameter('flow_id');
       const { error } = await auth.exchangeCodeForSession(
         code,
         flowId ? { flowId } : undefined,
@@ -157,20 +197,29 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
 
     const requestId = ++latestPasswordResetRequest;
     recoverySessionPending = false;
-    lastPasswordResetUrl = url;
-    lastPasswordResetPromise = passwordResetQueue.then(async () => {
+    const requestPromise = passwordResetQueue.then(async () => {
       try {
         return await processPasswordResetUrl(url, requestId);
       } catch (error) {
         if (requestId === latestPasswordResetRequest) recoverySessionPending = false;
+        if (
+          isTransientConnectionError(error)
+          && lastPasswordResetUrl === url
+          && lastPasswordResetPromise === requestPromise
+        ) {
+          lastPasswordResetUrl = null;
+          lastPasswordResetPromise = null;
+        }
         throw error;
       }
     });
-    passwordResetQueue = lastPasswordResetPromise.then(
+    lastPasswordResetUrl = url;
+    lastPasswordResetPromise = requestPromise;
+    passwordResetQueue = requestPromise.then(
       () => undefined,
       () => undefined,
     );
-    return lastPasswordResetPromise;
+    return requestPromise;
   }
 
   return {
@@ -180,7 +229,7 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     },
     handlePasswordResetUrl,
     async saveNewPassword(password: string): Promise<void> {
-      const passwordError = newPasswordRequirementError(password);
+      const passwordError = passwordLengthRequirementError(password);
       if (passwordError) throw new Error(passwordError);
       if (passwordSavePending) {
         throw new Error('Der Passwortwechsel läuft bereits. Bitte warte, bis er abgeschlossen ist.');

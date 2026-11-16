@@ -1,13 +1,25 @@
 import { Feather } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
+import { router, usePreventRemove } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInstance,
+  View,
+} from 'react-native';
+import * as ReactNative from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
 import {
   friendlyAuthError,
+  getRateLimitRetryAfterSeconds,
   handlePasswordResetUrl,
   isPasswordRecoveryPending,
   markPasswordRecoverySession,
@@ -22,10 +34,71 @@ export default function ResetPasswordScreen() {
   const [isRecoveryReady, setIsRecoveryReady] = useState(isPasswordRecoveryPending());
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [isConfirmPasswordVisible, setIsConfirmPasswordVisible] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
+  const [retryWaitSeconds, setRetryWaitSeconds] = useState(0);
+  const [retryWaitFinished, setRetryWaitFinished] = useState(false);
+  const successMessageRef = useRef<TextInstance>(null);
+
+  const hasUnsavedPassword = !isSaved && Boolean(password || confirmPassword);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || (!isSaving && !hasUnsavedPassword)) return;
+
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [hasUnsavedPassword, isSaving]);
+
+  useEffect(() => {
+    if (!isSaved || Platform.OS === 'web') return;
+
+    const reactTag = ReactNative.findNodeHandle(successMessageRef.current);
+    if (typeof reactTag === 'number') AccessibilityInfo.setAccessibilityFocus(reactTag);
+  }, [isSaved]);
+
+  useEffect(() => {
+    if (retryAvailableAt === null) return;
+
+    const updateWait = () => {
+      const secondsRemaining = Math.max(0, Math.ceil((retryAvailableAt - Date.now()) / 1_000));
+      setRetryWaitSeconds(secondsRemaining);
+      if (secondsRemaining === 0) {
+        setRetryAvailableAt(null);
+        setErrorMessage(null);
+        setRetryWaitFinished(true);
+      }
+    };
+    updateWait();
+    const interval = setInterval(updateWait, 1_000);
+    return () => clearInterval(interval);
+  }, [retryAvailableAt]);
+
+  usePreventRemove(isSaving || hasUnsavedPassword, ({ repeat }) => {
+    if (isSaving) return;
+
+    const title = 'Passwort nicht gespeichert';
+    const message = 'Wenn du jetzt gehst, gehen deine Eingaben verloren.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
+        repeat();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Verwerfen', style: 'destructive', onPress: repeat },
+    ]);
+  });
 
   useEffect(() => {
     if (!supabase) {
@@ -43,9 +116,11 @@ export default function ResetPasswordScreen() {
 
       const isReady = isPasswordRecoveryPending() && Boolean(data.session);
       setIsRecoveryReady(isReady);
-      setErrorMessage(isReady
-        ? null
-        : 'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.');
+      setErrorMessage(
+        isReady
+          ? null
+          : 'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+      );
     };
     const processRecoveryUrl = async (url: string) => {
       try {
@@ -65,7 +140,11 @@ export default function ResetPasswordScreen() {
       markPasswordRecoverySession(hasRecoverySession);
       setIsRecoveryReady(hasRecoverySession);
       setIsCheckingLink(false);
-      setErrorMessage(hasRecoverySession ? null : 'Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.');
+      setErrorMessage(
+        hasRecoverySession
+          ? null
+          : 'Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.',
+      );
     });
 
     const linkSubscription = Linking.addEventListener('url', ({ url }) => {
@@ -98,7 +177,13 @@ export default function ResetPasswordScreen() {
     if (isSavingRef.current) return;
 
     if (!password || !confirmPassword) {
-      setErrorMessage('Bitte gib dein neues Passwort zweimal ein.');
+      const missingPasswordMessage =
+        !password && !confirmPassword
+          ? 'Bitte gib dein neues Passwort ein und bestätige es.'
+          : !password
+            ? 'Bitte gib dein neues Passwort ein.'
+            : 'Bitte bestätige dein neues Passwort.';
+      setErrorMessage(missingPasswordMessage);
       return;
     }
     if (password !== confirmPassword) {
@@ -109,14 +194,34 @@ export default function ResetPasswordScreen() {
     isSavingRef.current = true;
     setIsSaving(true);
     setErrorMessage(null);
+    setRetryAvailableAt(null);
+    setRetryWaitSeconds(0);
+    setRetryWaitFinished(false);
+    if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibility('Passwort wird gespeichert …');
+    }
     try {
       await saveNewPassword(password);
       setIsSaved(true);
       setPassword('');
       setConfirmPassword('');
     } catch (error) {
-      setIsRecoveryReady(isPasswordRecoveryPending());
-      setErrorMessage(friendlyAuthError(error, 'Das Passwort konnte nicht gespeichert werden.'));
+      const hasRecoverySession = isPasswordRecoveryPending();
+      setIsRecoveryReady(hasRecoverySession);
+      if (!hasRecoverySession) {
+        setPassword('');
+        setConfirmPassword('');
+      }
+      const message = hasRecoverySession
+        ? friendlyAuthError(error, 'Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.')
+        : 'Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Bitte fordere in den Einstellungen einen neuen Wiederherstellungslink an.';
+      const retryAfterSeconds = hasRecoverySession ? getRateLimitRetryAfterSeconds(error) : null;
+      if (retryAfterSeconds !== null) {
+        setRetryAvailableAt(Date.now() + retryAfterSeconds * 1_000);
+        setRetryWaitSeconds(retryAfterSeconds);
+        setRetryWaitFinished(false);
+      }
+      setErrorMessage(message);
     } finally {
       isSavingRef.current = false;
       setIsSaving(false);
@@ -128,7 +233,10 @@ export default function ResetPasswordScreen() {
       <KeyboardAwareScrollViewCompat
         contentContainerStyle={[
           styles.content,
-          { paddingTop: Platform.OS === 'web' ? 67 : 24, paddingBottom: Platform.OS === 'web' ? 34 : 32 },
+          {
+            paddingTop: Platform.OS === 'web' ? 67 : 24,
+            paddingBottom: Platform.OS === 'web' ? 34 : 32,
+          },
         ]}
         showsVerticalScrollIndicator={false}
         bottomOffset={20}
@@ -140,7 +248,14 @@ export default function ResetPasswordScreen() {
         <Text style={[styles.heading, { color: colors.foreground }]}>
           {isSaved ? 'Passwort geändert' : 'Neues Passwort'}
         </Text>
-        <Text style={[styles.description, { color: colors.mutedForeground }]}>
+        <Text
+          testID={isSaved ? 'reset-password-success-message' : undefined}
+          ref={isSaved ? successMessageRef : undefined}
+          accessible={isSaved}
+          accessibilityRole={isSaved ? 'status' : undefined}
+          accessibilityLiveRegion={isSaved ? 'polite' : undefined}
+          style={[styles.description, { color: colors.mutedForeground }]}
+        >
           {isSaved
             ? 'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.'
             : isCheckingLink
@@ -152,73 +267,134 @@ export default function ResetPasswordScreen() {
 
         {!isCheckingLink && isRecoveryReady && !isSaved ? (
           <>
-            <Text
-              testID="reset-password-policy"
-              style={[styles.passwordPolicy, { color: colors.mutedForeground }]}
-            >
-              Mindestens {PASSWORD_MIN_LENGTH} Zeichen.
+            <Text testID="reset-password-policy" style={[styles.passwordPolicy, { color: colors.mutedForeground }]}>
+              Mindestens {PASSWORD_MIN_LENGTH} Zeichen. Es sind keine weiteren Zeichenregeln erforderlich.
             </Text>
-            <TextInput
-              accessibilityLabel="Neues Passwort"
-              testID="reset-password-input"
-              autoCapitalize="none"
-              autoComplete="new-password"
-              placeholder="Neues Passwort"
-              placeholderTextColor={colors.mutedForeground}
-              returnKeyType="next"
-              secureTextEntry
-              selectionColor={colors.primary}
-              textContentType="newPassword"
-              value={password}
-              onChangeText={setPassword}
-              style={[styles.input, { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground }]}
-            />
-            <TextInput
-              accessibilityLabel="Neues Passwort bestätigen"
-              testID="reset-password-confirm-input"
-              autoCapitalize="none"
-              autoComplete="new-password"
-              placeholder="Passwort wiederholen"
-              placeholderTextColor={colors.mutedForeground}
-              returnKeyType="done"
-              secureTextEntry
-              selectionColor={colors.primary}
-              textContentType="newPassword"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              onSubmitEditing={() => void submitNewPassword()}
-              style={[styles.input, { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground }]}
-            />
+            <View style={[styles.inputRow, { backgroundColor: colors.input, borderColor: colors.border }]}>
+              <TextInput
+                accessibilityLabel="Neues Passwort"
+                testID="reset-password-input"
+                autoCapitalize="none"
+                autoComplete="new-password"
+                placeholder="Neues Passwort"
+                placeholderTextColor={colors.mutedForeground}
+                returnKeyType="next"
+                secureTextEntry={!isPasswordVisible}
+                selectionColor={colors.primary}
+                textContentType="newPassword"
+                value={password}
+                onChangeText={setPassword}
+                style={[styles.input, { color: colors.foreground }]}
+              />
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={isPasswordVisible ? 'Neues Passwort verbergen' : 'Neues Passwort anzeigen'}
+                accessibilityState={{ checked: isPasswordVisible }}
+                testID="reset-password-visibility-toggle"
+                onPress={() => setIsPasswordVisible((visible) => !visible)}
+                style={styles.visibilityToggle}
+              >
+                <Feather name={isPasswordVisible ? 'eye-off' : 'eye'} size={20} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
+            <View style={[styles.inputRow, { backgroundColor: colors.input, borderColor: colors.border }]}>
+              <TextInput
+                accessibilityLabel="Neues Passwort bestätigen"
+                testID="reset-password-confirm-input"
+                autoCapitalize="none"
+                autoComplete="new-password"
+                placeholder="Passwort wiederholen"
+                placeholderTextColor={colors.mutedForeground}
+                returnKeyType="done"
+                secureTextEntry={!isConfirmPasswordVisible}
+                selectionColor={colors.primary}
+                textContentType="newPassword"
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                onSubmitEditing={() => void submitNewPassword()}
+                style={[styles.input, { color: colors.foreground }]}
+              />
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={isConfirmPasswordVisible ? 'Bestätigung verbergen' : 'Bestätigung anzeigen'}
+                accessibilityState={{ checked: isConfirmPasswordVisible }}
+                testID="reset-password-confirm-visibility-toggle"
+                onPress={() => setIsConfirmPasswordVisible((visible) => !visible)}
+                style={styles.visibilityToggle}
+              >
+                <Feather name={isConfirmPasswordVisible ? 'eye-off' : 'eye'} size={20} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
           </>
         ) : null}
 
         {errorMessage ? (
-          <Text accessibilityRole="alert" style={[styles.notice, { color: colors.destructive }]}>
+          <Text
+            accessible
+            accessibilityRole={Platform.OS === 'ios' ? 'alert' : 'text'}
+            accessibilityLiveRegion={Platform.OS === 'android' ? 'assertive' : undefined}
+            style={[styles.notice, { color: colors.destructive }]}
+          >
             {errorMessage}
+          </Text>
+        ) : null}
+
+        {retryWaitSeconds > 0 ? (
+          <Text
+            accessible
+            accessibilityRole="status"
+            accessibilityLiveRegion="polite"
+            testID="reset-password-retry-countdown"
+            style={[styles.retryCountdown, { color: colors.mutedForeground }]}
+          >
+            Du kannst es in {retryWaitSeconds} {retryWaitSeconds === 1 ? 'Sekunde' : 'Sekunden'} erneut versuchen.
+          </Text>
+        ) : null}
+
+        {retryWaitFinished ? (
+          <Text
+            accessible
+            accessibilityRole="status"
+            accessibilityLiveRegion="polite"
+            testID="reset-password-retry-ready"
+            style={[styles.retryCountdown, { color: colors.mutedForeground }]}
+          >
+            Die Wartezeit ist abgelaufen. Du kannst es jetzt erneut versuchen.
           </Text>
         ) : null}
 
         {!isCheckingLink && isRecoveryReady && !isSaved ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: isSaving, busy: isSaving }}
+            accessibilityLabel={isSaving ? 'Passwort wird gespeichert' : 'Passwort speichern'}
+            accessibilityLiveRegion={
+              Platform.OS === 'android' && (isSaving || retryWaitSeconds > 0) ? 'polite' : undefined
+            }
+            accessibilityState={{
+              disabled: isSaving || retryWaitSeconds > 0,
+              busy: isSaving,
+            }}
             testID="reset-password-submit-button"
-            disabled={isSaving}
+            disabled={isSaving || retryWaitSeconds > 0}
             onPress={() => void submitNewPassword()}
             style={({ pressed }) => [
               styles.primaryButton,
               { backgroundColor: colors.primary },
-              pressed && !isSaving ? styles.pressed : null,
-              isSaving ? styles.disabled : null,
+              pressed && !isSaving && retryWaitSeconds === 0 ? styles.pressed : null,
+              isSaving || retryWaitSeconds > 0 ? styles.disabled : null,
             ]}
           >
             <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-              {isSaving ? 'Wird gespeichert …' : 'Passwort speichern'}
+              {isSaving
+                ? 'Wird gespeichert …'
+                : retryWaitSeconds > 0
+                  ? `Bitte warten (${retryWaitSeconds} s)`
+                  : 'Passwort speichern'}
             </Text>
           </Pressable>
         ) : null}
 
-        {(!isCheckingLink && (!isRecoveryReady || isSaved)) ? (
+        {!isCheckingLink && (!isRecoveryReady || isSaved) ? (
           <Pressable
             accessibilityRole="button"
             testID="reset-password-return-button"
@@ -238,16 +414,58 @@ export default function ResetPasswordScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24 },
-  icon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
-  eyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginBottom: 8 },
+  icon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+    marginBottom: 8,
+  },
   heading: { fontSize: 28, fontWeight: '700', letterSpacing: -0.6 },
   description: { fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 18 },
   passwordPolicy: { fontSize: 13, lineHeight: 18, marginBottom: 2 },
-  input: { minHeight: 50, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 14, marginTop: 12 },
+  inputRow: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingLeft: 14,
+    paddingRight: 4,
+    marginTop: 12,
+  },
+  input: { minHeight: 48, flex: 1, paddingVertical: 0, fontSize: 14 },
+  visibilityToggle: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   notice: { fontSize: 12, lineHeight: 18, marginTop: 13 },
-  primaryButton: { minHeight: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 18 },
+  retryCountdown: { fontSize: 12, lineHeight: 18, marginTop: 8 },
+  primaryButton: {
+    minHeight: 50,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
   primaryButtonText: { fontSize: 14, fontWeight: '700' },
-  secondaryButton: { minHeight: 46, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 18 },
+  secondaryButton: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
   secondaryButtonText: { fontSize: 13, fontWeight: '700' },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.6 },

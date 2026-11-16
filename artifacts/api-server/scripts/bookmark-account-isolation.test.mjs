@@ -38,6 +38,21 @@ async function waitForSignal(signal, message) {
   }
 }
 
+async function assertNoSignal(signal, message, duration = 2_000) {
+  let timeout;
+  try {
+    const received = await Promise.race([
+      signal,
+      new Promise((resolve) => {
+        timeout = setTimeout(() => resolve(null), duration);
+      }),
+    ]);
+    assert.equal(received, null, message);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function createTestAccount(admin, label, accounts) {
   const email = `cupcal-isolation-${randomUUID()}@example.com`;
   const password = `${randomUUID()}Aa1!`;
@@ -90,6 +105,127 @@ async function withTestAccounts(run) {
     for (const result of cleanupResults) assert.ifError(result.error);
   }
 }
+
+test("anonyme RPC-Aufrufe können Favoriten weder anlegen noch ändern", async () => {
+  await withTestAccounts(async (account) => {
+    const anonymousClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const newEventId = `anonymous-rpc-new-${randomUUID()}`;
+    const existingEventId = `anonymous-rpc-existing-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+
+    const seed = await account.client.rpc("sync_user_event_bookmark", {
+      p_event_id: existingEventId,
+      p_is_favorite: true,
+      p_updated_at: updatedAt,
+    });
+    assert.ifError(seed.error);
+
+    for (const eventId of [newEventId, existingEventId]) {
+      const result = await anonymousClient.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: false,
+        p_updated_at: updatedAt,
+      });
+      assert.ok(
+        result.error,
+        "Ein nicht angemeldeter Client darf die Favoriten-RPC nicht aufrufen.",
+      );
+    }
+
+    const savedRows = await admin
+      .from("user_event_bookmarks")
+      .select("event_id, is_favorite, revision")
+      .in("event_id", [newEventId, existingEventId]);
+    assert.ifError(savedRows.error);
+    assert.deepEqual(
+      savedRows.data,
+      [{ event_id: existingEventId, is_favorite: true, revision: 1 }],
+      "Anonyme Aufrufe dürfen keine Favoritenzeile erzeugen oder verändern.",
+    );
+  });
+});
+
+test("anonyme Tabellenzugriffe können Favoriten weder lesen, schreiben noch löschen", async () => {
+  await withTestAccounts(async (account) => {
+    const anonymousClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const existingEventId = `anonymous-table-existing-${randomUUID()}`;
+    const newEventId = `anonymous-table-new-${randomUUID()}`;
+
+    const seed = await account.client.from("user_event_bookmarks").insert({
+      user_id: account.id,
+      event_id: existingEventId,
+      is_favorite: true,
+    });
+    assert.ifError(seed.error);
+
+    const read = await anonymousClient
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite")
+      .eq("user_id", account.id)
+      .eq("event_id", existingEventId);
+    assert.deepEqual(
+      read.data ?? [],
+      [],
+      "Ein anonymer Client darf vorhandene Favoriten nicht lesen.",
+    );
+
+    const insert = await anonymousClient.from("user_event_bookmarks").insert({
+      user_id: account.id,
+      event_id: newEventId,
+      is_favorite: true,
+    });
+    assert.ok(insert.error, "Ein anonymer Client darf keine Favoriten einfügen.");
+
+    const update = await anonymousClient
+      .from("user_event_bookmarks")
+      .update({ is_favorite: false })
+      .eq("user_id", account.id)
+      .eq("event_id", existingEventId)
+      .select("event_id");
+    assert.ok(
+      update.error || update.data?.length === 0,
+      "Ein anonymer Client darf keine Favoriten ändern.",
+    );
+
+    const deletion = await anonymousClient
+      .from("user_event_bookmarks")
+      .delete()
+      .eq("user_id", account.id)
+      .eq("event_id", existingEventId)
+      .select("event_id");
+    assert.ok(
+      deletion.error || deletion.data?.length === 0,
+      "Ein anonymer Client darf keine Favoriten löschen.",
+    );
+
+    const savedRows = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .in("event_id", [existingEventId, newEventId])
+      .order("event_id");
+    assert.ifError(savedRows.error);
+    assert.deepEqual(
+      savedRows.data,
+      [{
+        user_id: account.id,
+        event_id: existingEventId,
+        is_favorite: true,
+        revision: 0,
+      }],
+      "Anonyme Tabellenzugriffe dürfen keine Favoriten lesen, ändern oder löschen.",
+    );
+  });
+});
 
 test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
   await withTestAccounts(async (accountA, accountB) => {
@@ -183,6 +319,9 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     assert.ifError(secondDeviceSignIn.error);
     assert.equal(secondDeviceSignIn.data.user?.id, accountA.id);
 
+    const anonymousClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     let resolveSubscribed;
     let rejectSubscription;
     const subscribed = new Promise((resolve, reject) => {
@@ -193,7 +332,28 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     const realtimeChange = new Promise((resolve) => {
       resolveRealtimeChange = resolve;
     });
+    let resolveAnonymousSubscribed;
+    let rejectAnonymousSubscription;
+    const anonymousSubscribed = new Promise((resolve, reject) => {
+      resolveAnonymousSubscribed = resolve;
+      rejectAnonymousSubscription = reject;
+    });
+    let resolveAnonymousChange;
+    const anonymousRealtimeChange = new Promise((resolve) => {
+      resolveAnonymousChange = resolve;
+    });
+    let resolveForeignAccountChange;
+    const foreignAccountRealtimeChange = new Promise((resolve) => {
+      resolveForeignAccountChange = resolve;
+    });
+    let resolveAccountASubscribed;
+    let rejectAccountASubscription;
+    const accountASubscribed = new Promise((resolve, reject) => {
+      resolveAccountASubscribed = resolve;
+      rejectAccountASubscription = reject;
+    });
     const realtimeEventId = `same-account-device-${randomUUID()}`;
+    const foreignAccountEventId = `other-account-realtime-${randomUUID()}`;
     const realtimeChannel = secondDevice
       .channel(`bookmark-sync-test-${randomUUID()}`)
       .on(
@@ -216,12 +376,70 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
           rejectSubscription(error ?? new Error(`Realtime-Status: ${status}`));
         }
       });
+    const anonymousRealtimeChannel = anonymousClient
+      .channel(`anonymous-bookmark-test-${randomUUID()}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_event_bookmarks",
+          filter: `user_id=eq.${accountA.id}`,
+        },
+        (payload) => {
+          if (payload.new?.event_id === realtimeEventId) {
+            resolveAnonymousChange(payload);
+          }
+        },
+      )
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") resolveAnonymousSubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectAnonymousSubscription(
+            error ?? new Error(`Anonymer Realtime-Status: ${status}`),
+          );
+        }
+      });
+    const accountARealtimeChannel = accountA.client
+      .channel(`account-a-bookmark-test-${randomUUID()}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_event_bookmarks",
+          filter: `user_id=eq.${accountA.id}`,
+        },
+        (payload) => {
+          if (payload.new?.event_id === foreignAccountEventId) {
+            resolveForeignAccountChange(payload);
+          }
+        },
+      )
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") resolveAccountASubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectAccountASubscription(
+            error ?? new Error(`Konto-A-Realtime-Status: ${status}`),
+          );
+        }
+      });
 
     try {
-      await waitForSignal(
-        subscribed,
-        "Zweites Gerät konnte Realtime nicht abonnieren. Prüfe Migration 0004.",
-      );
+      await Promise.all([
+        waitForSignal(
+          subscribed,
+          "Zweites Gerät konnte Realtime nicht abonnieren. Prüfe Migration 0004.",
+        ),
+        waitForSignal(
+          anonymousSubscribed,
+          "Anonymer Client konnte Realtime nicht abonnieren.",
+        ),
+        waitForSignal(
+          accountASubscribed,
+          "Konto A konnte Realtime nicht abonnieren.",
+        ),
+      ]);
       const realtimeSync = await sync(accountA.client, realtimeEventId, true);
       assert.ifError(realtimeSync.error);
       const received = await waitForSignal(
@@ -230,6 +448,17 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
       );
       assert.equal(received.new.user_id, accountA.id);
       assert.equal(received.new.is_favorite, true);
+      await assertNoSignal(
+        anonymousRealtimeChange,
+        "Anonymer Client erhielt eine Favoritenänderung.",
+      );
+
+      const foreignAccountSync = await sync(accountB.client, foreignAccountEventId, true);
+      assert.ifError(foreignAccountSync.error);
+      await assertNoSignal(
+        foreignAccountRealtimeChange,
+        "Konto A erhielt eine Favoritenänderung von Konto B.",
+      );
 
       const fromSecondDevice = await secondDevice
         .from("user_event_bookmarks")
@@ -240,7 +469,11 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
       assert.ifError(fromSecondDevice.error);
       assert.equal(fromSecondDevice.data?.is_favorite, true);
     } finally {
-      await secondDevice.removeChannel(realtimeChannel);
+      await Promise.all([
+        secondDevice.removeChannel(realtimeChannel),
+        anonymousClient.removeChannel(anonymousRealtimeChannel),
+        accountA.client.removeChannel(accountARealtimeChannel),
+      ]);
     }
 
     const firstSyncA = await sync(accountA.client, eventA, true);
@@ -272,6 +505,252 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     assert.ifError(verifyA.error);
     assert.equal(verifyA.data?.is_favorite, false);
     assert.equal(verifyA.data?.revision, 2);
+  });
+});
+
+test("spätere RPC-Aufrufe ändern beim gemeinsamen Termin nur das eigene Konto", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const eventId = `shared-event-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const [syncA, syncB] = await Promise.all([
+      accountA.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: true,
+        p_updated_at: updatedAt,
+      }),
+      accountB.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: false,
+        p_updated_at: updatedAt,
+      }),
+    ]);
+
+    assert.ifError(syncA.error);
+    assert.ifError(syncB.error);
+
+    const [savedA, savedB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+    ]);
+
+    assert.ifError(savedA.error);
+    assert.ifError(savedB.error);
+    const initialStateA = {
+      user_id: accountA.id,
+      event_id: eventId,
+      is_favorite: true,
+      revision: 1,
+    };
+    const initialStateB = {
+      user_id: accountB.id,
+      event_id: eventId,
+      is_favorite: false,
+      revision: 1,
+    };
+    assert.deepEqual(savedA.data, initialStateA);
+    assert.deepEqual(savedB.data, initialStateB);
+
+    const updateA = await accountA.client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: false,
+      p_updated_at: updatedAt,
+    });
+    assert.ifError(updateA.error);
+
+    const [afterUpdateA, unchangedB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+    ]);
+    assert.ifError(afterUpdateA.error);
+    assert.ifError(unchangedB.error);
+    assert.deepEqual(afterUpdateA.data, { ...initialStateA, is_favorite: false, revision: 2 });
+    assert.deepEqual(unchangedB.data, initialStateB);
+
+    const updateB = await accountB.client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: true,
+      p_updated_at: updatedAt,
+    });
+    assert.ifError(updateB.error);
+
+    const [unchangedA, afterUpdateB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+    ]);
+    assert.ifError(unchangedA.error);
+    assert.ifError(afterUpdateB.error);
+    assert.deepEqual(unchangedA.data, { ...initialStateA, is_favorite: false, revision: 2 });
+    assert.deepEqual(afterUpdateB.data, { ...initialStateB, is_favorite: true, revision: 2 });
+  });
+});
+
+test("RLS blockiert direkte fremde Änderungen bei gleicher Termin-ID", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const eventId = `shared-direct-event-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const [seedA, seedB] = await Promise.all([
+      accountA.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: true,
+        p_updated_at: updatedAt,
+      }),
+      accountB.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: false,
+        p_updated_at: updatedAt,
+      }),
+    ]);
+    assert.ifError(seedA.error);
+    assert.ifError(seedB.error);
+
+    const [updateA, updateB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .update({ is_favorite: false })
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventId)
+        .select("event_id"),
+      accountB.client
+        .from("user_event_bookmarks")
+        .update({ is_favorite: true })
+        .eq("user_id", accountA.id)
+        .eq("event_id", eventId)
+        .select("event_id"),
+    ]);
+    assert.ifError(updateA.error);
+    assert.ifError(updateB.error);
+    assert.deepEqual(updateA.data, [], "Konto A darf die Zeile von Konto B nicht ändern.");
+    assert.deepEqual(updateB.data, [], "Konto B darf die Zeile von Konto A nicht ändern.");
+
+    const [insertA, insertB] = await Promise.all([
+      accountA.client.from("user_event_bookmarks").insert({
+        user_id: accountB.id,
+        event_id: eventId,
+        is_favorite: true,
+      }),
+      accountB.client.from("user_event_bookmarks").insert({
+        user_id: accountA.id,
+        event_id: eventId,
+        is_favorite: false,
+      }),
+    ]);
+    assert.ok(insertA.error, "Konto A darf keine fremde Zeile für den gemeinsamen Termin einfügen.");
+    assert.ok(insertB.error, "Konto B darf keine fremde Zeile für den gemeinsamen Termin einfügen.");
+
+    const [savedA, savedB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("event_id", eventId)
+        .single(),
+    ]);
+    assert.ifError(savedA.error);
+    assert.ifError(savedB.error);
+    assert.deepEqual(savedA.data, {
+      user_id: accountA.id,
+      event_id: eventId,
+      is_favorite: true,
+      revision: 1,
+    });
+    assert.deepEqual(savedB.data, {
+      user_id: accountB.id,
+      event_id: eventId,
+      is_favorite: false,
+      revision: 1,
+    });
+  });
+});
+
+test("RLS blockiert Upserts auf vorhandene Favoriten eines fremden Kontos", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `shared-upsert-event-${randomUUID()}`;
+    const originalState = {
+      user_id: accountB.id,
+      event_id: eventId,
+      is_favorite: true,
+      revision: 0,
+    };
+
+    const seed = await accountB.client
+      .from("user_event_bookmarks")
+      .insert(originalState);
+    assert.ifError(seed.error);
+
+    const attemptedUpsert = await accountA.client
+      .from("user_event_bookmarks")
+      .upsert(
+        {
+          user_id: accountB.id,
+          event_id: eventId,
+          is_favorite: false,
+          revision: 99,
+        },
+        { onConflict: "user_id,event_id" },
+      )
+      .select("user_id, event_id, is_favorite, revision");
+    assert.ok(
+      attemptedUpsert.error,
+      "Konto A darf einen vorhandenen Favoriten von Konto B nicht per Upsert ändern.",
+    );
+
+    const [visibleToB, visibleToAdmin] = await Promise.all([
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventId)
+        .single(),
+      admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventId)
+        .single(),
+    ]);
+    assert.ifError(visibleToB.error);
+    assert.ifError(visibleToAdmin.error);
+    assert.deepEqual(
+      visibleToB.data,
+      originalState,
+      "Konto B muss seinen ursprünglichen Favoritenzustand behalten.",
+    );
+    assert.deepEqual(
+      visibleToAdmin.data,
+      originalState,
+      "Der privilegierte Prüfclient muss den ursprünglichen Zustand bestätigen.",
+    );
   });
 });
 

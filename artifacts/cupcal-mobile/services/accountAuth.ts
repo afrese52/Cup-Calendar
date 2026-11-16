@@ -1,12 +1,101 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { passwordLengthRequirementError } from './passwordRecovery.ts';
 
 type AuthApi = SupabaseClient['auth'];
+const emailConfirmationQueues = new WeakMap<object, Promise<void>>();
+const storage = (AsyncStorage as typeof AsyncStorage & { default?: typeof AsyncStorage }).default
+  ?? AsyncStorage;
+export const ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY =
+  'cupcal.account-confirmation-resend-available-at.v1';
+export const PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY =
+  'cupcal.pending-account-confirmation-email.v1';
 
 export type AccountAuthMode = 'sign-in' | 'sign-up' | 'forgot-password';
+
+function parseRetryAfter(value: unknown, now: number): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value > 0 && value <= 86_400 ? Math.ceil(value) : null;
+  }
+  if (typeof value !== 'string') return null;
+
+  const normalized = value.trim();
+  if (!normalized) return null;
+  if (/^\d+(?:\.\d+)?$/.test(normalized)) {
+    const seconds = Number(normalized);
+    return seconds > 0 && seconds <= 86_400 ? Math.ceil(seconds) : null;
+  }
+
+  const retryAt = Date.parse(normalized);
+  if (!Number.isFinite(retryAt)) return null;
+  const seconds = Math.ceil((retryAt - now) / 1_000);
+  return seconds > 0 && seconds <= 86_400 ? seconds : null;
+}
+
+function getRetryAfterHeader(headers: unknown): unknown {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const headerBag = headers as {
+    get?: (name: string) => unknown;
+    [key: string]: unknown;
+  };
+  if (typeof headerBag.get === 'function') {
+    try {
+      const value = headerBag.get('retry-after');
+      if (value !== null && value !== undefined) return value;
+    } catch {
+      // Some response-like objects expose a throwing headers getter.
+    }
+  }
+  return headerBag['retry-after'] ?? headerBag['Retry-After'];
+}
+
+export function getRateLimitRetryAfterSeconds(
+  error: unknown,
+  now = Date.now(),
+): number | null {
+  if (!error || typeof error !== 'object') return null;
+  const details = error as {
+    retryAfter?: unknown;
+    retry_after?: unknown;
+    headers?: unknown;
+    response?: { headers?: unknown } | null;
+    message?: unknown;
+  };
+
+  const candidates = [
+    details.retryAfter,
+    details.retry_after,
+    getRetryAfterHeader(details.headers),
+    getRetryAfterHeader(details.response?.headers),
+  ];
+  for (const candidate of candidates) {
+    const seconds = parseRetryAfter(candidate, now);
+    if (seconds !== null) return seconds;
+  }
+
+  if (typeof details.message === 'string') {
+    const match = details.message.match(
+      /\b(?:retry|try again|wait)\s+(?:after|in|for)?\s*(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?)\b/i,
+    );
+    if (match) {
+      const amount = Number(match[1]);
+      const multiplier = /^(?:minutes?|mins?)$/i.test(match[2]) ? 60 : 1;
+      return parseRetryAfter(amount * multiplier, now);
+    }
+  }
+  return null;
+}
+
+function formatRetryWait(seconds: number): string {
+  if (seconds < 60) return `${seconds} ${seconds === 1 ? 'Sekunde' : 'Sekunden'}`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${minutes} ${minutes === 1 ? 'Minute' : 'Minuten'}`;
+}
 
 export function friendlyAuthError(
   error: unknown,
   fallback = 'Das hat nicht geklappt. Bitte versuche es erneut.',
+  options: { includeUnknownDetails?: boolean } = {},
 ): string {
   const errorDetails =
     typeof error === 'object' && error !== null
@@ -21,6 +110,21 @@ export function friendlyAuthError(
   const message = rawMessage.toLowerCase();
   const code = typeof errorDetails.code === 'string' ? errorDetails.code.toLowerCase() : '';
 
+  if (
+    code === 'refresh_token_not_found'
+    || code === 'invalid_refresh_token'
+    || (
+      message.includes('refresh token')
+      && (
+        message.includes('expired')
+        || message.includes('invalid')
+        || message.includes('not found')
+        || message.includes('already used')
+      )
+    )
+  ) {
+    return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
+  }
   if (message.includes('passwortwechsel läuft bereits')) {
     return 'Der Passwortwechsel läuft bereits. Bitte warte, bis er abgeschlossen ist.';
   }
@@ -61,10 +165,15 @@ export function friendlyAuthError(
   if (
     code === 'over_email_send_rate_limit'
     || code === 'over_request_rate_limit'
+    || errorDetails.status === 429
     || message.includes('email rate limit exceeded')
     || message.includes('rate limit')
     || message.includes('too many requests')
   ) {
+    const retryAfterSeconds = getRateLimitRetryAfterSeconds(error);
+    if (retryAfterSeconds !== null) {
+      return `Zu viele Versuche in kurzer Zeit. Bitte warte noch ${formatRetryWait(retryAfterSeconds)} und versuche es dann erneut.`;
+    }
     return 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
   }
   if (
@@ -115,6 +224,15 @@ export function friendlyAuthError(
   ) {
     return 'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
   }
+  if (
+    typeof errorDetails.status === 'number'
+    && errorDetails.status >= 500
+    && errorDetails.status < 600
+  ) {
+    return 'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
+  }
+
+  if (options.includeUnknownDetails === false) return fallback;
 
   if (rawMessage || code || typeof errorDetails.status === 'number') {
     const safeMessage = rawMessage
@@ -141,6 +259,51 @@ export type ResendAccountConfirmationResult =
   | { ok: false; error: string };
 
 export const ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS = 30;
+
+export async function loadAccountConfirmationResendAvailableAt(
+  now = Date.now(),
+): Promise<number | null> {
+  const stored = await storage.getItem(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY);
+  if (stored === null) return null;
+
+  const availableAt = Number(stored);
+  if (!Number.isSafeInteger(availableAt) || availableAt <= now) {
+    await storage.removeItem(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY);
+    return null;
+  }
+  return availableAt;
+}
+
+export async function saveAccountConfirmationResendAvailableAt(
+  availableAt: number,
+): Promise<void> {
+  if (!Number.isSafeInteger(availableAt)) {
+    throw new Error('Die Ablaufzeit der Bestätigungswartezeit ist ungültig.');
+  }
+  await storage.setItem(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY, String(availableAt));
+}
+
+export async function loadPendingAccountConfirmationEmail(): Promise<string | null> {
+  const stored = await storage.getItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+  const email = stored?.trim() ?? '';
+  if (!email) {
+    if (stored !== null) await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+    return null;
+  }
+  return email;
+}
+
+export async function savePendingAccountConfirmationEmail(email: string): Promise<void> {
+  const normalizedEmail = email.trim();
+  if (!normalizedEmail) {
+    throw new Error('Die E-Mail-Adresse für die Bestätigung ist ungültig.');
+  }
+  await storage.setItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, normalizedEmail);
+}
+
+export async function clearPendingAccountConfirmationEmail(): Promise<void> {
+  await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+}
 
 export function watchAuthSession(
   auth: AuthApi,
@@ -187,13 +350,28 @@ export async function confirmEmailCode(
 ): Promise<Session> {
   if (!code) throw new Error('Der Bestätigungslink enthält keinen gültigen Code.');
 
-  const { data, error } = await auth.exchangeCodeForSession(
-    code,
-    flowId ? { flowId } : undefined,
-  );
-  if (error) throw error;
-  if (!data.session) throw new Error('Es wurde keine gültige Sitzung erstellt.');
-  return data.session;
+  const previousConfirmation = emailConfirmationQueues.get(auth) ?? Promise.resolve();
+  let releaseConfirmation!: () => void;
+  const currentConfirmation = new Promise<void>((resolve) => {
+    releaseConfirmation = resolve;
+  });
+  emailConfirmationQueues.set(auth, currentConfirmation);
+
+  await previousConfirmation;
+  try {
+    const { data, error } = await auth.exchangeCodeForSession(
+      code,
+      flowId ? { flowId } : undefined,
+    );
+    if (error) throw error;
+    if (!data.session) throw new Error('Es wurde keine gültige Sitzung erstellt.');
+    return data.session;
+  } finally {
+    releaseConfirmation();
+    if (emailConfirmationQueues.get(auth) === currentConfirmation) {
+      emailConfirmationQueues.delete(auth);
+    }
+  }
 }
 
 export function emailConfirmationLinkError(
@@ -252,12 +430,17 @@ export async function submitAccountAuth(
     };
   }
 
+  if (mode === 'sign-up') {
+    const passwordError = passwordLengthRequirementError(password);
+    if (passwordError) return { ok: false, error: passwordError };
+  }
+
   try {
     if (mode === 'forgot-password') {
       await requestPasswordReset(email);
       return {
         ok: true,
-        message: 'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink.',
+        message: 'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
       };
     }
 
@@ -299,6 +482,7 @@ export async function submitAccountAuth(
           : mode === 'sign-up'
             ? 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.'
             : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
+        { includeUnknownDetails: mode === 'forgot-password' },
       ),
     };
   }

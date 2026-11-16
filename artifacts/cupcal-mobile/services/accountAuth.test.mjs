@@ -5,6 +5,7 @@ import {
   confirmEmailCode,
   emailConfirmationLinkError,
   friendlyAuthError,
+  getRateLimitRetryAfterSeconds,
   resendAccountConfirmation,
   signOutAccount,
   submitAccountAuth,
@@ -126,6 +127,27 @@ test('meldet mit bereinigter E-Mail erfolgreich an', async () => {
   assert.deepEqual(result, { ok: true, message: 'Du bist angemeldet.' });
 });
 
+test('lässt bestehende Konten mit einem kurzen Passwort anmelden', async () => {
+  let receivedCredentials;
+  const result = await submitAccountAuth(createAuth({
+    signInWithPassword: async (credentials) => {
+      receivedCredentials = credentials;
+      return { error: null };
+    },
+  }), {
+    mode: 'sign-in',
+    email: 'test@example.invalid',
+    password: '12345',
+    requestPasswordReset: async () => {},
+  });
+
+  assert.deepEqual(receivedCredentials, {
+    email: 'test@example.invalid',
+    password: '12345',
+  });
+  assert.deepEqual(result, { ok: true, message: 'Du bist angemeldet.' });
+});
+
 test('zeigt einen verständlichen Fehler bei abgelehnter Anmeldung', async () => {
   const result = await submitAccountAuth(createAuth({
     signInWithPassword: async () => ({
@@ -192,13 +214,80 @@ test('registriert erfolgreich mit und ohne sofortige Sitzung', async (t) => {
   });
 });
 
+test('prüft die Unicode-Mindestlänge vor der Registrierung', async (t) => {
+  await t.test('weist fünf Emoji-Codepoints ohne Supabase-Aufruf ab', async () => {
+    let called = false;
+    const password = '😀'.repeat(5);
+    const result = await submitAccountAuth(createAuth({
+      signUp: async () => {
+        called = true;
+        return { data: { session: null }, error: null };
+      },
+    }), {
+      mode: 'sign-up',
+      email: 'test@example.invalid',
+      password,
+      emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+      requestPasswordReset: async () => {},
+    });
+
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Das Passwort muss mindestens 6 Zeichen lang sein.',
+    });
+    assert.equal(called, false);
+  });
+
+  await t.test('akzeptiert genau sechs Emoji-Codepoints', async () => {
+    let receivedPassword;
+    const password = '😀'.repeat(6);
+    const result = await submitAccountAuth(createAuth({
+      signUp: async ({ password }) => {
+        receivedPassword = password;
+        return { data: { session: savedSession }, error: null };
+      },
+    }), {
+      mode: 'sign-up',
+      email: 'test@example.invalid',
+      password,
+      emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+      requestPasswordReset: async () => {},
+    });
+
+    assert.equal(receivedPassword, password);
+    assert.equal(result.ok, true);
+  });
+});
+
+test('weist dasselbe kurze Passwort vor der Registrierungsanfrage ab', async () => {
+  let called = false;
+  const result = await submitAccountAuth(createAuth({
+    signUp: async () => {
+      called = true;
+      return { data: { session: null }, error: null };
+    },
+  }), {
+    mode: 'sign-up',
+    email: 'test@example.invalid',
+    password: '12345',
+    emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+    requestPasswordReset: async () => {},
+  });
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'Das Passwort muss mindestens 6 Zeichen lang sein.',
+  });
+  assert.equal(called, false);
+});
+
 test('zeigt Fehler bei abgelehnter Registrierung verständlich an', async () => {
   const result = await submitAccountAuth(createAuth({
     signUp: async () => ({ data: { session: null }, error: new Error('weak password') }),
   }), {
     mode: 'sign-up',
     email: 'test@example.invalid',
-    password: 'weak',
+    password: '123456',
     emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
     requestPasswordReset: async () => {},
   });
@@ -248,13 +337,91 @@ test('erklärt typische Ursachen, wenn Supabase die Registrierung ablehnt', asyn
   }
 });
 
-test('zeigt unbekannte Supabase-Fehler bereinigt mit Code und HTTP-Status', () => {
+test('erklärt vorübergehende Supabase-Drosselungen unabhängig von der Netzwerkverbindung', async (t) => {
+  const expected = 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
+  const cases = [
+    ['Auth-Rate-Limit-Code', Object.assign(new Error('Request rejected'), {
+      code: 'over_request_rate_limit',
+    })],
+    ['HTTP 429 ohne aussagekräftige Fehlermeldung', Object.assign(new Error('Request rejected'), {
+      status: 429,
+    })],
+    ['zu viele Anfragen im Nachrichtentext', new Error('Too many requests')],
+  ];
+
+  for (const [name, error] of cases) {
+    await t.test(name, () => {
+      assert.equal(friendlyAuthError(error), expected);
+      assert.notEqual(
+        friendlyAuthError(error),
+        'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.',
+      );
+    });
+  }
+});
+
+test('liest eine verlässliche Wartezeit aus Supabase-Fehlerdetails', async (t) => {
+  const now = Date.UTC(2026, 10, 16, 12);
+  const cases = [
+    ['Retry-After als Sekunden', { headers: { 'retry-after': '45' } }, 45],
+    ['Retry-After als HTTP-Datum', {
+      response: { headers: new Headers({ 'Retry-After': new Date(now + 90_000).toUTCString() }) },
+    }, 90],
+    ['Supabase-Angabe im Fehlertext', { message: 'Please retry after 2 minutes' }, 120],
+  ];
+  for (const [name, error, expected] of cases) {
+    await t.test(name, () => {
+      assert.equal(getRateLimitRetryAfterSeconds(error, now), expected);
+    });
+  }
+  await t.test('verwirft fehlende oder ungültige Wartezeiten', () => {
+    assert.equal(getRateLimitRetryAfterSeconds({ headers: { 'retry-after': 'soon' } }, now), null);
+    assert.equal(getRateLimitRetryAfterSeconds({ retryAfter: 90_000 }, now), null);
+  });
+  await t.test('zeigt konkrete Sekunden im verständlichen Hinweis an', () => {
+    assert.equal(
+      friendlyAuthError(Object.assign(new Error('Too many requests'), {
+        code: 'over_request_rate_limit',
+        headers: { 'retry-after': '45' },
+      })),
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 45 Sekunden und versuche es dann erneut.',
+    );
+  });
+});
+
+test('erklärt vorübergehende Supabase-Serverfehler ohne Netzwerkfehler zu melden', () => {
+  const error = Object.assign(new Error('Service unavailable'), { status: 503 });
   assert.equal(
-    friendlyAuthError(Object.assign(new Error('Fehler für person@example.com bei https://example.com'), {
-      code: 'unexpected_auth_error',
-      status: 500,
-    })),
-    'Supabase hat die Anfrage abgelehnt: Fehler für [E-Mail] bei [URL] · Code: unexpected_auth_error · HTTP 500',
+    friendlyAuthError(error),
+    'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.',
+  );
+  assert.notEqual(
+    friendlyAuthError(error),
+    'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.',
+  );
+});
+
+test('zeigt unbekannte Supabase-Fehler bereinigt mit Code und HTTP-Status', () => {
+  const error = Object.assign(new Error('Fehler für person@example.com bei https://example.com'), {
+    code: 'unexpected_auth_error',
+    status: 400,
+  });
+
+  assert.equal(
+    friendlyAuthError(error),
+    'Supabase hat die Anfrage abgelehnt: Fehler für [E-Mail] bei [URL] · Code: unexpected_auth_error · HTTP 400',
+  );
+  const safeMessage = friendlyAuthError(error, 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.', {
+    includeUnknownDetails: false,
+  });
+  assert.equal(safeMessage, 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.');
+  assert.doesNotMatch(safeMessage, /person@example\.com|example\.com|unexpected_auth_error|HTTP 400/);
+});
+
+test('erklärt eine abgelaufene Sitzung und fordert zur erneuten Anmeldung auf', () => {
+  assert.equal(
+    friendlyAuthError(new Error('Invalid Refresh Token: Already Used')),
+    'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.',
   );
 });
 
@@ -292,7 +459,7 @@ test('fordert einen Wiederherstellungslink an und zeigt Fehler an', async (t) =>
     assert.equal(requestedEmail, 'test@example.invalid');
     assert.deepEqual(result, {
       ok: true,
-      message: 'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink.',
+      message: 'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
     });
   });
 

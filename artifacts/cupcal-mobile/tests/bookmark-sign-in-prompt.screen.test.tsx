@@ -1,9 +1,10 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { fireEvent, render } from '@testing-library/react-native';
-import { Alert, Platform } from 'react-native';
-import { sampleEvents } from '../data/events';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
+import { matchesEventFilter, sampleEvents, type TournamentEvent } from '../data/events';
 import { EventCard } from '../components/EventCard';
+import CalendarScreen from '../app/(tabs)/index';
 import EventDetailsScreen from '../app/event/[id]';
 import { promptAccountSignIn } from '../services/accountSignInPrompt';
 
@@ -44,6 +45,17 @@ jest.mock('@/hooks/useColors', () => ({
 jest.mock('@/state/AppContext', () => ({
   useCupCal: () => mockContext.current,
 }));
+jest.mock('@/components/MonthCalendar', () => {
+  const React = require('react');
+  const ReactNative = require('react-native');
+  return {
+    MonthCalendar: ({ events }: { events: { title: string }[] }) =>
+      React.createElement(ReactNative.View, {
+        testID: 'month-calendar-events',
+        accessibilityLabel: events.map(({ title }) => title).join(', '),
+      }),
+  };
+});
 
 const mockRouterPush = (jest.requireMock('expo-router') as {
   router: { push: jest.Mock };
@@ -51,6 +63,13 @@ const mockRouterPush = (jest.requireMock('expo-router') as {
 const event = sampleEvents[0]!;
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(Platform, 'OS');
 const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+
+function makeLegacyEvent(gameMode: TournamentEvent['gameMode']): TournamentEvent {
+  const legacyEvent: TournamentEvent = { ...event, gameMode };
+  delete legacyEvent.gameRuleset;
+  delete legacyEvent.tournamentSeries;
+  return legacyEvent;
+}
 
 function setPlatformOS(platform: 'android' | 'ios') {
   Object.defineProperty(Platform, 'OS', {
@@ -74,6 +93,16 @@ function setAuthState(isAuthenticated: boolean, bookmarkedIds: string[] = []) {
   };
 }
 
+function setAuthPending() {
+  mockContext.current = {
+    authReady: false,
+    isAuthenticated: false,
+    events: [event],
+    bookmarkedIds: [],
+    toggleBookmark: mockToggleBookmark,
+  };
+}
+
 const mockToggleBookmark = jest.fn(async (_eventId: string) => undefined);
 
 beforeEach(() => {
@@ -89,6 +118,13 @@ afterEach(() => {
   }
 });
 
+test('zeigt im Kalender keinen Hinweis auf manuellen Import', async () => {
+  const view = await render(<CalendarScreen />);
+
+  expect(view.queryByText('MANUELLER IMPORT')).toBeNull();
+  expect(view.getByText('CAP-CALENDAR')).toBeTruthy();
+});
+
 test.each(['android', 'ios'] as const)(
   'Kalenderkarte zeigt Gästen den Dialog und erhält den Zustand auf %s',
   async (platform) => {
@@ -99,7 +135,12 @@ test.each(['android', 'ios'] as const)(
     );
     const bookmarkButton = view.getByTestId(`bookmark-${event.id}`);
 
-    expect(bookmarkButton.props.accessibilityLabel).toBe('Zum Speichern anmelden');
+    expect(bookmarkButton.props.accessibilityLabel).toBe(`${event.title}, Zum Speichern anmelden`);
+    expect(bookmarkButton.props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+      selected: false,
+    });
     await fireEvent.press(bookmarkButton);
     expect(alertSpy).toHaveBeenCalledWith(
       'Anmeldung erforderlich',
@@ -113,7 +154,10 @@ test.each(['android', 'ios'] as const)(
 
     await fireEvent.press(view.getByTestId(`bookmark-${event.id}`));
     getDialogButtons().find((button) => button.text === 'Anmelden')?.onPress?.();
-    expect(mockRouterPush).toHaveBeenCalledWith('/(tabs)/settings');
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/(tabs)/settings',
+      params: { focusAccount: 'true' },
+    });
     expect(onBookmarkToggle).not.toHaveBeenCalled();
 
     setAuthState(true);
@@ -121,7 +165,7 @@ test.each(['android', 'ios'] as const)(
       <EventCard event={event} isBookmarked={false} onBookmarkToggle={onBookmarkToggle} />,
     );
     expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityLabel)
-      .toBe('In Merkliste speichern');
+      .toBe(`${event.title}, In Merkliste speichern`);
 
     await fireEvent.press(view.getByTestId(`bookmark-${event.id}`));
     expect(onBookmarkToggle).toHaveBeenCalledWith(event.id);
@@ -130,16 +174,200 @@ test.each(['android', 'ios'] as const)(
       <EventCard event={event} isBookmarked onBookmarkToggle={onBookmarkToggle} />,
     );
     expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityLabel)
-      .toBe('Aus Merkliste entfernen');
+      .toBe(`${event.title}, Aus Merkliste entfernen`);
+    expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityState.selected).toBe(true);
 
     setAuthState(false);
     await view.rerender(
       <EventCard event={event} isBookmarked={false} onBookmarkToggle={onBookmarkToggle} />,
     );
     expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityLabel)
-      .toBe('Zum Speichern anmelden');
+      .toBe(`${event.title}, Zum Speichern anmelden`);
+
+    alertSpy.mockClear();
+    const bookmarkCallsBeforePending = onBookmarkToggle.mock.calls.length;
+    setAuthPending();
+    await view.rerender(
+      <EventCard event={event} isBookmarked={false} onBookmarkToggle={onBookmarkToggle} />,
+    );
+    expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityLabel)
+      .toBe(`${event.title}, Anmeldung wird geprüft`);
+    expect(view.getByTestId(`bookmark-${event.id}`).props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    await fireEvent.press(view.getByTestId(`bookmark-${event.id}`));
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(onBookmarkToggle).toHaveBeenCalledTimes(bookmarkCallsBeforePending);
   },
 );
+
+test('zeigt Reload-Serie und Zero-Build-Regelwerk getrennt auf der Kalenderkarte', async () => {
+  const reloadZeroBuildEvent = {
+    ...event,
+    gameMode: 'Reload' as const,
+    gameRuleset: 'Zero Build' as const,
+    tournamentSeries: 'Reload' as const,
+  };
+  const view = await render(
+    <EventCard event={reloadZeroBuildEvent} isBookmarked={false} onBookmarkToggle={() => undefined} />,
+  );
+
+  expect(view.getByText('Zero Build')).toBeTruthy();
+  expect(view.getByText('Reload')).toBeTruthy();
+  expect(view.getByText('Zero Build').props.accessibilityLabel).toBe('Turnierregelwerk: Zero Build');
+  expect(view.getByText('Reload').props.accessibilityLabel).toBe('Turnierserie: Reload');
+});
+
+test.each([
+  ['Reload', 'Reload Liga', 'Reload Turnier', 'Zero-Build-Liga'],
+  ['Zero Build', 'Zero-Build-Liga', 'Reload Liga', 'Reload Turnier'],
+] as const)(
+  'kombiniert die Terminart Liga mit %s in Monat und Tagesliste und setzt Filter zurück',
+  async (feature, expectedTitle, excludedTitle, otherFeatureTitle) => {
+    const today = new Date();
+    const makeEvent = (
+      id: string,
+      title: string,
+      category: 'Turnier' | 'Liga',
+      gameMode: 'Battle Royale' | 'Zero Build' | 'Reload',
+      gameRuleset: 'Battle Royale' | 'Zero Build',
+      tournamentSeries: 'Reload' | null,
+    ) => ({
+      ...event,
+      id,
+      title,
+      category,
+      gameMode,
+      gameRuleset,
+      tournamentSeries,
+      startTime: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12).toISOString(),
+      endTime: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 14).toISOString(),
+    });
+    const matchingEvents = [
+      makeEvent('reload-league', 'Reload Liga', 'Liga', 'Reload', 'Battle Royale', 'Reload'),
+      makeEvent('reload-tournament', 'Reload Turnier', 'Turnier', 'Reload', 'Battle Royale', 'Reload'),
+      makeEvent('zero-build-league', 'Zero-Build-Liga', 'Liga', 'Battle Royale', 'Zero Build', null),
+      makeEvent('other-tournament', 'Battle-Royale-Turnier', 'Turnier', 'Battle Royale', 'Battle Royale', null),
+    ];
+    mockContext.current = {
+      authReady: true,
+      isAuthenticated: false,
+      events: matchingEvents,
+      bookmarkedIds: [],
+      toggleBookmark: mockToggleBookmark,
+    };
+    const view = await render(<CalendarScreen />);
+
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    await fireEvent.press(view.getByTestId('calendar-filter-category-Liga'));
+    await fireEvent.press(view.getByTestId(`calendar-filter-feature-${feature}`));
+
+    expect(view.getByText(expectedTitle)).toBeTruthy();
+    expect(view.getByTestId('month-calendar-events').props.accessibilityLabel).toBe(expectedTitle);
+    expect(view.queryByText(excludedTitle)).toBeNull();
+    expect(view.queryByText(otherFeatureTitle)).toBeNull();
+    expect(view.queryByText('Battle-Royale-Turnier')).toBeNull();
+    expect(view.getByText(new RegExp(`· 1 Termin$`))).toBeTruthy();
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(`Filter, Liga · ${feature}`);
+
+    await fireEvent.press(view.getByTestId('calendar-filter-reset'));
+
+    expect(view.getByTestId('month-calendar-events').props.accessibilityLabel).toBe(
+      'Reload Liga, Reload Turnier, Zero-Build-Liga, Battle-Royale-Turnier',
+    );
+    expect(view.getByText('Reload Liga')).toBeTruthy();
+    expect(view.getByText('Reload Turnier')).toBeTruthy();
+    expect(view.getByText('Zero-Build-Liga')).toBeTruthy();
+    expect(view.getByText('Battle-Royale-Turnier')).toBeTruthy();
+    expect(view.getByText(new RegExp(`· 4 Termine$`))).toBeTruthy();
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe('Filter, Alle Termine');
+  },
+);
+
+test('zeigt ältere Reload- und Zero-Build-Termine mit den passenden Filtern', async () => {
+  const today = new Date();
+  const makeTodayEvent = (
+    base: TournamentEvent,
+    id: string,
+    title: string,
+  ): TournamentEvent => ({
+    ...base,
+    id,
+    title,
+    category: 'Liga',
+    startTime: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12).toISOString(),
+    endTime: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 14).toISOString(),
+  });
+  const legacyReloadEvent = makeTodayEvent(
+    makeLegacyEvent('Reload'),
+    'legacy-reload',
+    'Ältere Reload-Liga',
+  );
+  const legacyZeroBuildEvent = makeTodayEvent(
+    makeLegacyEvent('Zero Build'),
+    'legacy-zero-build',
+    'Ältere Zero-Build-Liga',
+  );
+  const explicitBattleRoyaleRuleset = {
+    ...makeTodayEvent(
+      makeLegacyEvent('Zero Build'),
+      'explicit-battle-royale',
+      'Explizites Battle-Royale-Regelwerk',
+    ),
+    gameRuleset: 'Battle Royale' as const,
+  };
+
+  expect(matchesEventFilter(legacyReloadEvent, 'Alle Termine', 'Reload')).toBe(true);
+  expect(matchesEventFilter(legacyReloadEvent, 'Alle Termine', 'Zero Build')).toBe(false);
+  expect(matchesEventFilter(legacyZeroBuildEvent, 'Alle Termine', 'Zero Build')).toBe(true);
+  expect(matchesEventFilter(explicitBattleRoyaleRuleset, 'Alle Termine', 'Zero Build')).toBe(false);
+
+  mockContext.current = {
+    authReady: true,
+    isAuthenticated: false,
+    events: [legacyReloadEvent, legacyZeroBuildEvent, explicitBattleRoyaleRuleset],
+    bookmarkedIds: [],
+    toggleBookmark: mockToggleBookmark,
+  };
+  const view = await render(<CalendarScreen />);
+
+  await fireEvent.press(view.getByTestId('calendar-filter'));
+  await fireEvent.press(view.getByTestId('calendar-filter-category-Liga'));
+  await fireEvent.press(view.getByTestId('calendar-filter-feature-Reload'));
+  expect(view.getByText('Ältere Reload-Liga')).toBeTruthy();
+  expect(view.queryByText('Ältere Zero-Build-Liga')).toBeNull();
+  expect(view.queryByText('Explizites Battle-Royale-Regelwerk')).toBeNull();
+
+  await fireEvent.press(view.getByTestId('calendar-filter-reset'));
+  await fireEvent.press(view.getByTestId('calendar-filter-feature-Zero Build'));
+  expect(view.getByText('Ältere Zero-Build-Liga')).toBeTruthy();
+  expect(view.queryByText('Ältere Reload-Liga')).toBeNull();
+  expect(view.queryByText('Explizites Battle-Royale-Regelwerk')).toBeNull();
+});
+
+test('zeigt Regelwerk und Turnierserie getrennt in den Turnierdetails', async () => {
+  const reloadZeroBuildEvent = {
+    ...event,
+    gameMode: 'Reload' as const,
+    gameRuleset: 'Zero Build' as const,
+    tournamentSeries: 'Reload' as const,
+  };
+  mockContext.current = {
+    authReady: true,
+    isAuthenticated: false,
+    events: [reloadZeroBuildEvent],
+    bookmarkedIds: [],
+    toggleBookmark: mockToggleBookmark,
+  };
+
+  const view = await render(<EventDetailsScreen />);
+
+  expect(view.getByText('REGELWERK')).toBeTruthy();
+  expect(view.getByText('SERIE')).toBeTruthy();
+  expect(view.getByText('Zero Build')).toBeTruthy();
+  expect(view.getByText('Reload')).toBeTruthy();
+});
 
 test.each(['android', 'ios'] as const)(
   'Turnierdetails behalten Gäste auf der Ansicht und erlauben Speichern nach Anmeldung auf %s',
@@ -147,8 +375,10 @@ test.each(['android', 'ios'] as const)(
     setPlatformOS(platform);
     const view = await render(<EventDetailsScreen />);
     expect(view.getByTestId('event-detail-bookmark')).toBeTruthy();
+    expect(view.getByTestId('event-detail-bookmark').props.accessibilityLabel)
+      .toBe(`${event.title}, Zum Speichern anmelden`);
     expect(view.getByTestId('event-save-button').props.accessibilityLabel)
-      .toBe('Zum Speichern anmelden');
+      .toBe(`${event.title}, Zum Speichern anmelden`);
 
     await fireEvent.press(view.getByTestId('event-save-button'));
     getDialogButtons().find((button) => button.text === 'Später')?.onPress?.();
@@ -157,26 +387,55 @@ test.each(['android', 'ios'] as const)(
 
     await fireEvent.press(view.getByTestId('event-save-button'));
     getDialogButtons().find((button) => button.text === 'Anmelden')?.onPress?.();
-    expect(mockRouterPush).toHaveBeenCalledWith('/(tabs)/settings');
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/(tabs)/settings',
+      params: { focusAccount: 'true' },
+    });
     expect(view.getByText('FNCS Challenger Cup')).toBeTruthy();
 
     setAuthState(true);
     await view.rerender(<EventDetailsScreen />);
     expect(view.getByTestId('event-save-button').props.accessibilityLabel)
-      .toBe('In Merkliste speichern');
+      .toBe(`${event.title}, In Merkliste speichern`);
+    expect(view.getByTestId('event-detail-bookmark').props.accessibilityLabel)
+      .toBe(`${event.title}, In Merkliste speichern`);
     await fireEvent.press(view.getByTestId('event-save-button'));
     expect(mockToggleBookmark).toHaveBeenCalledWith(event.id);
 
     setAuthState(true, [event.id]);
     await view.rerender(<EventDetailsScreen />);
     expect(view.getByTestId('event-save-button').props.accessibilityLabel)
-      .toBe('Aus Merkliste entfernen');
+      .toBe(`${event.title}, Aus Merkliste entfernen`);
+    expect(view.getByTestId('event-save-button').props.accessibilityState.selected).toBe(true);
     expect(view.getByText('In deiner Merkliste')).toBeTruthy();
 
-    setAuthState(false);
+    setAuthState(false, [event.id]);
     await view.rerender(<EventDetailsScreen />);
     expect(view.getByTestId('event-save-button').props.accessibilityLabel)
-      .toBe('Zum Speichern anmelden');
+      .toBe(`${event.title}, Zum Speichern anmelden`);
+    expect(view.getByTestId('event-detail-bookmark').props.accessibilityState.selected).toBe(false);
+    expect(view.queryByText('In deiner Merkliste')).toBeNull();
+
+    alertSpy.mockClear();
+    const toggleCallsBeforePending = mockToggleBookmark.mock.calls.length;
+    setAuthPending();
+    await view.rerender(<EventDetailsScreen />);
+    expect(view.getByTestId('event-detail-bookmark').props.accessibilityLabel)
+      .toBe(`${event.title}, Anmeldung wird geprüft`);
+    expect(view.getByTestId('event-save-button').props.accessibilityLabel)
+      .toBe(`${event.title}, Anmeldung wird geprüft`);
+    expect(view.getByTestId('event-save-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.getByTestId('event-detail-bookmark').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.getByText('Anmeldung wird geprüft')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('event-save-button'));
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(mockToggleBookmark).toHaveBeenCalledTimes(toggleCallsBeforePending);
   },
 );
 
@@ -184,13 +443,73 @@ test.each(['android', 'ios'] as const)(
   'Anmeldedialog ordnet Später und Anmelden unter %s dem richtigen Verhalten zu',
   (platform) => {
     setPlatformOS(platform);
-    promptAccountSignIn();
+    const restoreFocus = jest.fn();
+    jest.useFakeTimers();
+    promptAccountSignIn(event.title, restoreFocus);
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Anmeldung erforderlich',
+      `Melde dich an, um „${event.title}“ in deiner persönlichen Merkliste zu speichern.`,
+      expect.any(Array),
+    );
     const buttons = getDialogButtons();
 
     expect(buttons.map((button) => button.text)).toEqual(['Später', 'Anmelden']);
     buttons[0]?.onPress?.();
+    expect(restoreFocus).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(250);
+    expect(restoreFocus).toHaveBeenCalledTimes(1);
     expect(mockRouterPush).not.toHaveBeenCalled();
     buttons[1]?.onPress?.();
-    expect(mockRouterPush).toHaveBeenCalledWith('/(tabs)/settings');
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: '/(tabs)/settings',
+      params: { focusAccount: 'true' },
+    });
+    jest.useRealTimers();
+  },
+);
+
+test.each(['android', 'ios'] as const)(
+  '„Später“ gibt den Screenreader-Fokus zur Merkliste der Turnierkarte zurück auf %s',
+  async (platform) => {
+    setPlatformOS(platform);
+    jest.useFakeTimers();
+    const focusSpy = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => {});
+    const view = await render(
+      <EventCard event={event} isBookmarked={false} onBookmarkToggle={() => undefined} />,
+    );
+
+    await fireEvent.press(view.getByTestId(`bookmark-${event.id}`));
+    getDialogButtons().find((button) => button.text === 'Später')?.onPress?.();
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(focusSpy).toHaveBeenCalledWith(expect.anything(), 'focus');
+    focusSpy.mockRestore();
+    jest.useRealTimers();
+  },
+);
+
+test.each(['android', 'ios'] as const)(
+  '„Später“ gibt den Screenreader-Fokus zum Speichern-Element der Turnierdetails zurück auf %s',
+  async (platform) => {
+    setPlatformOS(platform);
+    jest.useFakeTimers();
+    const focusSpy = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => {});
+    const view = await render(<EventDetailsScreen />);
+
+    await fireEvent.press(view.getByTestId('event-save-button'));
+    getDialogButtons().find((button) => button.text === 'Später')?.onPress?.();
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(focusSpy).toHaveBeenCalledWith(expect.anything(), 'focus');
+    focusSpy.mockRestore();
+    jest.useRealTimers();
   },
 );

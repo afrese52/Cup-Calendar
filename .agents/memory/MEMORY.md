@@ -4,12 +4,23 @@
 - [Manueller CupCal-Terminimport](cupcal-manual-event-import.md) — Der Kalender erhält Termine über den freigegebenen MHT/MHTML-Import, nicht über FortniteAPI.io.
 - [AsyncStorage in Node-Tests](async-storage-node-tests.md) — Node-Tests für den Expo-Speicher brauchen eine Browser-Speicherattrappe und ggf. Default-Export-Auflösung.
 - [Asynchrone Expo-Bildschirmtests](async-expo-screen-tests.md) — React-Native-Testing-Library-14-Renderings und Interaktionen immer awaiten, bevor der Zustand geprüft wird.
+- [Native Fokus in Expo-Bildschirmtests](native-accessibility-focus-tests.md) — Für Fokuswechsel den nativen Handle und AccessibilityInfo-Fokusaufruf im Test gezielt mocken.
 - [Expo-Router-Testdateien](expo-router-test-placement.md) — Bildschirmtests außerhalb von `app/` ablegen, damit Expo sie nicht als Routen bündelt.
 - [Supabase-Projekt-URL](supabase-base-url.md) — Supabase-Clients brauchen die Projektbasis; API-Endpfade können Auth-Fehler wie 401 oder 404 auslösen.
 - [Supabase-PKCE auf nativen Geräten](supabase-native-pkce.md) — `sb_flow_id` wird nur mit aktivierter Flow-ID-Option angehängt; Redirect-Allowlist und Callback müssen den Namen erhalten.
 - [Gesperrte Supabase-Mailvorlage](supabase-locked-email-template.md) — Die Magic-Link-Vorlage kann im CupCal-Supabase-Projekt schreibgeschützt sein; einen unterstützten Rücksprung nicht voraussetzen.
 - [Supabase-Profile für Auth-Konten](supabase-user-profiles.md) — Jedes CupCal-Auth-Konto braucht einen passenden Eintrag in `public.user_profiles`.
 - [Supabase-Migrationen für Live-Tests](supabase-live-migrations.md) — Vor Konto-Isolationstests muss das Live-Schema die lokalen Favoritenmigrationen enthalten.
+- [Supabase-CLI-Migrationstests](supabase-cli-migrations.md) — `supabase start` wendet lokale Migrationen an; `db reset` kann beim Neustart von Kong in dieser Umgebung scheitern.
+- [Supabase-Passwortregel](supabase-password-policy.md) — Beim CupCal-Passwort-Reset gelten mindestens sechs Zeichen, ohne zusätzliche Zeichenklassen.
+- [Supabase-Retry-After](supabase-retry-after.md) — Die Auth-SDK-Fehler enthalten die HTTP-Header nicht; die Client-Fetch-Schicht muss die Wartezeit in den Fehlertext übernehmen.
 - [Bookmark-Zeitordnung](bookmark-clock-ordering.md) — Favoritenänderungen anhand serverseitiger Revisionen statt Gerätezeitstempeln ordnen.
 - [Favoriten über Geräte hinweg](cross-device-bookmarks.md) — Favoriten gehören zum angemeldeten Konto und sollen auf all seinen Geräten erscheinen.
+- [Zod-Schemas in Node-Tests](zod-schemas-node-tests.md) — Generierte Zod-Schemas direkt aus der TS-Ausgabe importieren, wenn Node den Paketindex mit extensionlosen TS-Exports nicht auflöst.
 - [Zustimmung für alte Gast-Favoriten](legacy-bookmark-consent.md) — Vorhandene lokale Gast-Favoriten dürfen erst nach ausdrücklicher Wahl dem aktuellen Konto zugeordnet werden.
+- [Supabase-Admin-Löschtests](supabase-admin-delete-tests.md) — `auth.admin.deleteUser()` lädt das Konto zuerst per Admin-GET und sendet danach erst das DELETE.
+- [Countdown-Screen-Tests](confirmation-cooldown-screen-tests.md) — Nach aktiven Countdowns unmounten und den Neustartfall ans Ende der Bildschirmtests setzen.
+- [Screenreader-Ansagen im Passwortspeicher](password-save-screenreader.md) — iOS-Ansagen und Android-Live-Regionen getrennt halten, damit Speicherfehler nicht doppelt vorgelesen werden.
+- [Stabile Daten in Hook-Tests](stable-hook-test-data.md) — Mock-Antwortobjekte für useEffect-Abhängigkeiten müssen über Renderings hinweg referenziell stabil bleiben.
+- [Turnierart-Korrekturprotokoll](tournament-type-audit-history.md) — Audit-Snapshots ohne Fremdschlüssel behalten Einträge auch nach Löschung von Termin oder Konto.
+- [Datenschutz bei Kontoauth-Fehlern](account-auth-error-privacy.md) — Unbekannte Anmelde- und Registrierungsfehler bleiben allgemein; andere Auth-Abläufe behalten ihre bisherige Diagnose.

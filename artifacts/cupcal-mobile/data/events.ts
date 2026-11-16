@@ -1,8 +1,12 @@
 export type TournamentRegion = 'EU' | 'NAE' | 'NAW' | 'BR' | 'ASIA' | 'OCE' | 'ME' | 'GLOBAL';
 export type TournamentMode = 'Battle Royale' | 'Zero Build' | 'Reload' | 'Community';
+export type TournamentRuleset = 'Battle Royale' | 'Zero Build' | 'Community';
+export type TournamentSeries = 'Reload';
 export type TournamentType = 'FNCS' | 'Cash Cup' | 'Ranked Cup' | 'Community';
 export type TeamFormat = 'Solo' | 'Duos' | 'Trios' | 'Squads';
 export type EventCategory = 'Turnier' | 'Liga' | 'Qualifikation' | 'Trainingsrunde';
+export type CalendarCategoryFilter = 'Alle Termine' | EventCategory;
+export type CalendarGameFeatureFilter = 'Alle Spielmerkmale' | 'Reload' | 'Zero Build';
 
 export interface TournamentEvent {
   id: string;
@@ -10,12 +14,32 @@ export interface TournamentEvent {
   description: string;
   region: TournamentRegion;
   gameMode: TournamentMode;
+  gameRuleset?: TournamentRuleset | null;
+  tournamentSeries?: TournamentSeries | null;
   teamFormat: TeamFormat;
   tournamentType: TournamentType;
   category: EventCategory;
   startTime: string;
   endTime: string;
   featured: boolean;
+}
+
+export function matchesEventFilter(
+  event: TournamentEvent,
+  categoryFilter: CalendarCategoryFilter,
+  gameFeatureFilter: CalendarGameFeatureFilter = 'Alle Spielmerkmale',
+): boolean {
+  const matchesCategory =
+    categoryFilter === 'Alle Termine' || event.category === categoryFilter;
+  const matchesGameFeature =
+    gameFeatureFilter === 'Alle Spielmerkmale' ||
+    (gameFeatureFilter === 'Reload' &&
+      (event.tournamentSeries === 'Reload' || event.gameMode === 'Reload')) ||
+    (gameFeatureFilter === 'Zero Build' &&
+      (event.gameRuleset === 'Zero Build' ||
+        (!event.gameRuleset && event.gameMode === 'Zero Build')));
+
+  return matchesCategory && matchesGameFeature;
 }
 
 export function toLocalDateKey(value: Date | string): string {
@@ -52,6 +76,8 @@ function sampleEvent(
     description,
     region,
     gameMode,
+    gameRuleset: gameMode === 'Reload' ? 'Battle Royale' : gameMode,
+    tournamentSeries: gameMode === 'Reload' ? 'Reload' : null,
     teamFormat,
     tournamentType,
     category,

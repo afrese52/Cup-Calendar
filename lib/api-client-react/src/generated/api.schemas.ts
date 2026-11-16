@@ -23,6 +23,9 @@ export const TournamentEventRegion = {
   GLOBAL: 'GLOBAL',
 } as const;
 
+/**
+ * Legacy mode value retained for existing API clients
+ */
 export type TournamentEventGameMode = typeof TournamentEventGameMode[keyof typeof TournamentEventGameMode];
 
 
@@ -31,6 +34,30 @@ export const TournamentEventGameMode = {
   Zero_Build: 'Zero Build',
   Reload: 'Reload',
   Community: 'Community',
+} as const;
+
+/**
+ * Tournament ruleset, when known
+ * @nullable
+ */
+export type TournamentEventGameRuleset = typeof TournamentEventGameRuleset[keyof typeof TournamentEventGameRuleset] | null;
+
+
+export const TournamentEventGameRuleset = {
+  Battle_Royale: 'Battle Royale',
+  Zero_Build: 'Zero Build',
+  Community: 'Community',
+} as const;
+
+/**
+ * Tournament series, when applicable
+ * @nullable
+ */
+export type TournamentEventTournamentSeries = typeof TournamentEventTournamentSeries[keyof typeof TournamentEventTournamentSeries] | null;
+
+
+export const TournamentEventTournamentSeries = {
+  Reload: 'Reload',
 } as const;
 
 export type TournamentEventTeamFormat = typeof TournamentEventTeamFormat[keyof typeof TournamentEventTeamFormat];
@@ -68,7 +95,18 @@ export interface TournamentEvent {
   title: string;
   description: string;
   region: TournamentEventRegion;
+  /** Legacy mode value retained for existing API clients */
   gameMode: TournamentEventGameMode;
+  /**
+     * Tournament ruleset, when known
+     * @nullable
+     */
+  gameRuleset?: TournamentEventGameRuleset;
+  /**
+     * Tournament series, when applicable
+     * @nullable
+     */
+  tournamentSeries?: TournamentEventTournamentSeries;
   teamFormat: TournamentEventTeamFormat;
   tournamentType: TournamentEventTournamentType;
   category: TournamentEventCategory;
@@ -123,6 +161,28 @@ export const MhtImportEventGameMode = {
   Community: 'Community',
 } as const;
 
+/**
+ * @nullable
+ */
+export type MhtImportEventGameRuleset = typeof MhtImportEventGameRuleset[keyof typeof MhtImportEventGameRuleset] | null;
+
+
+export const MhtImportEventGameRuleset = {
+  Battle_Royale: 'Battle Royale',
+  Zero_Build: 'Zero Build',
+  Community: 'Community',
+} as const;
+
+/**
+ * @nullable
+ */
+export type MhtImportEventTournamentSeries = typeof MhtImportEventTournamentSeries[keyof typeof MhtImportEventTournamentSeries] | null;
+
+
+export const MhtImportEventTournamentSeries = {
+  Reload: 'Reload',
+} as const;
+
 export type MhtImportEventTeamFormat = typeof MhtImportEventTeamFormat[keyof typeof MhtImportEventTeamFormat];
 
 
@@ -159,11 +219,50 @@ export interface MhtImportEvent {
   startTime: string;
   endTime: string;
   gameMode: MhtImportEventGameMode;
+  /** @nullable */
+  gameRuleset?: MhtImportEventGameRuleset;
+  /** @nullable */
+  tournamentSeries?: MhtImportEventTournamentSeries;
   teamFormat: MhtImportEventTeamFormat;
   tournamentType: MhtImportEventTournamentType;
   category: MhtImportEventCategory;
   warnings: string[];
   willUpdate: boolean;
+  /**
+     * Previous title when it differs from the imported value
+     * @nullable
+     */
+  previousTitle: string | null;
+  /**
+     * Previous game mode when it differs from the imported value
+     * @nullable
+     */
+  previousGameMode: string | null;
+  /**
+     * Previous ruleset when it differs from the imported value
+     * @nullable
+     */
+  previousGameRuleset: string | null;
+  /**
+     * Previous tournament series when it differs from the imported value
+     * @nullable
+     */
+  previousTournamentSeries: string | null;
+  /**
+     * Previous team format when it differs from the imported value
+     * @nullable
+     */
+  previousTeamFormat: string | null;
+  /**
+     * Previous tournament type when it differs from the imported value
+     * @nullable
+     */
+  previousTournamentType: string | null;
+  /**
+     * Previous category when it differs from the imported value
+     * @nullable
+     */
+  previousCategory: string | null;
   /**
      * Previous start time when it differs from the imported value
      * @nullable
@@ -177,6 +276,11 @@ export interface MhtImportEvent {
 }
 
 export interface MhtImportIssue {
+  /**
+     * Event identifier when it could be extracted
+     * @nullable
+     */
+  id: string | null;
   /** @nullable */
   title: string | null;
   errors: string[];
@@ -196,11 +300,23 @@ export interface MhtImportPreview {
   isSnapshotStale: boolean;
   region: string;
   timeZone: string;
+  /**
+     * Inclusive start date of the selected import period
+     * @nullable
+     */
+  startDate: string | null;
+  /**
+     * Inclusive end date of the selected import period
+     * @nullable
+     */
+  endDate: string | null;
   cardCount: number;
   upcomingCount: number;
   importableCount: number;
   warningCount: number;
   invalidCount: number;
+  /** Upcoming events outside the selected date range */
+  outOfRangeCount: number;
   newCount: number;
   updateCount: number;
   events: MhtImportEvent[];
@@ -213,8 +329,17 @@ export interface MhtImportResult {
   updatedCount: number;
   skippedWarningCount: number;
   skippedPastCount: number;
+  skippedInvalidCount: number;
   skippedCount: number;
 }
+
+export type MhtImportHistoryEntrySkippedCardsItem = {
+  /** @nullable */
+  id: string | null;
+  /** @nullable */
+  title: string | null;
+  reason: string;
+};
 
 export interface MhtImportHistoryEntry {
   id: number;
@@ -223,9 +348,26 @@ export interface MhtImportHistoryEntry {
   adminEmail: string;
   /** @nullable */
   sourceHint: string | null;
+  /**
+     * Inclusive start date of the selected import period
+     * @nullable
+     */
+  startDate: string | null;
+  /**
+     * Inclusive end date of the selected import period
+     * @nullable
+     */
+  endDate: string | null;
   insertedCount: number;
   updatedCount: number;
   skippedCount: number;
+  /** @nullable */
+  skippedWarningCount: number | null;
+  /** @nullable */
+  skippedPastCount: number | null;
+  /** @nullable */
+  skippedInvalidCount: number | null;
+  skippedCards: MhtImportHistoryEntrySkippedCardsItem[];
 }
 
 export interface MhtImportHistoryResponse {
@@ -276,4 +418,30 @@ export const GetEventsTournamentType = {
   Community: 'Community',
   ALL: 'ALL',
 } as const;
+
+export type PreviewMhtImportParams = {
+/**
+ * Inclusive schedule-local start date, used together with endDate
+ */
+startDate?: string;
+/**
+ * Inclusive schedule-local end date, used together with startDate
+ */
+endDate?: string;
+};
+
+export type ImportMhtScheduleParams = {
+/**
+ * Explicitly confirms importing a snapshot older than 24 hours after the updated preview was reviewed
+ */
+confirmStaleSnapshot?: boolean;
+/**
+ * Inclusive schedule-local start date, used together with endDate
+ */
+startDate?: string;
+/**
+ * Inclusive schedule-local end date, used together with startDate
+ */
+endDate?: string;
+};
 

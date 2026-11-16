@@ -1,20 +1,42 @@
 import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 
 const mockRouteParams: { current: Record<string, string | string[]> } = { current: {} };
 const mockInitialUrl: { current: string | null } = { current: null };
+const mockUrlListener: {
+  current: ((event: { url: string }) => void) | null;
+} = { current: null };
 const mockDeletionConfirm = jest.fn(async (_input: {
   data: { confirmationToken: string };
 }) => undefined);
+let mockPersistedSession: { user: { id: string } } | null = null;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: jest.fn(async () => null),
+    setItem: jest.fn(async () => {}),
+    removeItem: jest.fn(async () => {}),
+  },
+}));
 jest.mock('@workspace/api-client-react', () => ({
   useConfirmAccountDeletion: () => ({ mutateAsync: mockDeletionConfirm }),
 }));
 jest.mock('expo-linking', () => ({
   getInitialURL: jest.fn(async () => mockInitialUrl.current),
-  addEventListener: () => ({ remove: jest.fn() }),
+  addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
+    mockUrlListener.current = listener;
+    return { remove: jest.fn() };
+  },
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockRouteParams.current,
@@ -51,6 +73,9 @@ jest.mock('@/services/supabase', () => ({
     },
   },
 }));
+jest.mock('@/services/localBookmarkStore', () => ({
+  removeBookmarksForDeletedUser: jest.fn(async () => undefined),
+}));
 
 const { default: ConfirmEmailScreen } = require('../app/auth/confirm') as {
   default: React.ComponentType;
@@ -58,11 +83,17 @@ const { default: ConfirmEmailScreen } = require('../app/auth/confirm') as {
 const { supabase } = jest.requireMock('@/services/supabase') as {
   supabase: any;
 };
+const { removeBookmarksForDeletedUser } = jest.requireMock('@/services/localBookmarkStore') as {
+  removeBookmarksForDeletedUser: jest.Mock<(...args: any[]) => any>;
+};
 
 beforeEach(() => {
   mockRouteParams.current = {};
   mockInitialUrl.current = null;
+  mockUrlListener.current = null;
   mockDeletionConfirm.mockReset().mockResolvedValue(undefined);
+  removeBookmarksForDeletedUser.mockReset().mockResolvedValue(undefined);
+  mockPersistedSession = null;
   supabase.auth.exchangeCodeForSession.mockReset().mockResolvedValue({
     data: { session: { user: { id: 'account-id' } } },
     error: null,
@@ -87,6 +118,96 @@ test('tauscht den E-Mail-Bestätigungscode samt Flow-ID ein und zeigt CupCal-Erf
     expect(view.getByText('Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.')).toBeTruthy();
   });
   expect(view.getByTestId('email-confirmation-return-button')).toBeTruthy();
+});
+
+test('verarbeitet nacheinander Bestätigungslinks verschiedener Konten mit ihren Flow-IDs', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?code=account-a-code&flow_id=account-a-flow';
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      1,
+      'account-a-code',
+      { flowId: 'account-a-flow' },
+    );
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=account-b-code&sb_flow_id=account-b-flow',
+    });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      2,
+      'account-b-code',
+      { flowId: 'account-b-flow' },
+    );
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+});
+
+test('lässt eine verspätete Antwort des ersten Links das zuletzt geöffnete Konto nicht ersetzen', async () => {
+  const firstExchange = deferred<any>();
+  const secondExchange = deferred<any>();
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?code=account-a-code&flow_id=account-a-flow';
+  supabase.auth.exchangeCodeForSession.mockImplementation((code: string) => {
+    const response = code === 'account-a-code' ? firstExchange.promise : secondExchange.promise;
+    return response.then((result: any) => {
+      mockPersistedSession = result.data.session;
+      return result;
+    });
+  });
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=account-b-code&sb_flow_id=account-b-flow',
+    });
+    await Promise.resolve();
+  });
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    secondExchange.resolve({
+      data: { session: { user: { id: 'account-b' } } },
+      error: null,
+    });
+    await Promise.resolve();
+  });
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    firstExchange.resolve({
+      data: { session: { user: { id: 'account-a' } } },
+      error: null,
+    });
+    await firstExchange.promise;
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      2,
+      'account-b-code',
+      { flowId: 'account-b-flow' },
+    );
+    expect(mockPersistedSession?.user.id).toBe('account-b');
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
 });
 
 test('zeigt abgelaufene und bereits verwendete Links verständlich auf Deutsch', async () => {
@@ -122,6 +243,24 @@ test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async (
     data: { confirmationToken: 'signed-proof' },
   });
   expect(supabase.auth.exchangeCodeForSession.mock.calls[0]?.[0]).toBe('one-time-code');
+  expect(removeBookmarksForDeletedUser).toHaveBeenCalledWith('account-id');
+  expect(mockDeletionConfirm.mock.invocationCallOrder[0]).toBeLessThan(
+    removeBookmarksForDeletedUser.mock.invocationCallOrder[0],
+  );
+  expect(removeBookmarksForDeletedUser.mock.invocationCallOrder[0]).toBeLessThan(
+    supabase.auth.signOut.mock.invocationCallOrder[0],
+  );
+  expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+test('meldet sich auch ab, wenn lokale Favoriten nach erfolgreicher Löschung nicht bereinigt werden können', async () => {
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
+  removeBookmarksForDeletedUser.mockRejectedValue(new Error('Gerätespeicher nicht verfügbar.'));
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText('Konto gelöscht')).toBeTruthy();
+  expect(view.getByText(/lokalen Favoriten konnten nicht vollständig entfernt werden/)).toBeTruthy();
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
 });
 
@@ -189,4 +328,5 @@ test('meldet eine kontofremde Löschbestätigung ohne Erfolg oder Abmeldung', as
   expect(await view.findByText('Bestätigung fehlgeschlagen')).toBeTruthy();
   expect(view.queryByText('Konto gelöscht')).toBeNull();
   expect(supabase.auth.signOut).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
 });

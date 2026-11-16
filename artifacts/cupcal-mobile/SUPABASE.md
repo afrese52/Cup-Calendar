@@ -13,7 +13,92 @@ Die Variablen müssen beim Starten des Expo-Entwicklungsservers beziehungsweise 
 
 Beide Werte werden in den nativen und Web-Client eingebettet und sind öffentlich sichtbar. Verwende hier ausschließlich den Publishable Key, niemals einen Service-Role-Key. Ohne vollständige Konfiguration bleibt die App nutzbar; CupCal gibt eine verständliche Warnung in der Entwicklerkonsole aus. Der Status und die Meldung sind außerdem über `isSupabaseConfigured` und `supabaseConfigurationMessage` aus `services/supabase` verfügbar.
 
-Der Client speichert Auth-Sitzungen über AsyncStorage, erneuert sie im Web automatisch und startet beziehungsweise pausiert die Erneuerung auf nativen Geräten passend zum App-Status.
+Der Web-Client speichert Auth-Sitzungen über AsyncStorage. Auf iOS speichert
+`expo-secure-store` die Supabase-Werte in der Keychain; auf Android verschlüsselt
+es sie mit einem Schlüssel aus dem Android Keystore. Die iOS-Keychain-Einträge
+sind auf das entsperrte Gerät beschränkt und werden nicht auf andere Geräte
+migriert. Die automatische Token-Erneuerung bleibt aktiv.
+
+Beim ersten Zugriff auf jeden Supabase-Sitzungsschlüssel wird ein vorhandener
+AsyncStorage-Wert zuerst in den geschützten Speicher kopiert und erst danach
+aus AsyncStorage entfernt. Scheitert das sichere Schreiben, bleibt der alte
+Wert erhalten und der Fehler wird weitergegeben; die Sitzung wird nicht
+still verworfen. Schlägt das Entfernen beim Abmelden fehl, meldet Supabase den
+Speicherfehler, statt eine erfolgreiche Abmeldung vorzutäuschen. Der Adapter
+gilt auch für PKCE-Verifier, damit native Auth-Rücksprünge weiterhin
+funktionieren. Die Migration läuft beim Start nur bei Zugriff auf den jeweiligen
+Schlüssel.
+
+### Geräteprüfung: Sitzungsspeicher
+
+Die automatisierten Tests verwenden einen persistenten Speicher-Dummy. Sie
+prüfen die Adapterlogik für iOS und Android, aber nicht die native iOS-Keychain
+oder den Android Keystore. Ein Simulator ist ebenfalls kein Nachweis für die
+Speicherung auf echter Gerätehardware.
+
+Auf einem echten iPhone und Android-Gerät jeweils mit einem nativen CupCal-Build
+oder der Expo-Go-Vorschau prüfen:
+
+1. Mit einem Testkonto anmelden und warten, bis der angemeldete Zustand sichtbar
+   ist.
+2. CupCal vollständig beenden (iOS: App im App-Umschalter schließen; Android:
+   App-Info → **Beenden erzwingen**).
+3. CupCal erneut starten und prüfen, dass das Konto weiter angemeldet ist.
+4. In CupCal abmelden, die App erneut vollständig beenden und starten.
+5. Prüfen, dass die App abgemeldet bleibt und geschützte Kontofunktionen eine
+   neue Anmeldung verlangen.
+6. Gerät, Betriebssystemversion, App-Version und verwendeten App-Modus
+   (nativer Build oder Expo Go) sowie Abweichungen eintragen.
+
+**Ergebnisstand: 16. November 2026 — laut Nutzerrückmeldung auf beiden
+Plattformen bestanden.** Gerätemodelle, Betriebssystemversionen und App-Modus
+(nativer Build oder Expo Go) wurden nicht mitgeteilt. Es wurden keine
+Plattformabweichungen gemeldet. Die Tabelle hält diese fehlenden Angaben fest;
+automatisierte Tests oder Simulatorläufe allein gelten weiterhin nicht als
+Geräteergebnis.
+
+| Plattform | Sitzung nach erzwungenem Beenden erhalten | Abmeldung nach Neustart wirksam | Gerät / Version / Abweichungen |
+| --- | --- | --- | --- |
+| iOS | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
+| Android | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
+
+### Gerätewechsel, Neuinstallation und Backup-Wiederherstellung
+
+Der Sitzungsadapter ist für einen fehlenden nativen Schlüssel fail-closed:
+Liefert SecureStore keinen Wert und existiert auch kein alter AsyncStorage-Wert,
+lädt Supabase keine Sitzung. Ein neuer Gerätespeicher bleibt damit abgemeldet;
+geschützte Kontofunktionen benötigen eine neue Anmeldung. Tests mit
+Speicher-Doubles bestätigen diesen Ablauf für Android und iOS. Sie simulieren
+keine System-Backups oder echten Geräte.
+
+| Fall | Erwartetes Verhalten laut Plattformkonfiguration | Geräteprüfung |
+| --- | --- | --- |
+| iOS: App-Update oder Neustart auf demselben iPhone | Keychain-Sitzung bleibt normalerweise verfügbar | Nicht auf echter Hardware geprüft |
+| iOS: Neuinstallation mit gleicher Bundle-ID auf demselben iPhone | Keychain-Daten können die Deinstallation überdauern; eine bestehende Sitzung kann deshalb wieder erscheinen. Das ist laut Expo nicht garantiert. | Nicht auf echter Hardware geprüft |
+| iOS: Backup eines anderen iPhones auf neuem Gerät | `WHEN_UNLOCKED_THIS_DEVICE_ONLY` verhindert die Migration dieses Keychain-Eintrags; ohne anderen gespeicherten Wert startet CupCal abgemeldet. | Nicht auf echter Hardware geprüft |
+| Android: App-Update oder Neustart auf demselben Gerät | SecureStore-Sitzung bleibt mit dem lokalen Keystore-Schlüssel verfügbar. | Nicht auf echter Hardware geprüft |
+| Android: Neuinstallation oder Wiederherstellung auf einem anderen Gerät | Android entfernt den Keystore-Schlüssel bei Deinstallation; das SecureStore-Plugin nimmt seine SharedPreferences von Cloud-Backup und Geräteübertragung aus. Ohne Schlüssel startet CupCal abgemeldet. | Nicht auf echter Hardware geprüft |
+
+Die Android-Backup-Ausschlüsse stammen aus der Standardkonfiguration des
+`expo-secure-store`-Plugins (`configureAndroidBackup: true`); `app.json`
+verwendet das Plugin ohne abweichende Optionen. iOS verwendet in
+`services/supabase.ts` ausdrücklich `WHEN_UNLOCKED_THIS_DEVICE_ONLY`.
+Die Supabase-Tests bestätigen zusätzlich: Wenn nach einer simulierten
+Wiederherstellung der geschützte Gerätespeicher leer ist, gibt `getSession()`
+keine Sitzung zurück und keinen Fehler aus.
+
+**Noch offen:** In dieser Umgebung stehen keine iPhones oder Android-Geräte für
+Backup-/Wiederherstellungsversuche zur Verfügung. Die Tabelle enthält daher
+Plattformverhalten aus der Expo-/Apple-Dokumentation und automatisierte
+Adaptertests, keine bestätigten Hardware-Ergebnisse. Vor einer Aussage, dass
+die Fälle praktisch auf Geräten bestanden wurden, sind die Zeilen auf echten
+Geräten zu testen. Besonders die iOS-Neuinstallation auf demselben Gerät ist
+wegen der nicht garantierten Keychain-Aufbewahrung zu prüfen.
+
+Dokumentation:
+
+- [Expo SecureStore – Plattformverhalten und Android-Backups](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+- [Apple – `WhenUnlockedThisDeviceOnly`](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly)
 
 ## Benutzerprofile
 
@@ -49,7 +134,9 @@ Für Registrierungs- und erneut angeforderte Bestätigungs-E-Mails muss außerde
 `cupcal-android://auth/confirm` als Redirect-URL freigegeben sein. CupCal
 verwendet für die Bestätigung den PKCE-Ablauf: Supabase muss nach dem Klick
 einen Code an diese Adresse zurückgeben, den CupCal gegen eine Sitzung tauscht.
-Die Sitzung wird über AsyncStorage gespeichert und beim nächsten Start geladen.
+Die Sitzung wird auf nativen Geräten geschützt gespeichert und beim nächsten
+Start geladen. Vorhandene AsyncStorage-Sitzungen werden beim ersten Zugriff
+übernommen; im Web bleibt AsyncStorage unverändert.
 
 ### Native App-Link
 

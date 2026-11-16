@@ -97,6 +97,17 @@ paths:
       summary: Preview a saved Fortnite schedule before importing
       security:
         - BearerAuth: []
+      parameters:
+        - in: query
+          name: startDate
+          required: false
+          description: Inclusive schedule-local start date, used together with endDate
+          schema: { type: string, format: date }
+        - in: query
+          name: endDate
+          required: false
+          description: Inclusive schedule-local end date, used together with startDate
+          schema: { type: string, format: date }
       requestBody:
         required: true
         content:
@@ -127,6 +138,23 @@ paths:
       summary: Import reviewed schedule entries into Supabase
       security:
         - BearerAuth: []
+      parameters:
+        - in: query
+          name: confirmStaleSnapshot
+          required: false
+          description: Explicitly confirms importing a snapshot older than 24 hours after the updated preview was reviewed
+          schema:
+            type: boolean
+        - in: query
+          name: startDate
+          required: false
+          description: Inclusive schedule-local start date, used together with endDate
+          schema: { type: string, format: date }
+        - in: query
+          name: endDate
+          required: false
+          description: Inclusive schedule-local end date, used together with startDate
+          schema: { type: string, format: date }
       requestBody:
         required: true
         content:
@@ -142,6 +170,8 @@ paths:
                 $ref: "#/components/schemas/MhtImportResult"
         "400":
           description: The uploaded file could not be imported
+        "409":
+          description: The snapshot became stale and needs explicit confirmation
         "401":
           description: Authentication required
         "403":
@@ -238,6 +268,15 @@ components:
         gameMode:
           type: string
           enum: [Battle Royale, Zero Build, Reload, Community]
+          description: Legacy mode value retained for existing API clients
+        gameRuleset:
+          type: ["string", "null"]
+          enum: [Battle Royale, Zero Build, Community, null]
+          description: Tournament ruleset, when known
+        tournamentSeries:
+          type: ["string", "null"]
+          enum: [Reload, null]
+          description: Tournament series, when applicable
         teamFormat:
           type: string
           enum: [Solo, Duos, Trios, Squads]
@@ -303,6 +342,12 @@ components:
         gameMode:
           type: string
           enum: [Battle Royale, Zero Build, Reload, Community]
+        gameRuleset:
+          type: ["string", "null"]
+          enum: [Battle Royale, Zero Build, Community, null]
+        tournamentSeries:
+          type: ["string", "null"]
+          enum: [Reload, null]
         teamFormat:
           type: string
           enum: [Solo, Duos, Trios, Squads]
@@ -316,6 +361,27 @@ components:
           type: array
           items: { type: string }
         willUpdate: { type: boolean }
+        previousTitle:
+          type: ["string", "null"]
+          description: Previous title when it differs from the imported value
+        previousGameMode:
+          type: ["string", "null"]
+          description: Previous game mode when it differs from the imported value
+        previousGameRuleset:
+          type: ["string", "null"]
+          description: Previous ruleset when it differs from the imported value
+        previousTournamentSeries:
+          type: ["string", "null"]
+          description: Previous tournament series when it differs from the imported value
+        previousTeamFormat:
+          type: ["string", "null"]
+          description: Previous team format when it differs from the imported value
+        previousTournamentType:
+          type: ["string", "null"]
+          description: Previous tournament type when it differs from the imported value
+        previousCategory:
+          type: ["string", "null"]
+          description: Previous category when it differs from the imported value
         previousStartTime:
           type: ["string", "null"]
           format: date-time
@@ -324,16 +390,19 @@ components:
           type: ["string", "null"]
           format: date-time
           description: Previous end time when it differs from the imported value
-      required: [id, title, startTime, endTime, gameMode, teamFormat, tournamentType, category, warnings, willUpdate, previousStartTime, previousEndTime]
+      required: [id, title, startTime, endTime, gameMode, teamFormat, tournamentType, category, warnings, willUpdate, previousTitle, previousGameMode, previousGameRuleset, previousTournamentSeries, previousTeamFormat, previousTournamentType, previousCategory, previousStartTime, previousEndTime]
     MhtImportIssue:
       type: object
       properties:
+        id:
+          type: ["string", "null"]
+          description: Event identifier when it could be extracted
         title:
           type: ["string", "null"]
         errors:
           type: array
           items: { type: string }
-      required: [title, errors]
+      required: [id, title, errors]
     MhtImportPreview:
       type: object
       properties:
@@ -343,11 +412,14 @@ components:
         isSnapshotStale: { type: boolean, description: True when the snapshot is more than 24 hours old }
         region: { type: string }
         timeZone: { type: string }
+        startDate: { type: ["string", "null"], format: date, description: Inclusive start date of the selected import period }
+        endDate: { type: ["string", "null"], format: date, description: Inclusive end date of the selected import period }
         cardCount: { type: integer }
         upcomingCount: { type: integer }
         importableCount: { type: integer }
         warningCount: { type: integer }
         invalidCount: { type: integer }
+        outOfRangeCount: { type: integer, description: Upcoming events outside the selected date range }
         newCount: { type: integer }
         updateCount: { type: integer }
         events:
@@ -356,7 +428,7 @@ components:
         issues:
           type: array
           items: { $ref: "#/components/schemas/MhtImportIssue" }
-      required: [sourceUrl, snapshotAt, snapshotAgeMs, isSnapshotStale, region, timeZone, cardCount, upcomingCount, importableCount, warningCount, invalidCount, newCount, updateCount, events, issues]
+      required: [sourceUrl, snapshotAt, snapshotAgeMs, isSnapshotStale, region, timeZone, startDate, endDate, cardCount, upcomingCount, importableCount, warningCount, invalidCount, outOfRangeCount, newCount, updateCount, events, issues]
     MhtImportResult:
       type: object
       properties:
@@ -365,8 +437,9 @@ components:
         updatedCount: { type: integer }
         skippedWarningCount: { type: integer }
         skippedPastCount: { type: integer }
+        skippedInvalidCount: { type: integer }
         skippedCount: { type: integer }
-      required: [importedCount, insertedCount, updatedCount, skippedWarningCount, skippedPastCount, skippedCount]
+      required: [importedCount, insertedCount, updatedCount, skippedWarningCount, skippedPastCount, skippedInvalidCount, skippedCount]
     MhtImportHistoryEntry:
       type: object
       properties:
@@ -375,10 +448,24 @@ components:
         adminUserId: { type: string, format: uuid }
         adminEmail: { type: string, format: email }
         sourceHint: { type: ["string", "null"] }
+        startDate: { type: ["string", "null"], format: date, description: Inclusive start date of the selected import period }
+        endDate: { type: ["string", "null"], format: date, description: Inclusive end date of the selected import period }
         insertedCount: { type: integer }
         updatedCount: { type: integer }
         skippedCount: { type: integer }
-      required: [id, importedAt, adminUserId, adminEmail, sourceHint, insertedCount, updatedCount, skippedCount]
+        skippedWarningCount: { type: ["integer", "null"] }
+        skippedPastCount: { type: ["integer", "null"] }
+        skippedInvalidCount: { type: ["integer", "null"] }
+        skippedCards:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: ["string", "null"] }
+              title: { type: ["string", "null"] }
+              reason: { type: string }
+            required: [id, title, reason]
+      required: [id, importedAt, adminUserId, adminEmail, sourceHint, startDate, endDate, insertedCount, updatedCount, skippedCount, skippedWarningCount, skippedPastCount, skippedInvalidCount, skippedCards]
     MhtImportHistoryResponse:
       type: object
       properties:

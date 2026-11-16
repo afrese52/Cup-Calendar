@@ -7,6 +7,8 @@ export interface MhtImportEvent {
   title: string;
   region: string;
   game_mode: string;
+  game_ruleset: string | null;
+  tournament_series: string | null;
   team_format: string;
   tournament_type: string;
   category: string;
@@ -18,20 +20,126 @@ export interface MhtImportEvent {
   review_warnings: string[];
 }
 
-export interface ExistingMhtEventTimes {
+export interface ExistingMhtEvent {
+  title: string;
+  game_mode: string;
+  game_ruleset: string | null;
+  tournament_series: string | null;
+  team_format: string;
+  tournament_type: string;
+  category: string;
   start_time: string;
   end_time: string;
 }
 
-export function getMhtEventTimeChanges(
-  event: Pick<MhtImportEvent, "start_time" | "end_time">,
-  existing: ExistingMhtEventTimes | null,
-): { previousStartTime: string | null; previousEndTime: string | null } {
+export const ALLOWED_TOURNAMENT_TYPES = [
+  "FNCS",
+  "Cash Cup",
+  "Ranked Cup",
+  "Community",
+] as const;
+
+export type TournamentType = (typeof ALLOWED_TOURNAMENT_TYPES)[number];
+
+export interface EventTournamentTypeRecord {
+  id: string;
+  title: string;
+  tournament_type: TournamentType;
+}
+
+export class TournamentTypeCorrectionError extends Error {
+  constructor() {
+    super("Die Turnierart konnte nicht geändert werden.");
+    this.name = "TournamentTypeCorrectionError";
+  }
+}
+
+export class TournamentTypeCorrectionLogError extends Error {
+  constructor() {
+    super("Die Turnierart konnte nicht gemeinsam mit dem Änderungsprotokoll gespeichert werden.");
+    this.name = "TournamentTypeCorrectionLogError";
+  }
+}
+
+export interface TournamentTypeCorrectionHistoryEntry {
+  id: number;
+  eventId: string;
+  eventTitle: string;
+  previousTournamentType: TournamentType;
+  tournamentType: TournamentType;
+  adminUserId: string;
+  adminEmail: string;
+  correctedAt: string;
+}
+
+export function isMissingEventMetadataColumns(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
+  if (candidate.code !== "42703") return false;
+  const diagnostic = `${candidate.message ?? ""} ${candidate.details ?? ""}`;
+  return /game_ruleset|tournament_series/.test(diagnostic);
+}
+
+export class EventMetadataMigrationRequiredError extends Error {
+  constructor() {
+    super("Die Datenbank benötigt zuerst die Migration für Turnierserie und Regelwerk.");
+    this.name = "EventMetadataMigrationRequiredError";
+  }
+}
+
+export function getMhtEventChanges(
+  event: Pick<
+    MhtImportEvent,
+    | "title"
+    | "game_mode"
+    | "game_ruleset"
+    | "tournament_series"
+    | "team_format"
+    | "tournament_type"
+    | "category"
+    | "start_time"
+    | "end_time"
+  >,
+  existing: ExistingMhtEvent | null,
+): {
+  previousTitle: string | null;
+  previousGameMode: string | null;
+  previousGameRuleset: string | null;
+  previousTournamentSeries: string | null;
+  previousTeamFormat: string | null;
+  previousTournamentType: string | null;
+  previousCategory: string | null;
+  previousStartTime: string | null;
+  previousEndTime: string | null;
+} {
   if (!existing) {
-    return { previousStartTime: null, previousEndTime: null };
+    return {
+      previousTitle: null,
+      previousGameMode: null,
+      previousGameRuleset: null,
+      previousTournamentSeries: null,
+      previousTeamFormat: null,
+      previousTournamentType: null,
+      previousCategory: null,
+      previousStartTime: null,
+      previousEndTime: null,
+    };
   }
 
   return {
+    previousTitle: existing.title === event.title ? null : existing.title,
+    previousGameMode: existing.game_mode === event.game_mode ? null : existing.game_mode,
+    previousGameRuleset: existing.game_ruleset === event.game_ruleset
+      ? null
+      : existing.game_ruleset ?? "Nicht angegeben",
+    previousTournamentSeries: existing.tournament_series === event.tournament_series
+      ? null
+      : existing.tournament_series ?? "Keine",
+    previousTeamFormat: existing.team_format === event.team_format ? null : existing.team_format,
+    previousTournamentType: existing.tournament_type === event.tournament_type
+      ? null
+      : existing.tournament_type,
+    previousCategory: existing.category === event.category ? null : existing.category,
     previousStartTime: Date.parse(existing.start_time) === Date.parse(event.start_time)
       ? null
       : existing.start_time,
@@ -43,28 +151,63 @@ export function getMhtEventTimeChanges(
 
 export interface MhtImportHistoryEntry {
   id: number;
-  imported_at: string;
-  admin_user_id: string;
-  admin_email: string;
-  source_hint: string | null;
-  inserted_count: number;
-  updated_count: number;
-  skipped_count: number;
+  importedAt: string;
+  adminUserId: string;
+  adminEmail: string;
+  sourceHint: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  insertedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  skippedWarningCount: number | null;
+  skippedPastCount: number | null;
+  skippedInvalidCount: number | null;
+  skippedCards: MhtImportSkippedCard[];
+}
+
+export interface MhtImportSkippedCard {
+  id: string | null;
+  title: string | null;
+  reason: string;
 }
 
 export interface MhtImportHistoryInput {
   adminUserId: string;
   adminEmail: string;
   sourceHint: string | null;
+  startDate: string;
+  endDate: string;
   insertedCount: number;
   updatedCount: number;
   skippedCount: number;
+  skippedWarningCount: number;
+  skippedPastCount: number;
+  skippedInvalidCount: number;
+  skippedCards: MhtImportSkippedCard[];
+}
+
+export type MhtImportCommitHistoryInput = Omit<
+  MhtImportHistoryInput,
+  "insertedCount" | "updatedCount"
+>;
+
+export interface MhtImportCommitResult {
+  insertedCount: number;
+  updatedCount: number;
 }
 
 export class ImportHistoryWriteError extends Error {
   constructor() {
     super("Der Import wurde gespeichert, aber die Historie konnte nicht geschrieben werden.");
     this.name = "ImportHistoryWriteError";
+  }
+}
+
+export class MhtImportTransactionError extends Error {
+  constructor() {
+    super("Der Import konnte nicht gemeinsam mit der Historie gespeichert werden.");
+    this.name = "MhtImportTransactionError";
   }
 }
 
@@ -91,6 +234,66 @@ export function getSupabaseAdmin(): SupabaseClient {
   return client;
 }
 
+export async function getEventTournamentType(
+  eventId: string,
+  admin: SupabaseClient = getSupabaseAdmin(),
+): Promise<EventTournamentTypeRecord | null> {
+  const { data, error } = await admin
+    .from("fortnite_events")
+    .select("id, title, tournament_type")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (error) throw new TournamentTypeCorrectionError();
+  return data as EventTournamentTypeRecord | null;
+}
+
+export async function updateEventTournamentType(
+  input: {
+    eventId: string;
+    expectedTournamentType: TournamentType;
+    tournamentType: TournamentType;
+    adminUserId: string;
+    adminEmail: string;
+  },
+  admin: SupabaseClient = getSupabaseAdmin(),
+): Promise<boolean> {
+  const { data, error } = await admin.rpc("correct_event_tournament_type", {
+    p_event_id: input.eventId,
+    p_expected_tournament_type: input.expectedTournamentType,
+    p_tournament_type: input.tournamentType,
+    p_admin_user_id: input.adminUserId,
+    p_admin_email: input.adminEmail,
+  });
+
+  if (error) throw new TournamentTypeCorrectionLogError();
+  return data !== null && data.length > 0;
+}
+
+export async function listRecentTournamentTypeCorrections(
+  limit = 50,
+  admin: SupabaseClient = getSupabaseAdmin(),
+): Promise<TournamentTypeCorrectionHistoryEntry[]> {
+  const { data, error } = await admin
+    .from("admin_tournament_type_correction_history")
+    .select("id, event_id, event_title, previous_tournament_type, tournament_type, admin_user_id, admin_email, corrected_at")
+    .order("corrected_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    throw new Error("Das Änderungsprotokoll für Turnierarten konnte nicht geladen werden.");
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    eventId: row.event_id,
+    eventTitle: row.event_title,
+    previousTournamentType: row.previous_tournament_type,
+    tournamentType: row.tournament_type,
+    adminUserId: row.admin_user_id,
+    adminEmail: row.admin_email,
+    correctedAt: row.corrected_at,
+  }));
+}
+
 export function buildMhtEventUpsertRows(events: MhtImportEvent[]) {
   return events
     .filter((event) => event.review_warnings.length === 0)
@@ -99,6 +302,8 @@ export function buildMhtEventUpsertRows(events: MhtImportEvent[]) {
       title: event.title,
       region: event.region,
       game_mode: event.game_mode,
+      game_ruleset: event.game_ruleset,
+      tournament_series: event.tournament_series,
       team_format: event.team_format,
       tournament_type: event.tournament_type,
       category: event.category,
@@ -119,6 +324,9 @@ export async function upsertMhtEvents(
     .from("fortnite_events")
     .upsert(rows, { onConflict: "id", defaultToNull: false });
   if (error) {
+    if (isMissingEventMetadataColumns(error)) {
+      throw new EventMetadataMigrationRequiredError();
+    }
     // Do not expose provider error payloads, which may contain sensitive values.
     throw new Error("Die geprüften Termine konnten nicht gespeichert werden.");
   }
@@ -134,13 +342,69 @@ export async function recordMhtImportHistory(
       admin_user_id: input.adminUserId,
       admin_email: input.adminEmail,
       source_hint: input.sourceHint,
+      start_date: input.startDate,
+      end_date: input.endDate,
       inserted_count: input.insertedCount,
       updated_count: input.updatedCount,
       skipped_count: input.skippedCount,
+      skipped_warning_count: input.skippedWarningCount,
+      skipped_past_count: input.skippedPastCount,
+      skipped_invalid_count: input.skippedInvalidCount,
+      skipped_cards: input.skippedCards,
     });
   if (error) {
     throw new ImportHistoryWriteError();
   }
+}
+
+export async function commitMhtImport(
+  events: MhtImportEvent[],
+  history: MhtImportCommitHistoryInput,
+  admin: SupabaseClient = getSupabaseAdmin(),
+): Promise<MhtImportCommitResult> {
+  const rows = buildMhtEventUpsertRows(events);
+  if (rows.length === 0) {
+    throw new MhtImportTransactionError();
+  }
+
+  const { data, error } = await admin.rpc("commit_mht_import", {
+    p_events: rows,
+    p_history: {
+      admin_user_id: history.adminUserId,
+      admin_email: history.adminEmail,
+      source_hint: history.sourceHint,
+      start_date: history.startDate,
+      end_date: history.endDate,
+      skipped_count: history.skippedCount,
+      skipped_warning_count: history.skippedWarningCount,
+      skipped_past_count: history.skippedPastCount,
+      skipped_invalid_count: history.skippedInvalidCount,
+      skipped_cards: history.skippedCards,
+    },
+  });
+  if (error) {
+    if (isMissingEventMetadataColumns(error)) {
+      throw new EventMetadataMigrationRequiredError();
+    }
+    throw new MhtImportTransactionError();
+  }
+
+  if (
+    !data
+    || typeof data !== "object"
+    || !Number.isInteger(data.inserted_count)
+    || !Number.isInteger(data.updated_count)
+    || data.inserted_count < 0
+    || data.updated_count < 0
+    || data.inserted_count + data.updated_count !== rows.length
+  ) {
+    throw new MhtImportTransactionError();
+  }
+
+  return {
+    insertedCount: data.inserted_count,
+    updatedCount: data.updated_count,
+  };
 }
 
 export async function listRecentMhtImports(
@@ -149,11 +413,28 @@ export async function listRecentMhtImports(
 ): Promise<MhtImportHistoryEntry[]> {
   const { data, error } = await admin
     .from("admin_import_history")
-    .select("id, imported_at, admin_user_id, admin_email, source_hint, inserted_count, updated_count, skipped_count")
+    .select("id, imported_at, admin_user_id, admin_email, source_hint, start_date, end_date, inserted_count, updated_count, skipped_count, skipped_warning_count, skipped_past_count, skipped_invalid_count, skipped_cards")
     .order("imported_at", { ascending: false })
     .limit(limit);
   if (error) {
     throw new Error("Die Importhistorie konnte nicht geladen werden.");
   }
-  return (data ?? []) as MhtImportHistoryEntry[];
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    importedAt: row.imported_at,
+    adminUserId: row.admin_user_id,
+    adminEmail: row.admin_email,
+    sourceHint: row.source_hint,
+    // Rows created before the import-period migration remain readable.
+    startDate: row.start_date ?? null,
+    endDate: row.end_date ?? null,
+    insertedCount: row.inserted_count,
+    updatedCount: row.updated_count,
+    skippedCount: row.skipped_count,
+    // Older rows predate the breakdown and keep NULL for these columns.
+    skippedWarningCount: row.skipped_warning_count ?? null,
+    skippedPastCount: row.skipped_past_count ?? null,
+    skippedInvalidCount: row.skipped_invalid_count ?? null,
+    skippedCards: row.skipped_cards ?? [],
+  }));
 }

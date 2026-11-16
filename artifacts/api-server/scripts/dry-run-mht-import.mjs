@@ -284,11 +284,18 @@ function datePlusOneDay(dateParts) {
 }
 
 function mapTournamentType(title) {
-  const upper = title.toUpperCase();
-  if (upper.includes("FNCS")) return "FNCS";
-  if (upper.includes("CASH CUP") || upper.includes("VICTORY CUP")) return "Cash Cup";
-  if (upper.includes("RANKED")) return "Ranked Cup";
-  return "Community";
+  const indicators = [
+    [/\bFNCS\b/i, "FNCS"],
+    [/\b(?:CASH CUP|VICTORY CUP)\b/i, "Cash Cup"],
+    [/\bRANKED CUP\b/i, "Ranked Cup"],
+    [/\bCOMMUNITY\s+(?:CUP|TOURNAMENT)\b/i, "Community"],
+  ];
+  const matches = [...new Set(
+    indicators
+      .filter(([pattern]) => pattern.test(title))
+      .map(([, type]) => type),
+  )];
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function mapCategory(title, tournamentType) {
@@ -307,11 +314,23 @@ function mapCategory(title, tournamentType) {
 
 function mapGameMode(title) {
   const lower = title.toLowerCase();
+  const hasZeroBuild = /\bzero[\s-]+build\b|\bnull bauen\b/i.test(lower);
+  const hasReload = /\breload\b/i.test(lower);
+  const hasCreative = /\bcreative\b/i.test(lower);
+  const hasBattleRoyale = /\bbattle royale\b/i.test(lower);
+
+  // Epic uses Battle Royale as the broad event category, while the card can
+  // name a more specific ruleset. In the Reload Zero Build event variant,
+  // Zero Build is the distinguishing ruleset; otherwise Reload takes
+  // precedence over the broad Battle Royale label. Do not guess when
+  // unrelated concrete modes (such as Creative and Reload) are both present.
+  if (hasCreative && (hasZeroBuild || hasReload || hasBattleRoyale)) return null;
+  if (hasZeroBuild) return "Zero Build";
+  if (hasReload) return "Reload";
+  if (hasBattleRoyale) return "Battle Royale";
+
   const modes = [
-    [/\bzero[\s-]+build\b|\bnull bauen\b/i, "Zero Build"],
-    [/\breload\b/i, "Reload"],
     [/\bcreative\b/i, "Community"],
-    [/\bbattle royale\b/i, "Battle Royale"],
   ];
   const matches = [...new Set(
     modes
@@ -321,7 +340,19 @@ function mapGameMode(title) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-export function mapTeamFormat(cardText) {
+function mapTournamentSeries(title) {
+  return /\breload\b/i.test(title) ? "Reload" : null;
+}
+
+function mapGameRuleset(title, gameMode) {
+  const lower = title.toLowerCase();
+  if (/\bzero[\s-]+build\b|\bnull bauen\b/i.test(lower)) return "Zero Build";
+  if (/\bbattle royale\b/i.test(lower) || gameMode === "Reload") return "Battle Royale";
+  if (gameMode === "Community") return "Community";
+  return null;
+}
+
+export function mapTeamFormat(cardText, officialEventSlug = "") {
   const formats = [
     [/\bsolos?\b/i, "Solo"],
     [/\bduos?\b/i, "Duos"],
@@ -331,6 +362,13 @@ export function mapTeamFormat(cardText) {
   const matches = formats
     .filter(([pattern]) => pattern.test(cardText))
     .map(([, format]) => format);
+  // Epic's official event slug can disambiguate a generic "Team" card, but
+  // only explicit squad tokens in that slug count as evidence.
+  const slugWords = officialEventSlug
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[^a-z0-9]+/i)
+    .filter(Boolean);
+  if (slugWords.some((word) => /^squads?$/i.test(word))) matches.push("Squads");
   const distinctMatches = [...new Set(matches)];
   return distinctMatches.length === 1 ? distinctMatches[0] : null;
 }
@@ -418,9 +456,39 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
         return null;
       }
     })();
-    const eventSlug = eventUrl?.pathname.match(/\/events\/([^/]+)/)?.[1] ?? null;
-    const roundId = eventUrl?.searchParams.get("round") ?? null;
-    const id = eventSlug && roundId ? `epic:${eventSlug}:${roundId}` : null;
+    const isOfficialFortniteDomain = eventUrl
+      && (eventUrl.hostname === "fortnite.com" || eventUrl.hostname.endsWith(".fortnite.com"));
+    const isOfficialFortniteEventUrl = eventUrl?.protocol === "https:"
+      && isOfficialFortniteDomain;
+    const eventPathMatch = eventUrl?.pathname.match(/^\/competitive\/events\/([^/]+)\/?$/);
+    let eventSlug = null;
+    if (eventPathMatch) {
+      try {
+        const decodedSlug = decodeURIComponent(eventPathMatch[1]);
+        if (decodedSlug && !decodedSlug.includes("/")) eventSlug = decodedSlug;
+      } catch {
+        eventSlug = null;
+      }
+    }
+    const roundIds = eventUrl?.searchParams.getAll("round") ?? [];
+    const roundId = roundIds.length === 1 ? roundIds[0] : null;
+    const hasMultipleRoundIds = roundIds.length > 1;
+    const hasEmptyRoundId = roundIds.length === 1 && roundId.trim().length === 0;
+    const hasRecognizedOfficialEventFormat = isOfficialFortniteEventUrl
+      && Boolean(eventSlug)
+      && roundIds.length === 1
+      && !hasEmptyRoundId;
+    const officialFormatNeedsReview = isOfficialFortniteDomain
+      && !hasMultipleRoundIds
+      && !hasEmptyRoundId
+      && !hasRecognizedOfficialEventFormat;
+    const officialEventSlug = hasRecognizedOfficialEventFormat ? eventSlug : "";
+    const id = eventSlug
+      && roundId
+      && !hasEmptyRoundId
+      && (!isOfficialFortniteDomain || hasRecognizedOfficialEventFormat)
+      ? `epic:${eventSlug}:${roundId}`
+      : null;
     const errors = [];
     const timeRange = (attributes["aria-label"] ?? "").match(
       /(\d{1,2}:\d{2})\s*[–—-]\s*(\d{1,2}:\d{2})\s*(?:Uhr)?/i,
@@ -429,10 +497,23 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     if (!currentDate) errors.push("Kein Tagesdatum vor der Turnierkarte gefunden.");
     if (!title) errors.push("Der Turniername fehlt.");
     if (!timeRange) errors.push("Die Start- und Endzeit fehlt oder ist nicht lesbar.");
-    if (!id) errors.push("Event- oder Rundenkennung fehlt im Link.");
+    if (hasMultipleRoundIds) {
+      errors.push("Der Link enthält mehrere Rundenkennungen und ist dadurch mehrdeutig.");
+    } else if (hasEmptyRoundId) {
+      errors.push("Die Rundenkennung im Link ist leer.");
+    } else if (officialFormatNeedsReview) {
+      errors.push(
+        "Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.",
+      );
+    } else if (!id) {
+      errors.push("Event- oder Rundenkennung fehlt im Link.");
+    }
+    if (!isOfficialFortniteEventUrl && !officialFormatNeedsReview) {
+      errors.push("Der Eventlink verweist nicht auf eine offizielle Fortnite-Domain.");
+    }
 
     if (errors.length) {
-      issues.push({ anchorId: attributes.id, title, errors });
+      issues.push({ anchorId: attributes.id, id, title, errors });
       cursor = closingAnchorPattern.lastIndex;
       continue;
     }
@@ -454,8 +535,18 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
       const end = wallTimeToEpoch(endDate, endHour, endMinute, timeZone);
       if (end <= start) throw new Error("Die Endzeit liegt nicht nach der Startzeit.");
 
-      const tournamentType = mapTournamentType(title);
-      const teamFormat = mapTeamFormat(`${title} ${attributes["aria-label"] ?? ""}`);
+      const tournamentType = mapTournamentType(`${title} ${attributes["aria-label"] ?? ""}`);
+      if (!tournamentType) {
+        issues.push({
+          anchorId: attributes.id,
+          id,
+          title,
+          errors: ["Turnierart fehlt oder ist nicht eindeutig angegeben."],
+        });
+        cursor = closingAnchorPattern.lastIndex;
+        continue;
+      }
+      const teamFormat = mapTeamFormat(`${title} ${attributes["aria-label"] ?? ""}`, officialEventSlug);
       const gameMode = mapGameMode(`${title} ${attributes["aria-label"] ?? ""}`);
       if (!gameMode) {
         issues.push({
@@ -467,6 +558,9 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
         cursor = closingAnchorPattern.lastIndex;
         continue;
       }
+      const classificationText = `${title} ${attributes["aria-label"] ?? ""}`;
+      const tournamentSeries = mapTournamentSeries(classificationText);
+      const gameRuleset = mapGameRuleset(classificationText, gameMode);
       if (!teamFormat) {
         issues.push({
           anchorId: attributes.id,
@@ -485,6 +579,8 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
         poster_url: null,
         region,
         game_mode: gameMode,
+        game_ruleset: gameRuleset,
+        tournament_series: tournamentSeries,
         team_format: teamFormat,
         tournament_type: tournamentType,
         category: mapCategory(title, tournamentType),

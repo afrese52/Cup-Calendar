@@ -35,7 +35,9 @@ export const GetEventsResponse = zod.object({
   "title": zod.string(),
   "description": zod.string(),
   "region": zod.enum(['EU', 'NAE', 'NAW', 'BR', 'ASIA', 'OCE', 'ME', 'GLOBAL']),
-  "gameMode": zod.enum(['Battle Royale', 'Zero Build', 'Reload', 'Community']),
+  "gameMode": zod.enum(['Battle Royale', 'Zero Build', 'Reload', 'Community']).describe('Legacy mode value retained for existing API clients'),
+  "gameRuleset": zod.union([zod.literal('Battle Royale'),zod.literal('Zero Build'),zod.literal('Community'),zod.literal(null)]).nullish().describe('Tournament ruleset, when known'),
+  "tournamentSeries": zod.union([zod.literal('Reload'),zod.literal(null)]).nullish().describe('Tournament series, when applicable'),
   "teamFormat": zod.enum(['Solo', 'Duos', 'Trios', 'Squads']),
   "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
   "category": zod.enum(['Turnier', 'Liga', 'Qualifikation', 'Trainingsrunde']),
@@ -58,6 +60,11 @@ export const GetAdminImportAccessResponse = zod.object({
 /**
  * @summary Preview a saved Fortnite schedule before importing
  */
+export const PreviewMhtImportQueryParams = zod.object({
+  "startDate": zod.date().optional().describe('Inclusive schedule-local start date, used together with endDate'),
+  "endDate": zod.date().optional().describe('Inclusive schedule-local end date, used together with startDate')
+})
+
 export const PreviewMhtImportResponse = zod.object({
   "sourceUrl": zod.string().nullable(),
   "snapshotAt": zod.coerce.date().nullable(),
@@ -65,11 +72,14 @@ export const PreviewMhtImportResponse = zod.object({
   "isSnapshotStale": zod.boolean().describe('True when the snapshot is more than 24 hours old'),
   "region": zod.string(),
   "timeZone": zod.string(),
+  "startDate": zod.coerce.date().nullable().describe('Inclusive start date of the selected import period'),
+  "endDate": zod.coerce.date().nullable().describe('Inclusive end date of the selected import period'),
   "cardCount": zod.number().int(),
   "upcomingCount": zod.number().int(),
   "importableCount": zod.number().int(),
   "warningCount": zod.number().int(),
   "invalidCount": zod.number().int(),
+  "outOfRangeCount": zod.number().int().describe('Upcoming events outside the selected date range'),
   "newCount": zod.number().int(),
   "updateCount": zod.number().int(),
   "events": zod.array(zod.object({
@@ -78,15 +88,25 @@ export const PreviewMhtImportResponse = zod.object({
   "startTime": zod.coerce.date(),
   "endTime": zod.coerce.date(),
   "gameMode": zod.enum(['Battle Royale', 'Zero Build', 'Reload', 'Community']),
+  "gameRuleset": zod.union([zod.literal('Battle Royale'),zod.literal('Zero Build'),zod.literal('Community'),zod.literal(null)]).nullish(),
+  "tournamentSeries": zod.union([zod.literal('Reload'),zod.literal(null)]).nullish(),
   "teamFormat": zod.enum(['Solo', 'Duos', 'Trios', 'Squads']),
   "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
   "category": zod.enum(['Turnier', 'Liga', 'Qualifikation', 'Trainingsrunde']),
   "warnings": zod.array(zod.string()),
   "willUpdate": zod.boolean(),
+  "previousTitle": zod.string().nullable().describe('Previous title when it differs from the imported value'),
+  "previousGameMode": zod.string().nullable().describe('Previous game mode when it differs from the imported value'),
+  "previousGameRuleset": zod.string().nullable().describe('Previous ruleset when it differs from the imported value'),
+  "previousTournamentSeries": zod.string().nullable().describe('Previous tournament series when it differs from the imported value'),
+  "previousTeamFormat": zod.string().nullable().describe('Previous team format when it differs from the imported value'),
+  "previousTournamentType": zod.string().nullable().describe('Previous tournament type when it differs from the imported value'),
+  "previousCategory": zod.string().nullable().describe('Previous category when it differs from the imported value'),
   "previousStartTime": zod.coerce.date().nullable().describe('Previous start time when it differs from the imported value'),
   "previousEndTime": zod.coerce.date().nullable().describe('Previous end time when it differs from the imported value')
 })),
   "issues": zod.array(zod.object({
+  "id": zod.string().nullable().describe('Event identifier when it could be extracted'),
   "title": zod.string().nullable(),
   "errors": zod.array(zod.string())
 }))
@@ -96,12 +116,19 @@ export const PreviewMhtImportResponse = zod.object({
 /**
  * @summary Import reviewed schedule entries into Supabase
  */
+export const ImportMhtScheduleQueryParams = zod.object({
+  "confirmStaleSnapshot": zod.coerce.boolean().optional().describe('Explicitly confirms importing a snapshot older than 24 hours after the updated preview was reviewed'),
+  "startDate": zod.date().optional().describe('Inclusive schedule-local start date, used together with endDate'),
+  "endDate": zod.date().optional().describe('Inclusive schedule-local end date, used together with startDate')
+})
+
 export const ImportMhtScheduleResponse = zod.object({
   "importedCount": zod.number().int(),
   "insertedCount": zod.number().int(),
   "updatedCount": zod.number().int(),
   "skippedWarningCount": zod.number().int(),
   "skippedPastCount": zod.number().int(),
+  "skippedInvalidCount": zod.number().int(),
   "skippedCount": zod.number().int()
 })
 
@@ -116,9 +143,19 @@ export const GetAdminImportHistoryResponse = zod.object({
   "adminUserId": zod.string().uuid(),
   "adminEmail": zod.string().email(),
   "sourceHint": zod.string().nullable(),
+  "startDate": zod.coerce.date().nullable().describe('Inclusive start date of the selected import period'),
+  "endDate": zod.coerce.date().nullable().describe('Inclusive end date of the selected import period'),
   "insertedCount": zod.number().int(),
   "updatedCount": zod.number().int(),
-  "skippedCount": zod.number().int()
+  "skippedCount": zod.number().int(),
+  "skippedWarningCount": zod.number().int().nullable(),
+  "skippedPastCount": zod.number().int().nullable(),
+  "skippedInvalidCount": zod.number().int().nullable(),
+  "skippedCards": zod.array(zod.object({
+  "id": zod.string().nullable(),
+  "title": zod.string().nullable(),
+  "reason": zod.string()
+}))
 }))
 })
 

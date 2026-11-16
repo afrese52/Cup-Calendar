@@ -1,8 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useRef } from 'react';
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { promptAccountSignIn } from '@/services/accountSignInPrompt';
@@ -19,14 +19,19 @@ export default function EventDetailsScreen() {
     isAuthenticated,
   } = useCupCal();
   const event = events.find((item) => item.id === id);
+  const headerBookmarkRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const saveButtonRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const isBookmarked = event ? bookmarkedIds.includes(event.id) : false;
+  const isSavedByUser = isAuthenticated && isBookmarked;
   const handleBack = () => {
     router.replace('/(tabs)');
   };
-  const handleBookmark = () => {
+  const handleBookmark = (restoreFocus: () => void = () => {
+    if (saveButtonRef.current) AccessibilityInfo.sendAccessibilityEvent(saveButtonRef.current, 'focus');
+  }) => {
     if (!authReady) return;
     if (!isAuthenticated) {
-      promptAccountSignIn();
+      promptAccountSignIn(event?.title ?? 'diesen Termin', restoreFocus);
       return;
     }
     if (!event) return;
@@ -71,22 +76,33 @@ export default function EventDetailsScreen() {
           </Pressable>
           <Text style={[styles.navLabel, { color: colors.mutedForeground }]}>TURNIERDETAILS</Text>
           <Pressable
+            ref={headerBookmarkRef}
             accessibilityRole="button"
             accessibilityLabel={
-              isAuthenticated
-                ? isBookmarked ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'
-                : 'Zum Speichern anmelden'
+              !authReady
+                ? `${event.title}, Anmeldung wird geprüft`
+                : isAuthenticated
+                  ? `${event.title}, ${isSavedByUser ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'}`
+                  : `${event.title}, Zum Speichern anmelden`
             }
-            accessibilityState={{ disabled: !authReady }}
+            accessibilityState={{
+              disabled: !authReady,
+              busy: !authReady,
+              selected: isSavedByUser,
+            }}
             testID="event-detail-bookmark"
             disabled={!authReady}
-            onPress={handleBookmark}
+            onPress={() => handleBookmark(() => {
+              if (headerBookmarkRef.current) {
+                AccessibilityInfo.sendAccessibilityEvent(headerBookmarkRef.current, 'focus');
+              }
+            })}
             style={({ pressed }) => [styles.navButton, { backgroundColor: colors.card }, pressed && styles.pressed]}
           >
             <Feather
               name={authReady && !isAuthenticated ? 'lock' : 'bookmark'}
               size={18}
-              color={isBookmarked ? colors.primary : colors.foreground}
+              color={isSavedByUser ? colors.primary : colors.foreground}
             />
           </Pressable>
         </View>
@@ -105,7 +121,10 @@ export default function EventDetailsScreen() {
           <InfoBlock icon="calendar" label="DATUM" value={dateLabel} />
           <InfoBlock icon="clock" label="UHRZEIT" value={`${timeLabel} Uhr`} />
           <InfoBlock icon="users" label="FORMAT" value={event.teamFormat} />
-          <InfoBlock icon="target" label="MODUS" value={event.gameMode} />
+          <InfoBlock icon="target" label="REGELWERK" value={event.gameRuleset ?? event.gameMode} />
+          {event.tournamentSeries ? (
+            <InfoBlock icon="refresh-cw" label="SERIE" value={event.tournamentSeries} />
+          ) : null}
         </View>
 
         <View style={[styles.notice, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>
@@ -116,29 +135,44 @@ export default function EventDetailsScreen() {
         </View>
 
         <Pressable
+          ref={saveButtonRef}
           accessibilityRole="button"
           accessibilityLabel={
-            isAuthenticated
-              ? isBookmarked ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'
-              : 'Zum Speichern anmelden'
+            !authReady
+              ? `${event.title}, Anmeldung wird geprüft`
+              : isAuthenticated
+                ? `${event.title}, ${isSavedByUser ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'}`
+                : `${event.title}, Zum Speichern anmelden`
           }
-          accessibilityState={{ disabled: !authReady }}
+          accessibilityState={{
+            disabled: !authReady,
+            busy: !authReady,
+            selected: isSavedByUser,
+          }}
           testID="event-save-button"
           disabled={!authReady}
-          onPress={handleBookmark}
+          onPress={() => handleBookmark(() => {
+            if (saveButtonRef.current) AccessibilityInfo.sendAccessibilityEvent(saveButtonRef.current, 'focus');
+          })}
           style={({ pressed }) => [
             styles.saveButton,
-            { backgroundColor: isBookmarked ? colors.secondary : colors.primary },
+            { backgroundColor: isSavedByUser ? colors.secondary : colors.primary },
             pressed && styles.pressed,
           ]}
         >
           <Feather
-            name={!authReady || !isAuthenticated ? 'lock' : isBookmarked ? 'check' : 'bookmark'}
+            name={!authReady || !isAuthenticated ? 'lock' : isSavedByUser ? 'check' : 'bookmark'}
             size={17}
-            color={isBookmarked ? colors.secondaryForeground : colors.primaryForeground}
+            color={isSavedByUser ? colors.secondaryForeground : colors.primaryForeground}
           />
-          <Text style={[styles.saveText, { color: isBookmarked ? colors.secondaryForeground : colors.primaryForeground }]}>
-            {isBookmarked ? 'In deiner Merkliste' : isAuthenticated ? 'In Merkliste speichern' : 'Zum Speichern anmelden'}
+          <Text style={[styles.saveText, { color: isSavedByUser ? colors.secondaryForeground : colors.primaryForeground }]}>
+            {!authReady
+              ? 'Anmeldung wird geprüft'
+              : isSavedByUser
+                ? 'In deiner Merkliste'
+                : isAuthenticated
+                  ? 'In Merkliste speichern'
+                  : 'Zum Speichern anmelden'}
           </Text>
         </Pressable>
       </ScrollView>

@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { MhtImportHistoryEntrySkippedCardsItem } from './mhtImportHistoryEntrySkippedCardsItem';
 
 export interface MhtImportHistoryEntry {
   id: number;
@@ -13,7 +14,24 @@ export interface MhtImportHistoryEntry {
   adminEmail: string;
   /** @nullable */
   sourceHint: string | null;
+  /**
+     * Inclusive start date of the selected import period
+     * @nullable
+     */
+  startDate: Date | null;
+  /**
+     * Inclusive end date of the selected import period
+     * @nullable
+     */
+  endDate: Date | null;
   insertedCount: number;
   updatedCount: number;
   skippedCount: number;
+  /** @nullable */
+  skippedWarningCount: number | null;
+  /** @nullable */
+  skippedPastCount: number | null;
+  /** @nullable */
+  skippedInvalidCount: number | null;
+  skippedCards: MhtImportHistoryEntrySkippedCardsItem[];
 }

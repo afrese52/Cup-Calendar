@@ -12,7 +12,7 @@ import { File as ExpoFile } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { useColors } from '@/hooks/useColors';
@@ -27,6 +27,28 @@ type PickedImportSource = {
   size: number | null | undefined;
   readText: () => Promise<string | undefined>;
 };
+
+type ImportHistoryCounts = {
+  insertedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  skippedWarningCount?: number | null;
+  skippedPastCount?: number | null;
+  skippedInvalidCount?: number | null;
+};
+
+function importHistoryAccessibilityLabel(entry: ImportHistoryCounts) {
+  const totals = `Neu: ${entry.insertedCount}. Aktualisiert: ${entry.updatedCount}. Übersprungen insgesamt: ${entry.skippedCount}.`;
+  if (
+    entry.skippedWarningCount == null
+    || entry.skippedPastCount == null
+    || entry.skippedInvalidCount == null
+  ) {
+    return `${totals} Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.`;
+  }
+
+  return `${totals} Unklare Zuordnung: ${entry.skippedWarningCount}. Vergangene Termine: ${entry.skippedPastCount}. Fehlerhafte Karten: ${entry.skippedInvalidCount}.`;
+}
 
 function getUtf8ByteLength(value: string) {
   let byteLength = 0;
@@ -65,26 +87,55 @@ function formatSnapshotAge(ageMs: number | null) {
   return `vor ${totalMinutes} ${totalMinutes === 1 ? 'Minute' : 'Minuten'}`;
 }
 
-function getImportPeriod(preview: MhtImportPreview) {
-  const eligibleEvents = preview.events.filter((event) => event.warnings.length === 0);
-  if (eligibleEvents.length === 0) return null;
+function parseDateInput(value: string): string | null {
+  const match = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const [, dayText, monthText, yearText] = match;
+  const day = Number(dayText);
+  const month = Number(monthText);
+  const year = Number(yearText);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month - 1
+    || date.getUTCDate() !== day
+  ) return null;
+  return `${yearText}-${monthText}-${dayText}`;
+}
 
-  const start = eligibleEvents.reduce(
-    (earliest, event) => Math.min(earliest, Date.parse(event.startTime)),
-    Number.POSITIVE_INFINITY,
+function formatDateInput(value: string | null | undefined): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const [year, month, day] = value.split('-');
+  return `${day}.${month}.${year}`;
+}
+
+function dateRangeFromInputs(startText: string, endText: string) {
+  const startDate = parseDateInput(startText);
+  const endDate = parseDateInput(endText);
+  if (!startText.trim() && !endText.trim()) return { range: null, error: null };
+  if (!startDate || !endDate) {
+    return { range: null, error: 'Bitte gib beide Daten gültig im Format TT.MM.JJJJ ein.' };
+  }
+  if (startDate > endDate) {
+    return { range: null, error: 'Das Startdatum darf nicht nach dem Enddatum liegen.' };
+  }
+  return { range: { startDate, endDate }, error: null };
+}
+
+function hasPreviewChanges(event: MhtImportPreview['events'][number]) {
+  return Boolean(
+    event.previousStartTime
+    || event.previousEndTime
+    || event.previousTitle
+    || event.previousGameMode
+    || event.previousTeamFormat
+    || event.previousTournamentType
+    || event.previousCategory,
   );
-  const end = eligibleEvents.reduce(
-    (latest, event) => Math.max(latest, Date.parse(event.endTime)),
-    Number.NEGATIVE_INFINITY,
-  );
-  return {
-    start: new Date(start).toISOString(),
-    end: new Date(end).toISOString(),
-  };
 }
 
 function resultCopy(result: MhtImportResult) {
-  return `${result.importedCount} Termine gespeichert: ${result.insertedCount} neu, ${result.updatedCount} aktualisiert. ${result.skippedWarningCount} mit unklarer Zuordnung und ${result.skippedPastCount} vergangene Termine wurden übersprungen.`;
+  return `${result.importedCount} Termine gespeichert: ${result.insertedCount} neu, ${result.updatedCount} aktualisiert. ${result.skippedWarningCount} mit unklarer Zuordnung, ${result.skippedPastCount} vergangene Termine und ${result.skippedInvalidCount} fehlerhafte Karten wurden übersprungen.`;
 }
 
 export default function AdminImportScreen() {
@@ -128,6 +179,9 @@ export default function AdminImportScreen() {
   const [pickedFile, setPickedFile] = useState<{ name: string; content: string } | null>(null);
   const [preview, setPreview] = useState<MhtImportPreview | null>(null);
   const [importResult, setImportResult] = useState<MhtImportResult | null>(null);
+  const [startDateText, setStartDateText] = useState('');
+  const [endDateText, setEndDateText] = useState('');
+  const [showOnlyChangedEvents, setShowOnlyChangedEvents] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const chooseFile = async () => {
@@ -212,6 +266,8 @@ export default function AdminImportScreen() {
       setPickedFile({ name: selection.name, content });
       setPreview(null);
       setImportResult(null);
+      setStartDateText('');
+      setEndDateText('');
     } catch (pickError) {
       setError('Die Datei konnte nicht gelesen werden. Bitte prüfe, ob sie noch verfügbar ist, und wähle sie erneut aus.');
     }
@@ -220,70 +276,144 @@ export default function AdminImportScreen() {
   const checkFile = async () => {
     if (!pickedFile) return;
     setError(null);
+    const { range, error: rangeError } = dateRangeFromInputs(startDateText, endDateText);
+    if (rangeError) {
+      setError(rangeError);
+      return;
+    }
+    if (preview && !range) {
+      setError('Bitte wähle einen Start- und Endtag für den Importzeitraum aus.');
+      return;
+    }
     setPreview(null);
     try {
-      const result = await previewMutation.mutateAsync({ data: pickedFile.content });
+      const result = await previewMutation.mutateAsync({
+        data: pickedFile.content,
+        params: range ?? undefined,
+      });
       setPreview(result);
+      setStartDateText(formatDateInput(result.startDate));
+      setEndDateText(formatDateInput(result.endDate));
     } catch (previewError) {
       setError(previewError instanceof Error ? previewError.message : 'Die Datei konnte nicht geprüft werden.');
     }
   };
 
-  const saveImport = async () => {
-    if (!pickedFile || !preview || preview.importableCount === 0) return;
+  function showImportConfirmation(currentPreview: MhtImportPreview) {
+    const periodCopy = currentPreview.startDate && currentPreview.endDate
+      ? ` Zeitraum: ${formatDateInput(currentPreview.startDate)} bis ${formatDateInput(currentPreview.endDate)}.`
+      : '';
+    const message =
+      `${currentPreview.importableCount} geprüfte Termine importieren.${periodCopy} ` +
+      `${currentPreview.warningCount} Termine mit Zuordnungswarnungen bleiben ausgelassen. ` +
+      `${currentPreview.outOfRangeCount} Termine außerhalb der Spanne bleiben unverändert. ` +
+      `${currentPreview.updateCount} vorhandene Einträge werden aktualisiert; persönliche Admin-Notizen bleiben erhalten.` +
+      (currentPreview.isSnapshotStale
+        ? ' Achtung: Der Snapshot ist inzwischen älter als 24 Stunden. Prüfe eine aktuelle Datei oder bestätige ausdrücklich den Import dieser veralteten Vorschau.'
+        : '');
+    const confirmedStaleSnapshot = currentPreview.isSnapshotStale;
+    if (Platform.OS === 'web') {
+      if (window.confirm(message)) void saveImport(confirmedStaleSnapshot, currentPreview);
+      return;
+    }
+    Alert.alert(confirmedStaleSnapshot ? 'Veralteten Spielplan importieren?' : 'Termine importieren?', message, [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Importieren', onPress: () => void saveImport(confirmedStaleSnapshot, currentPreview) },
+    ]);
+  }
+
+  async function saveImport(staleSnapshotWasConfirmed: boolean, reviewedPreview: MhtImportPreview) {
+    if (!pickedFile || reviewedPreview.importableCount === 0) return;
     setError(null);
+    const range = reviewedPreview.startDate && reviewedPreview.endDate
+      ? { startDate: reviewedPreview.startDate, endDate: reviewedPreview.endDate }
+      : undefined;
     try {
-      const result = await importMutation.mutateAsync({ data: pickedFile.content });
+      const currentPreview = await previewMutation.mutateAsync({ data: pickedFile.content, params: range });
+      setPreview(currentPreview);
+      if (currentPreview.importableCount === 0) {
+        setError('Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren.');
+        return;
+      }
+      if (currentPreview.isSnapshotStale && !staleSnapshotWasConfirmed) {
+        showImportConfirmation(currentPreview);
+        return;
+      }
+
+      const result = await importMutation.mutateAsync({
+        data: pickedFile.content,
+        params: {
+          ...range,
+          confirmStaleSnapshot: currentPreview.isSnapshotStale,
+        },
+      });
       setImportResult(result);
       setPreview(null);
       setPickedFile(null);
       await queryClient.invalidateQueries({ queryKey: getGetEventsQueryKey() });
       await queryClient.invalidateQueries({ queryKey: getGetAdminImportHistoryQueryKey() });
     } catch (importError) {
+      if (
+        importError &&
+        typeof importError === 'object' &&
+        'status' in importError &&
+        importError.status === 409 &&
+        pickedFile
+      ) {
+        try {
+          const currentPreview = await previewMutation.mutateAsync({ data: pickedFile.content, params: range });
+          setPreview(currentPreview);
+          if (currentPreview.isSnapshotStale) {
+            showImportConfirmation(currentPreview);
+            return;
+          }
+        } catch {
+          // Fall through to the import error when the preview cannot be refreshed.
+        }
+      }
       setError(importError instanceof Error ? importError.message : 'Der Import ist fehlgeschlagen.');
     }
-  };
+  }
 
-  const confirmImport = () => {
-    if (!preview) return;
-    const period = getImportPeriod(preview);
-    const periodCopy = period
-      ? ` Zeitraum: ${formatImportTime(period.start, preview.timeZone)} bis ${formatImportTime(period.end, preview.timeZone)}.`
-      : '';
-    const message =
-      `${preview.importableCount} geprüfte Termine importieren.${periodCopy} ` +
-      `${preview.warningCount} Termine mit Zuordnungswarnungen bleiben ausgelassen. ` +
-      `${preview.updateCount} vorhandene Einträge werden aktualisiert; persönliche Admin-Notizen bleiben erhalten.` +
-      (preview.isSnapshotStale
-        ? ' Achtung: Der Snapshot ist älter als 24 Stunden. Prüfe eine aktuelle Datei, bevor du importierst.'
-        : '');
-    if (Platform.OS === 'web') {
-      if (window.confirm(message)) void saveImport();
+  async function confirmImport() {
+    if (!pickedFile || !preview) return;
+    setError(null);
+    const { range, error: rangeError } = dateRangeFromInputs(startDateText, endDateText);
+    if (rangeError || !range) {
+      setError(rangeError ?? 'Bitte wähle einen Start- und Endtag für den Importzeitraum aus.');
       return;
     }
-    Alert.alert(preview.isSnapshotStale ? 'Veralteten Spielplan importieren?' : 'Termine importieren?', message, [
-      { text: 'Abbrechen', style: 'cancel' },
-      { text: 'Importieren', onPress: () => void saveImport() },
-    ]);
-  };
+    try {
+      const currentPreview = await previewMutation.mutateAsync({ data: pickedFile.content, params: range });
+      setPreview(currentPreview);
+      if (currentPreview.importableCount === 0) {
+        setError('Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren.');
+        return;
+      }
+      setStartDateText(formatDateInput(currentPreview.startDate));
+      setEndDateText(formatDateInput(currentPreview.endDate));
+      showImportConfirmation(currentPreview);
+    } catch {
+      setError('Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.');
+    }
+  }
 
   const isAuthorized = accessQuery.data?.authorized === true;
   const busy = previewMutation.isPending || importMutation.isPending;
   const isCheckingAccess = isCheckingSession || (Boolean(accessToken) && accessQuery.isLoading);
-  const importPeriod = preview ? getImportPeriod(preview) : null;
+  const { range: selectedDateRange, error: dateRangeError } = dateRangeFromInputs(startDateText, endDateText);
+  const previewIsCurrent = Boolean(
+    preview
+    && selectedDateRange
+    && preview.startDate === selectedDateRange.startDate
+    && preview.endDate === selectedDateRange.endDate,
+  );
+  const changedPreviewEvents = preview?.events.filter(hasPreviewChanges) ?? [];
   const visiblePreviewEvents = preview
-    ? [
-        ...new Map(
-          [
-            ...preview.events.slice(0, 20),
-            ...preview.events.filter((event) => event.warnings.length > 0),
-          ].map((event) => [event.id, event]),
-        ).values(),
-      ]
+    ? showOnlyChangedEvents
+      ? changedPreviewEvents
+      : preview.events
     : [];
-  const omittedUnwarnedEvents = preview
-    ? preview.events.slice(20).filter((event) => event.warnings.length === 0).length
-    : 0;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -402,7 +532,11 @@ export default function AdminImportScreen() {
                   <Feather name="search" size={16} color={colors.primaryForeground} />
                 )}
                 <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-                  {previewMutation.isPending ? 'Datei wird geprüft …' : 'Datei prüfen'}
+                  {previewMutation.isPending
+                    ? 'Vorschau wird geprüft …'
+                    : preview
+                      ? 'Vorschau aktualisieren'
+                      : 'Datei prüfen'}
                 </Text>
               </Pressable>
             </View>
@@ -416,6 +550,52 @@ export default function AdminImportScreen() {
 
             {preview ? (
               <>
+                <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Importzeitraum auswählen</Text>
+                  <Text style={[styles.cardCopy, { color: colors.mutedForeground }]}>
+                    Es zählen die Starttage in der Zeitzone {preview.timeZone}. Beide Tage sind eingeschlossen.
+                  </Text>
+                  <View style={styles.dateFields}>
+                    <View style={styles.dateField}>
+                      <Text style={[styles.dateLabel, { color: colors.mutedForeground }]}>Von</Text>
+                      <TextInput
+                        accessibilityLabel="Import ab Datum"
+                        testID="import-start-date"
+                        value={startDateText}
+                        onChangeText={setStartDateText}
+                        placeholder="TT.MM.JJJJ"
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={10}
+                        editable={!busy}
+                        style={[styles.dateInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.input }]}
+                      />
+                    </View>
+                    <View style={styles.dateField}>
+                      <Text style={[styles.dateLabel, { color: colors.mutedForeground }]}>Bis</Text>
+                      <TextInput
+                        accessibilityLabel="Import bis Datum"
+                        testID="import-end-date"
+                        value={endDateText}
+                        onChangeText={setEndDateText}
+                        placeholder="TT.MM.JJJJ"
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={10}
+                        editable={!busy}
+                        style={[styles.dateInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.input }]}
+                      />
+                    </View>
+                  </View>
+                  {dateRangeError ? (
+                    <Text accessibilityRole="alert" style={[styles.detailCopy, { color: colors.destructive }]}>
+                      {dateRangeError}
+                    </Text>
+                  ) : !previewIsCurrent ? (
+                    <Text accessibilityRole="alert" style={[styles.detailCopy, { color: colors.warning }]}>
+                      Die angezeigten Zahlen gehören noch zur vorherigen Spanne. Aktualisiere die Vorschau vor der Bestätigung.
+                    </Text>
+                  ) : null}
+                </View>
+
                 <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                   <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Prüfergebnis</Text>
                   <Text style={[styles.cardCopy, { color: colors.mutedForeground }]}>
@@ -442,27 +622,72 @@ export default function AdminImportScreen() {
                   ) : null}
                   <Text style={[styles.periodCopy, { color: colors.foreground }]}>
                     Importzeitraum:{' '}
-                    {importPeriod
-                      ? `${formatImportTime(importPeriod.start, preview.timeZone)} bis ${formatImportTime(importPeriod.end, preview.timeZone)}`
-                      : 'keine eindeutig zugeordneten Termine'}
+                    {startDateText && endDateText
+                      ? `${startDateText} bis ${endDateText}`
+                      : 'bitte Start- und Enddatum eingeben'}
                   </Text>
                   <View style={styles.stats}>
                     <Stat value={preview.importableCount} label="importierbar" color={colors.primary} />
                     <Stat value={preview.newCount} label="neu" color={colors.success} />
                     <Stat value={preview.updateCount} label="aktualisiert" color={colors.categoryLeague} />
-                    <Stat value={preview.warningCount + preview.invalidCount} label="übersprungen" color={colors.warning} />
+                    <Stat value={preview.warningCount} label="Warnungen" color={colors.warning} />
                   </View>
                   <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                    Vergangene Termine, fehlerhafte Karten und Termine mit uneindeutigem Spielformat werden nicht gespeichert.
+                    Vergangene Termine und Termine mit Zuordnungswarnungen werden nicht gespeichert. Fehlerhafte Karten ohne lesbares Datum lassen sich keinem Zeitraum zuordnen.
                   </Text>
                   {preview.sourceUrl ? (
                     <Text numberOfLines={2} style={[styles.sourceCopy, { color: colors.mutedForeground }]}>{preview.sourceUrl}</Text>
                   ) : null}
                 </View>
 
-                  {visiblePreviewEvents.length > 0 ? (
+                  {previewIsCurrent ? (
                   <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                    <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Zukünftige Termine und Zuordnungswarnungen</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Vorschautermine</Text>
+                    <Text
+                      testID="import-event-count-summary"
+                      style={[styles.cardCopy, { color: colors.mutedForeground }]}
+                    >
+                      {preview.events.length} {preview.events.length === 1 ? 'Termin' : 'Termine'}
+                      {' · '}{changedPreviewEvents.length} geändert
+                    </Text>
+                    <View style={[styles.eventFilter, { backgroundColor: colors.secondary }]}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Alle Vorschautermine, ${preview.events.length}`}
+                        accessibilityState={{ selected: !showOnlyChangedEvents }}
+                        testID="import-event-filter-all"
+                        onPress={() => setShowOnlyChangedEvents(false)}
+                        style={[
+                          styles.eventFilterButton,
+                          !showOnlyChangedEvents ? { backgroundColor: colors.card } : null,
+                        ]}
+                      >
+                        <Text style={[
+                          styles.eventFilterText,
+                          { color: !showOnlyChangedEvents ? colors.foreground : colors.mutedForeground },
+                        ]}>
+                          Alle ({preview.events.length})
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Nur geänderte Termine, ${changedPreviewEvents.length}`}
+                        accessibilityState={{ selected: showOnlyChangedEvents }}
+                        testID="import-event-filter-changed"
+                        onPress={() => setShowOnlyChangedEvents(true)}
+                        style={[
+                          styles.eventFilterButton,
+                          showOnlyChangedEvents ? { backgroundColor: colors.card } : null,
+                        ]}
+                      >
+                        <Text style={[
+                          styles.eventFilterText,
+                          { color: showOnlyChangedEvents ? colors.foreground : colors.mutedForeground },
+                        ]}>
+                          Geändert ({changedPreviewEvents.length})
+                        </Text>
+                      </Pressable>
+                    </View>
                     {visiblePreviewEvents.map((event) => {
                       const hasWarnings = event.warnings.length > 0;
                       return (
@@ -470,8 +695,36 @@ export default function AdminImportScreen() {
                           <View style={styles.eventCopy}>
                             <Text style={[styles.eventTitle, { color: colors.foreground }]}>{event.title}</Text>
                             <Text style={[styles.eventMeta, { color: colors.mutedForeground }]}>
-                              {formatImportTime(event.startTime, preview.timeZone)} · {event.teamFormat} · {event.gameMode}
+                              {formatImportTime(event.startTime, preview.timeZone)} · {event.teamFormat} · {event.gameRuleset ?? event.gameMode}
+                              {event.tournamentSeries ? ` · ${event.tournamentSeries}` : ''}
                             </Text>
+                            {event.previousTitle
+                              || event.previousGameMode
+                              || event.previousGameRuleset
+                              || event.previousTournamentSeries
+                              || event.previousTeamFormat
+                              || event.previousTournamentType
+                              || event.previousCategory ? (
+                                <Text
+                                  testID={`event-detail-changes-${event.id}`}
+                                  style={[styles.timeChangeText, { color: colors.categoryLeague }]}
+                                >
+                                  Details geändert:
+                                  {event.previousTitle ? ` Titel „${event.previousTitle}“ → „${event.title}“` : ''}
+                                  {event.previousTeamFormat ? ` Spielformat ${event.previousTeamFormat} → ${event.teamFormat}` : ''}
+                                  {event.previousGameMode ? ` Spielmodus ${event.previousGameMode} → ${event.gameMode}` : ''}
+                                  {event.previousGameRuleset
+                                    ? ` Regelwerk ${event.previousGameRuleset} → ${event.gameRuleset ?? 'unbekannt'}`
+                                    : ''}
+                                  {event.previousTournamentSeries
+                                    ? ` Turnierserie ${event.previousTournamentSeries} → ${event.tournamentSeries ?? 'keine'}`
+                                    : ''}
+                                  {event.previousTournamentType
+                                    ? ` Turniertyp ${event.previousTournamentType} → ${event.tournamentType}`
+                                    : ''}
+                                  {event.previousCategory ? ` Kategorie ${event.previousCategory} → ${event.category}` : ''}
+                                </Text>
+                              ) : null}
                             {event.previousStartTime || event.previousEndTime ? (
                               <Text
                                 testID={`event-time-changes-${event.id}`}
@@ -496,20 +749,39 @@ export default function AdminImportScreen() {
                         </View>
                       );
                     })}
-                    {omittedUnwarnedEvents > 0 ? (
+                    {visiblePreviewEvents.length === 0 ? (
                       <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                        {omittedUnwarnedEvents} weitere Termine ohne Warnung sind in der Anzahl enthalten.
+                        {showOnlyChangedEvents
+                          ? 'Keine geänderten Termine in dieser Vorschau.'
+                          : 'Keine Termine in dieser Vorschau.'}
                       </Text>
                     ) : null}
                   </View>
                 ) : null}
-                {preview.issues.length > 0 ? (
+                {previewIsCurrent && preview.issues.length > 0 ? (
                   <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.warning }]}>
                     <Text style={[styles.sectionTitle, { color: colors.warning }]}>Nicht importierte Karten</Text>
+                    <Text style={[styles.cardCopy, { color: colors.mutedForeground }]}>
+                      Diese Karten werden wegen fehlender oder widersprüchlicher Angaben nicht importiert. Gültige Termine bleiben davon unberührt.
+                    </Text>
                     {preview.issues.map((issue, index) => (
-                      <Text key={`${issue.title ?? 'karte'}-${index}`} style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                        {issue.title ?? 'Turnierkarte'}: {issue.errors.join(' ')}
-                      </Text>
+                      <View
+                        key={`${issue.id ?? issue.title ?? 'karte'}-${index}`}
+                        style={[styles.issueRow, { borderBottomColor: colors.border }]}
+                      >
+                        <Text style={[styles.eventTitle, { color: colors.foreground }]}>
+                          {issue.title ?? 'Turnierkarte'}
+                        </Text>
+                        <Text
+                          testID={`import-issue-id-${index}`}
+                          style={[styles.eventMeta, { color: colors.mutedForeground }]}
+                        >
+                          Eventkennung: {issue.id ?? 'nicht verfügbar'}
+                        </Text>
+                        <Text style={[styles.detailCopy, { color: colors.warning }]}>
+                          Prüfgrund: {issue.errors.join(' ')}
+                        </Text>
+                      </View>
                     ))}
                   </View>
                 ) : null}
@@ -518,13 +790,13 @@ export default function AdminImportScreen() {
                   accessibilityRole="button"
                   testID="confirm-import-button"
                   onPress={confirmImport}
-                  disabled={preview.importableCount === 0 || busy}
+                  disabled={!previewIsCurrent || Boolean(dateRangeError) || preview.importableCount === 0 || busy}
                   style={({ pressed }) => [
                     styles.primaryButton,
                     styles.importButton,
                     { backgroundColor: colors.primary },
-                    pressed && preview.importableCount > 0 && !busy ? styles.pressed : null,
-                    preview.importableCount === 0 || busy ? styles.disabled : null,
+                    pressed && previewIsCurrent && preview.importableCount > 0 && !busy ? styles.pressed : null,
+                    !previewIsCurrent || Boolean(dateRangeError) || preview.importableCount === 0 || busy ? styles.disabled : null,
                   ]}
                 >
                   {importMutation.isPending ? (
@@ -533,7 +805,11 @@ export default function AdminImportScreen() {
                     <Feather name="database" size={16} color={colors.primaryForeground} />
                   )}
                   <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-                    {importMutation.isPending ? 'Speichere in Supabase …' : `${preview.importableCount} Termine importieren`}
+                    {importMutation.isPending
+                      ? 'Speichere in Supabase …'
+                      : previewMutation.isPending
+                        ? 'Vorschau wird aktualisiert …'
+                        : `${preview.importableCount} Termine importieren`}
                   </Text>
                 </Pressable>
               </>
@@ -582,9 +858,71 @@ export default function AdminImportScreen() {
                     <Text style={[styles.historyAdmin, { color: colors.mutedForeground }]}>
                       Admin: {entry.adminEmail}
                     </Text>
-                    <Text style={[styles.historyCounts, { color: colors.foreground }]}>
-                      {entry.insertedCount} neu · {entry.updatedCount} aktualisiert · {entry.skippedCount} übersprungen
-                    </Text>
+                    {entry.startDate && entry.endDate ? (
+                      <Text
+                        allowFontScaling
+                        style={[styles.historyReason, { color: colors.mutedForeground }]}
+                        testID={`import-history-period-${entry.id}`}
+                      >
+                        Zeitraum: {formatDateInput(entry.startDate)} – {formatDateInput(entry.endDate)}
+                      </Text>
+                    ) : null}
+                    <View
+                      accessible
+                      accessibilityRole="text"
+                      accessibilityLabel={importHistoryAccessibilityLabel(entry)}
+                      testID={`import-history-counts-${entry.id}`}
+                    >
+                      <Text allowFontScaling style={[styles.historyCounts, { color: colors.foreground }]}>
+                        {entry.insertedCount} neu · {entry.updatedCount} aktualisiert · {entry.skippedCount} übersprungen
+                      </Text>
+                      {entry.skippedWarningCount == null
+                        || entry.skippedPastCount == null
+                        || entry.skippedInvalidCount == null ? (
+                        <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                          Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.
+                        </Text>
+                      ) : (
+                        <View style={styles.historyReasons}>
+                          <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                            Unklare Zuordnung: {entry.skippedWarningCount}
+                          </Text>
+                          <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                            Vergangene Termine: {entry.skippedPastCount}
+                          </Text>
+                          <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                            Fehlerhafte Karten: {entry.skippedInvalidCount}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    {(entry.skippedCards ?? []).length > 0 ? (
+                      <View
+                        accessibilityLabel={`${entry.skippedCards?.length ?? 0} übersprungene Karten mit Titel, Kennung und Prüfgrund`}
+                        testID={`import-history-skipped-cards-${entry.id}`}
+                        style={styles.skippedCards}
+                      >
+                        <Text style={[styles.historySkippedHeading, { color: colors.foreground }]}>
+                          Übersprungene Karten
+                        </Text>
+                        {(entry.skippedCards ?? []).map((card, index) => (
+                          <View
+                            key={`${card.id ?? 'ohne-kennung'}-${index}`}
+                            style={[styles.skippedCard, { borderLeftColor: colors.border }]}
+                          >
+                            <Text allowFontScaling style={[styles.historyReason, { color: colors.foreground }]}>
+                              {card.title ?? 'Titel nicht erkannt'}
+                            </Text>
+                            <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                              Kennung: {card.id ?? 'nicht erkannt'}
+                            </Text>
+                            <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                              Prüfgrund: {card.reason}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
                 ))
               ) : (
@@ -623,6 +961,10 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, fontWeight: '700' },
   cardCopy: { fontSize: 12, lineHeight: 17, marginTop: 5 },
   periodCopy: { fontSize: 12, lineHeight: 18, fontWeight: '700', marginTop: 12 },
+  dateFields: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  dateField: { flex: 1, gap: 5 },
+  dateLabel: { fontSize: 12, fontWeight: '600' },
+  dateInput: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, fontSize: 14 },
   secondaryButton: { minHeight: 44, borderWidth: 1, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 15 },
   secondaryButtonText: { fontSize: 13, fontWeight: '700' },
   fileBadge: { minHeight: 38, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, marginTop: 10 },
@@ -647,7 +989,12 @@ const styles = StyleSheet.create({
   historyDate: { fontSize: 12, fontWeight: '700', flexShrink: 0 },
   historySource: { fontSize: 10, flex: 1, textAlign: 'right' },
   historyAdmin: { fontSize: 10 },
-  historyCounts: { fontSize: 11, lineHeight: 16, fontWeight: '600' },
+  historyCounts: { fontSize: 11, fontWeight: '600' },
+  historyReasons: { gap: 2, marginTop: 4 },
+  historyReason: { fontSize: 12 },
+  skippedCards: { gap: 8, marginTop: 6 },
+  historySkippedHeading: { fontSize: 12, fontWeight: '700' },
+  skippedCard: { gap: 2, paddingLeft: 10, borderLeftWidth: 2 },
   stats: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 10 },
   stat: { flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center' },
   statValue: { fontSize: 19, fontWeight: '800' },
@@ -655,12 +1002,16 @@ const styles = StyleSheet.create({
   detailCopy: { fontSize: 11, lineHeight: 16, marginTop: 8 },
   sourceCopy: { fontSize: 10, lineHeight: 14, marginTop: 9 },
   eventRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
+  eventFilter: { flexDirection: 'row', gap: 5, padding: 4, borderRadius: 12, marginTop: 12, marginBottom: 4 },
+  eventFilterButton: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 9, paddingHorizontal: 6 },
+  eventFilterText: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
   eventCopy: { flex: 1 },
   eventTitle: { fontSize: 12, fontWeight: '700' },
   eventMeta: { fontSize: 10, marginTop: 4 },
   timeChangeText: { fontSize: 11, lineHeight: 16, fontWeight: '700', marginTop: 4 },
   warningText: { fontSize: 10, lineHeight: 14, marginTop: 4 },
   eventState: { fontSize: 9, fontWeight: '800', textTransform: 'uppercase' },
+  issueRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
   messageBox: { borderWidth: 1, borderRadius: 13, padding: 13, flexDirection: 'row', gap: 9, alignItems: 'flex-start' },
   messageText: { flex: 1, fontSize: 12, lineHeight: 18 },
 });

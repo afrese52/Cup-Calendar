@@ -1,20 +1,37 @@
 import { Feather } from '@expo/vector-icons';
 import { useRequestAccountDeletion } from '@workspace/api-client-react';
 import * as Haptics from 'expo-haptics';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AppState,
+  AccessibilityInfo,
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
 import {
+  clearPendingAccountConfirmationEmail,
+  loadPendingAccountConfirmationEmail,
+  loadAccountConfirmationResendAvailableAt,
   friendlyAuthError,
   resendAccountConfirmation,
+  savePendingAccountConfirmationEmail,
+  saveAccountConfirmationResendAvailableAt,
   signOutAccount,
   submitAccountAuth,
   watchAuthSession,
 } from '@/services/accountAuth';
+import { PASSWORD_MIN_LENGTH } from '@/services/passwordRecovery';
 import {
   getAccountDeletionRedirectUrl,
   getEmailConfirmationRedirectUrl,
@@ -72,7 +89,11 @@ function SettingRow({
 export default function SettingsScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { focusAccount } = useLocalSearchParams<{ focusAccount?: string }>();
   const { storageError } = useCupCal();
+  const { width, height } = useWindowDimensions();
+  const isCompactWidth = width < 360;
+  const isCompactHeight = height < 640;
   const [session, setSession] = useState<Session | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<AuthMode>('sign-in');
@@ -80,20 +101,65 @@ export default function SettingsScreen() {
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [submittingAction, setSubmittingAction] = useState<AuthAction | null>(null);
+  const isSubmittingAuthRef = useRef(false);
   const isSubmittingAuth = submittingAction !== null;
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorFocusRequest, setAuthErrorFocusRequest] = useState(0);
+  const authErrorRef = useRef<React.ComponentRef<typeof Text>>(null);
+  const accountFocusRef = useRef<React.ComponentRef<typeof Text>>(null);
+  const lastAnnouncedAccountStatusRef = useRef<string | null>(null);
+  const hasAnnouncedSessionCheckRef = useRef(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [confirmationResendAvailableAt, setConfirmationResendAvailableAt] = useState<number | null>(null);
   const [confirmationResendClock, setConfirmationResendClock] = useState(() => Date.now());
+  const [confirmationResendCooldownLoaded, setConfirmationResendCooldownLoaded] = useState(false);
+  const announcedResendCooldownCompletionRef = useRef<number | null>(null);
+  const sessionRef = useRef<Session | null>(session);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const accountDeletionRequest = useRequestAccountDeletion();
+  const reportAuthError = (message: string) => {
+    setAuthError(message);
+    setAuthErrorFocusRequest((request) => request + 1);
+  };
   const confirmationResendSecondsLeft = confirmationResendAvailableAt === null
     ? 0
     : Math.max(0, Math.ceil((confirmationResendAvailableAt - confirmationResendClock) / 1000));
-  const confirmationResendDisabled = isSubmittingAuth || confirmationResendSecondsLeft > 0;
+  const confirmationResendEmail = registrationConfirmationEmail ?? email.trim();
+  const confirmationResendDisabled =
+    isSubmittingAuth || !confirmationResendCooldownLoaded || confirmationResendSecondsLeft > 0;
   const confirmationResendCountdownLabel = confirmationResendSecondsLeft === 1
     ? 'Erneut senden in 1 Sekunde'
     : `Erneut senden in ${confirmationResendSecondsLeft} Sekunden`;
+  const confirmationResendRemainingTimeLabel = confirmationResendSecondsLeft === 1
+    ? 'Noch 1 Sekunde Wartezeit'
+    : `Noch ${confirmationResendSecondsLeft} Sekunden Wartezeit`;
+  const confirmationResendAccessibilityLabel = isSubmittingAuth
+    ? 'Bestätigungslink wird gesendet'
+    : !confirmationResendCooldownLoaded
+      ? 'Bestätigungswartezeit wird geladen'
+      : confirmationResendSecondsLeft > 0
+        ? `Bestätigungslink erneut senden. Gesperrt. ${confirmationResendRemainingTimeLabel}.`
+        : 'Bestätigungslink erneut senden';
+
+  useEffect(() => {
+    let active = true;
+    void loadAccountConfirmationResendAvailableAt().then((availableAt) => {
+      if (!active) return;
+      setConfirmationResendAvailableAt(availableAt);
+      setConfirmationResendClock(Date.now());
+      setConfirmationResendCooldownLoaded(true);
+    }).catch(() => {
+      if (!active) return;
+      setConfirmationResendAvailableAt(null);
+      setConfirmationResendCooldownLoaded(true);
+      reportAuthError(
+        'Die lokale Wartezeit konnte nicht geladen werden. Serverseitige Versandlimits gelten weiterhin.',
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (confirmationResendAvailableAt === null) return;
@@ -101,35 +167,133 @@ export default function SettingsScreen() {
     const refreshCountdown = () => {
       const now = Date.now();
       setConfirmationResendClock(now);
-      if (now >= confirmationResendAvailableAt) setConfirmationResendAvailableAt(null);
+      if (now >= confirmationResendAvailableAt) {
+        setConfirmationResendAvailableAt(null);
+        if (announcedResendCooldownCompletionRef.current !== confirmationResendAvailableAt) {
+          announcedResendCooldownCompletionRef.current = confirmationResendAvailableAt;
+          if (Platform.OS !== 'web') {
+            AccessibilityInfo.announceForAccessibility(
+              'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
+            );
+          }
+        }
+      }
     };
     refreshCountdown();
     const timer = setInterval(refreshCountdown, 1000);
-    return () => clearInterval(timer);
+    const appStateSubscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') refreshCountdown();
+    });
+    return () => {
+      clearInterval(timer);
+      appStateSubscription.remove();
+    };
   }, [confirmationResendAvailableAt]);
+
+  useEffect(() => {
+    if (!authError || isSubmittingAuth || Platform.OS === 'web') return;
+
+    if (authErrorRef.current) {
+      AccessibilityInfo.sendAccessibilityEvent(authErrorRef.current, 'focus');
+    }
+  }, [authError, authErrorFocusRequest, isSubmittingAuth]);
+
+  useEffect(() => {
+    if (focusAccount !== 'true' || isCheckingSession || Platform.OS === 'web') return;
+
+    const timer = setTimeout(() => {
+      if (accountFocusRef.current) {
+        AccessibilityInfo.sendAccessibilityEvent(accountFocusRef.current, 'focus');
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [focusAccount, isCheckingSession]);
 
   useEffect(() => {
     if (!supabase) return;
 
     return watchAuthSession(supabase.auth, {
       onSession: (nextSession) => {
+        sessionRef.current = nextSession;
         setSession(nextSession);
-        if (nextSession) setRegistrationConfirmationEmail(null);
+        if (nextSession) {
+          setRegistrationConfirmationEmail(null);
+          void clearPendingAccountConfirmationEmail().catch(() => {});
+        }
         setAuthError(null);
       },
-      onError: (error) => {
-        setAuthError(error instanceof Error ? error.message : 'Die Sitzung konnte nicht geladen werden.');
+      onError: (_error) => {
+        // Keep storage details (which may include malformed persisted data)
+        // out of the account UI and ask the user to authenticate again.
+        reportAuthError('Die Sitzung konnte nicht geladen werden. Bitte melde dich erneut an.');
       },
       onReady: () => setIsCheckingSession(false),
     });
   }, []);
 
+  useEffect(() => {
+    if (isCheckingSession) return;
+    let active = true;
+
+    if (session) {
+      setRegistrationConfirmationEmail(null);
+      void clearPendingAccountConfirmationEmail().catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+
+    void loadPendingAccountConfirmationEmail().then((pendingEmail) => {
+      if (!active || !pendingEmail) return;
+      setRegistrationConfirmationEmail(pendingEmail);
+      setAuthMessage(
+        'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+      );
+    }).catch(() => {
+      if (!active) return;
+      reportAuthError('Die ausstehende Bestätigungsadresse konnte nicht geladen werden.');
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isCheckingSession, session]);
+
+  useEffect(() => {
+    if (
+      !supabase
+      || !isCheckingSession
+      || Platform.OS === 'web'
+      || hasAnnouncedSessionCheckRef.current
+    ) return;
+
+    hasAnnouncedSessionCheckRef.current = true;
+    AccessibilityInfo.announceForAccessibility('Sitzung wird geprüft …');
+  }, [isCheckingSession]);
+
+  useEffect(() => {
+    if (!supabase || isCheckingSession || Platform.OS !== 'ios') return;
+
+    const statusKey = session
+      ? `signed-in:${session.user.id}:${session.user.email ?? ''}`
+      : 'signed-out';
+    if (lastAnnouncedAccountStatusRef.current === statusKey) return;
+    lastAnnouncedAccountStatusRef.current = statusKey;
+
+    AccessibilityInfo.announceForAccessibility(
+      session
+        ? `Angemeldet. ${session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}`
+        : 'Abgemeldet. Bei CupCal anmelden.',
+    );
+  }, [isCheckingSession, session]);
+
   const submitAuth = async () => {
-    if (!supabase) return;
+    if (!supabase || isSubmittingAuthRef.current) return;
 
     const normalizedEmail = email.trim();
+    const submittedMode = authMode;
     if (!normalizedEmail || (authMode !== 'forgot-password' && !password)) {
-      setAuthError(
+      reportAuthError(
         authMode === 'forgot-password'
           ? 'Bitte gib deine E-Mail-Adresse ein.'
           : 'Bitte gib E-Mail-Adresse und Passwort ein.',
@@ -138,6 +302,7 @@ export default function SettingsScreen() {
       return;
     }
 
+    isSubmittingAuthRef.current = true;
     setSubmittingAction('submit');
     setAuthError(null);
     setAuthMessage(null);
@@ -150,41 +315,88 @@ export default function SettingsScreen() {
         emailConfirmationRedirectTo: getEmailConfirmationRedirectUrl(),
         requestPasswordReset,
       });
+      if (submittedMode === 'sign-up' && sessionRef.current) {
+        setAuthMessage('Du bist angemeldet.');
+        setRegistrationConfirmationEmail(null);
+        setPassword('');
+        void clearPendingAccountConfirmationEmail().catch(() => {});
+        return;
+      }
       if (result.ok) {
         setAuthMessage(result.message);
         if (result.emailConfirmationRequired) {
           setRegistrationConfirmationEmail(normalizedEmail);
+          try {
+            await savePendingAccountConfirmationEmail(normalizedEmail);
+          } catch {
+            reportAuthError(
+              'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht gespeichert werden.',
+            );
+          }
+        } else if (authMode === 'sign-up') {
+          setRegistrationConfirmationEmail(null);
+          try {
+            await clearPendingAccountConfirmationEmail();
+          } catch {
+            reportAuthError(
+              'Die Anmeldung war erfolgreich, aber eine frühere Bestätigungsadresse konnte nicht entfernt werden.',
+            );
+          }
         }
         if (result.clearPassword) setPassword('');
       } else {
-        setAuthError(result.error);
+        reportAuthError(result.error);
       }
     } catch (error) {
-      setAuthError(friendlyAuthError(error, 'Die Registrierung oder Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.'));
+      reportAuthError(friendlyAuthError(
+        error,
+        submittedMode === 'sign-up'
+          ? 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.'
+          : submittedMode === 'forgot-password'
+            ? 'Die E-Mail konnte nicht angefordert werden. Bitte versuche es erneut.'
+            : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
+        { includeUnknownDetails: submittedMode === 'forgot-password' },
+      ));
     } finally {
+      isSubmittingAuthRef.current = false;
       setSubmittingAction(null);
     }
   };
 
   const resendConfirmation = async () => {
-    if (!supabase) return;
+    if (!supabase || !confirmationResendCooldownLoaded || confirmationResendSecondsLeft > 0) return;
 
     setSubmittingAction('resend-confirmation');
     setAuthError(null);
     setAuthMessage(null);
     try {
       const result = await resendAccountConfirmation({
-        email: registrationConfirmationEmail ?? email,
+        email: confirmationResendEmail,
         emailConfirmationRedirectTo: getEmailConfirmationRedirectUrl(),
         requestEmailConfirmation,
       });
       if (result.ok) {
         setAuthMessage(result.message);
-        setConfirmationResendAvailableAt(
-          Date.now() + result.resendCooldownSeconds * 1000,
-        );
+        const availableAt = Date.now() + result.resendCooldownSeconds * 1000;
+        setConfirmationResendAvailableAt(availableAt);
+        setConfirmationResendClock(Date.now());
+        if (Platform.OS !== 'web') {
+          const duration = result.resendCooldownSeconds === 1
+            ? '1 Sekunde'
+            : `${result.resendCooldownSeconds} Sekunden`;
+          AccessibilityInfo.announceForAccessibility(
+            `Der Bestätigungslink wurde gesendet. Du kannst in ${duration} erneut einen anfordern.`,
+          );
+        }
+        try {
+          await saveAccountConfirmationResendAvailableAt(availableAt);
+        } catch {
+          reportAuthError(
+            'Die Anfrage wurde gesendet, aber die Wartezeit konnte auf diesem Gerät nicht gespeichert werden. Serverseitige Versandlimits gelten weiterhin.',
+          );
+        }
       } else {
-        setAuthError(result.error);
+        reportAuthError(result.error);
       }
     } finally {
       setSubmittingAction(null);
@@ -201,9 +413,12 @@ export default function SettingsScreen() {
       const result = await signOutAccount(supabase.auth);
       if (result.ok) {
         setAuthMessage(result.message);
+        setAuthMode('sign-in');
+        setRegistrationConfirmationEmail(null);
+        setEmail('');
         if (result.clearPassword) setPassword('');
       } else {
-        setAuthError(result.error);
+        reportAuthError(result.error);
       }
     } finally {
       setSubmittingAction(null);
@@ -212,13 +427,16 @@ export default function SettingsScreen() {
 
   const sendAccountDeletionLink = async () => {
     if (!supabase || !session?.user.email) {
-      setAuthError('Für dieses angemeldete Konto ist keine E-Mail-Adresse verfügbar.');
+      reportAuthError('Für dieses angemeldete Konto ist keine E-Mail-Adresse verfügbar.');
       return;
     }
 
     setSubmittingAction('delete-account');
     setAuthError(null);
     setAuthMessage(null);
+    if (Platform.OS !== 'web') {
+      AccessibilityInfo.announceForAccessibility('Die Anfrage für den Bestätigungslink läuft.');
+    }
     try {
       const request = await accountDeletionRequest.mutateAsync();
       await requestAccountDeletionConfirmation(
@@ -231,7 +449,7 @@ export default function SettingsScreen() {
         `Wir haben einen Bestätigungslink an ${session.user.email} gesendet. Das Konto wird erst gelöscht, wenn du den Link öffnest. Er ist 30 Minuten gültig.`,
       );
     } catch (error) {
-      setAuthError(
+      reportAuthError(
         friendlyAuthError(
           error,
           'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
@@ -252,10 +470,18 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <KeyboardAwareScrollViewCompat
+        testID="settings-scroll-view"
+        style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: Platform.OS === 'web' ? 67 : 10, paddingBottom: Platform.OS === 'web' ? 100 : 40 },
+          {
+            paddingHorizontal: isCompactWidth ? 14 : 20,
+            paddingTop: Platform.OS === 'web' ? 67 : isCompactHeight ? 2 : 10,
+            paddingBottom: Platform.OS === 'web' ? 100 : isCompactHeight ? 24 : 40,
+          },
         ]}
+        scrollEnabled
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         bottomOffset={20}
       >
@@ -267,7 +493,16 @@ export default function SettingsScreen() {
         <View style={[styles.accountCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {isCheckingSession ? (
             <View style={styles.accountStatus}>
-              <Text style={[styles.accountTitle, { color: colors.foreground }]}>Sitzung wird geprüft …</Text>
+              <Text
+                ref={accountFocusRef}
+                accessible
+                accessibilityRole="text"
+                accessibilityLiveRegion="polite"
+                testID="account-session-status"
+                style={[styles.accountTitle, { color: colors.foreground }]}
+              >
+                Sitzung wird geprüft …
+              </Text>
             </View>
           ) : session ? (
             <View>
@@ -276,7 +511,17 @@ export default function SettingsScreen() {
                   <Feather name="user" size={17} color={colors.primary} />
                 </View>
                 <View style={styles.accountCopy}>
-                  <Text style={[styles.accountTitle, { color: colors.foreground }]}>Angemeldet</Text>
+                  <Text
+                    ref={accountFocusRef}
+                    accessible
+                    accessibilityRole="text"
+                    accessibilityLabel={`Angemeldet. ${session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}`}
+                    accessibilityLiveRegion="polite"
+                    testID="account-session-status"
+                    style={[styles.accountTitle, { color: colors.foreground }]}
+                  >
+                    Angemeldet
+                  </Text>
                   <Text style={[styles.accountSubtitle, { color: colors.mutedForeground }]}>
                     {session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}
                   </Text>
@@ -305,21 +550,35 @@ export default function SettingsScreen() {
               </Pressable>
               {showDeleteConfirmation ? (
                 <View
-                  accessibilityLiveRegion="polite"
                   style={[
                     styles.deleteConfirmation,
                     { backgroundColor: colors.destructive + '12', borderColor: colors.destructive + '66' },
                   ]}
                 >
-                  <Text style={[styles.deleteConfirmationTitle, { color: colors.foreground }]}>
-                    Konto wirklich löschen?
-                  </Text>
-                  <Text style={[styles.deleteConfirmationCopy, { color: colors.mutedForeground }]}>
-                    Dein Konto und deine gespeicherten Favoriten werden endgültig entfernt. Zuerst senden wir einen Link an deine E-Mail-Adresse. Gelöscht wird erst, wenn du diesen Link öffnest.
-                  </Text>
+                    <Text
+                      accessible
+                      accessibilityRole="header"
+                      testID="delete-account-confirmation-title"
+                      style={[styles.deleteConfirmationTitle, { color: colors.foreground }]}
+                    >
+                      Konto wirklich löschen?
+                    </Text>
+                    <Text
+                      accessible
+                      accessibilityRole="text"
+                      testID="delete-account-confirmation-description"
+                      style={[styles.deleteConfirmationCopy, { color: colors.mutedForeground }]}
+                    >
+                      Dein Konto und deine gespeicherten Favoriten werden endgültig entfernt. Zuerst senden wir einen Link an deine E-Mail-Adresse. Gelöscht wird erst, wenn du diesen Link öffnest.
+                    </Text>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Bestätigungslink senden"
+                    accessibilityLabel={
+                      submittingAction === 'delete-account'
+                        ? 'Bestätigungslink wird angefordert'
+                        : 'Bestätigungslink senden'
+                    }
+                    accessibilityHint="Fordert einen Link per E-Mail an. Das Konto wird erst gelöscht, wenn du den Link öffnest."
                     accessibilityState={{
                       disabled: isSubmittingAuth,
                       busy: submittingAction === 'delete-account',
@@ -344,10 +603,19 @@ export default function SettingsScreen() {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Abbrechen"
+                    accessibilityHint="Schließt die Bestätigung, ohne einen Link anzufordern."
                     accessibilityState={{ disabled: isSubmittingAuth }}
                     testID="delete-account-cancel-button"
                     disabled={isSubmittingAuth}
-                    onPress={() => setShowDeleteConfirmation(false)}
+                    onPress={() => {
+                      setShowDeleteConfirmation(false);
+                      if (Platform.OS !== 'web') {
+                        AccessibilityInfo.announceForAccessibility(
+                          'Abgebrochen. Es wurde kein Bestätigungslink angefordert.',
+                        );
+                      }
+                    }}
                     style={styles.modeToggle}
                   >
                     <Text style={[styles.modeToggleText, { color: colors.mutedForeground }]}>Abbrechen</Text>
@@ -363,6 +631,11 @@ export default function SettingsScreen() {
                     setAuthError(null);
                     setAuthMessage(null);
                     setShowDeleteConfirmation(true);
+                    if (Platform.OS !== 'web') {
+                      AccessibilityInfo.announceForAccessibility(
+                        'Konto wirklich löschen? Dein Konto und deine gespeicherten Favoriten werden endgültig entfernt. Bestätigungslink senden oder Abbrechen.',
+                      );
+                    }
                   }}
                   style={({ pressed }) => [
                     styles.deleteAccountButton,
@@ -381,13 +654,25 @@ export default function SettingsScreen() {
               <View style={[styles.accountIcon, { backgroundColor: colors.secondary }]}>
                 <Feather name="cloud-off" size={17} color={colors.mutedForeground} />
               </View>
-              <Text style={[styles.configurationMessage, { color: colors.mutedForeground }]}>
+              <Text
+                ref={accountFocusRef}
+                accessible
+                accessibilityRole="text"
+                style={[styles.configurationMessage, { color: colors.mutedForeground }]}
+              >
                 {supabaseConfigurationMessage}
               </Text>
             </View>
           ) : (
             <>
-              <Text style={[styles.accountTitle, { color: colors.foreground }]}>
+              <Text
+                ref={accountFocusRef}
+                accessible
+                accessibilityRole="text"
+                accessibilityLiveRegion="polite"
+                testID="account-session-status"
+                style={[styles.accountTitle, { color: colors.foreground }]}
+              >
                 {authMode === 'sign-in'
                   ? 'Bei CupCal anmelden'
                   : authMode === 'sign-up'
@@ -453,8 +738,19 @@ export default function SettingsScreen() {
                   ]}
                 />
               ) : null}
+              {authMode === 'sign-up' ? (
+                <Text
+                  accessibilityRole="text"
+                  testID="auth-password-requirement"
+                  style={[styles.accountSubtitle, { color: colors.mutedForeground }]}
+                >
+                  Mindestens {PASSWORD_MIN_LENGTH} Zeichen. Es sind keine weiteren Zeichenregeln erforderlich.
+                </Text>
+              ) : null}
               {authError ? (
                 <Text
+                  ref={authErrorRef}
+                  accessible
                   accessibilityRole="alert"
                   accessibilityLiveRegion="assertive"
                   testID="auth-error-message"
@@ -510,36 +806,43 @@ export default function SettingsScreen() {
                 </Pressable>
               ) : null}
               {authMode === 'sign-in' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isSubmittingAuth
-                      ? 'Bestätigungslink wird gesendet'
-                      : confirmationResendSecondsLeft > 0
-                        ? `Bestätigungslink erneut senden in ${confirmationResendSecondsLeft} Sekunden`
-                        : 'Bestätigungslink erneut senden'
-                  }
-                  accessibilityState={{
-                    disabled: confirmationResendDisabled,
-                    busy: submittingAction === 'resend-confirmation',
-                  }}
-                  testID="resend-confirmation-button"
-                  disabled={confirmationResendDisabled}
-                  onPress={() => void resendConfirmation()}
-                  style={({ pressed }) => [
-                    styles.modeToggle,
-                    pressed && !confirmationResendDisabled ? styles.pressed : null,
-                    confirmationResendDisabled ? styles.disabled : null,
-                  ]}
-                >
-                  <Text style={[styles.modeToggleText, { color: colors.primary }]}>
-                    {isSubmittingAuth
-                      ? 'Bestätigungslink wird gesendet'
-                      : confirmationResendSecondsLeft > 0
-                        ? confirmationResendCountdownLabel
-                        : 'Bestätigungslink erneut senden'}
-                  </Text>
-                </Pressable>
+                <>
+                  {confirmationResendEmail ? (
+                    <Text
+                      testID="confirmation-resend-recipient"
+                      style={[styles.accountSubtitle, { color: colors.mutedForeground }]}
+                    >
+                      Der Bestätigungslink wird an {confirmationResendEmail} gesendet.
+                    </Text>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={confirmationResendAccessibilityLabel}
+                    accessibilityLiveRegion="none"
+                    accessibilityState={{
+                      disabled: confirmationResendDisabled,
+                      busy: submittingAction === 'resend-confirmation',
+                    }}
+                    testID="resend-confirmation-button"
+                    disabled={confirmationResendDisabled}
+                    onPress={() => void resendConfirmation()}
+                    style={({ pressed }) => [
+                      styles.modeToggle,
+                      pressed && !confirmationResendDisabled ? styles.pressed : null,
+                      confirmationResendDisabled ? styles.disabled : null,
+                    ]}
+                  >
+                    <Text style={[styles.modeToggleText, { color: colors.primary }]}>
+                      {isSubmittingAuth
+                        ? 'Bestätigungslink wird gesendet'
+                        : !confirmationResendCooldownLoaded
+                          ? 'Bestätigungswartezeit wird geladen'
+                          : confirmationResendSecondsLeft > 0
+                          ? confirmationResendCountdownLabel
+                          : 'Bestätigungslink erneut senden'}
+                    </Text>
+                  </Pressable>
+                </>
               ) : null}
               <Pressable
                 accessibilityRole="button"
@@ -567,6 +870,7 @@ export default function SettingsScreen() {
           {authMessage ? (
             <View>
               <Text
+                accessible
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
                 testID="auth-success-message"
@@ -575,41 +879,48 @@ export default function SettingsScreen() {
                 {authMessage}
               </Text>
               {registrationConfirmationEmail && !session ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isSubmittingAuth
-                      ? 'Bestätigungslink wird gesendet'
-                      : confirmationResendSecondsLeft > 0
-                        ? `Bestätigungslink erneut senden in ${confirmationResendSecondsLeft} Sekunden`
-                        : 'Bestätigungslink erneut senden'
-                  }
-                  accessibilityState={{
-                    disabled: confirmationResendDisabled,
-                    busy: submittingAction === 'resend-confirmation',
-                  }}
-                  testID="registration-resend-confirmation-button"
-                  disabled={confirmationResendDisabled}
-                  onPress={() => void resendConfirmation()}
-                  style={({ pressed }) => [
-                    styles.modeToggle,
-                    pressed && !confirmationResendDisabled ? styles.pressed : null,
-                    confirmationResendDisabled ? styles.disabled : null,
-                  ]}
-                >
-                  <Text style={[styles.modeToggleText, { color: colors.primary }]}>
-                    {isSubmittingAuth
-                      ? 'Bestätigungslink wird gesendet'
-                      : confirmationResendSecondsLeft > 0
-                        ? confirmationResendCountdownLabel
-                        : 'Bestätigungslink erneut senden'}
+                <>
+                  <Text
+                    testID="confirmation-resend-recipient"
+                    style={[styles.accountSubtitle, { color: colors.mutedForeground }]}
+                  >
+                    Der Bestätigungslink wird an {confirmationResendEmail} gesendet.
                   </Text>
-                </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={confirmationResendAccessibilityLabel}
+                    accessibilityLiveRegion="none"
+                    accessibilityState={{
+                      disabled: confirmationResendDisabled,
+                      busy: submittingAction === 'resend-confirmation',
+                    }}
+                    testID="registration-resend-confirmation-button"
+                    disabled={confirmationResendDisabled}
+                    onPress={() => void resendConfirmation()}
+                    style={({ pressed }) => [
+                      styles.modeToggle,
+                      pressed && !confirmationResendDisabled ? styles.pressed : null,
+                      confirmationResendDisabled ? styles.disabled : null,
+                    ]}
+                  >
+                    <Text style={[styles.modeToggleText, { color: colors.primary }]}>
+                      {isSubmittingAuth
+                        ? 'Bestätigungslink wird gesendet'
+                        : !confirmationResendCooldownLoaded
+                          ? 'Bestätigungswartezeit wird geladen'
+                          : confirmationResendSecondsLeft > 0
+                          ? confirmationResendCountdownLabel
+                          : 'Bestätigungslink erneut senden'}
+                    </Text>
+                  </Pressable>
+                </>
               ) : null}
             </View>
           ) : null}
           {authError && session ? (
             <Text
+              ref={authErrorRef}
+              accessible
               accessibilityRole="alert"
               accessibilityLiveRegion="assertive"
               testID="auth-error-message"
@@ -652,7 +963,8 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  content: { paddingHorizontal: 20 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: 20 },
   eyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginBottom: 8, marginTop: 12 },
   heading: { fontSize: 30, fontWeight: '700', letterSpacing: -0.7 },
   intro: { fontSize: 13, marginTop: 5, marginBottom: 25 },

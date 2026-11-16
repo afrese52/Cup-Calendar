@@ -3,6 +3,7 @@ import test, { beforeEach } from 'node:test';
 import {
   loadAnonymousBookmarks,
   loadBookmarksForUser,
+  removeBookmarksForDeletedUser,
   getAnonymousBookmarksForImport,
   importAnonymousBookmarksForUser,
   keepAnonymousBookmarksLocal,
@@ -13,18 +14,49 @@ import {
 } from './localBookmarkStore.ts';
 
 const storedValues = new Map();
+const storageFailures = { get: false, set: false, remove: false };
 const localStorage = {
   get length() { return storedValues.size; },
   clear() { storedValues.clear(); },
-  getItem(key) { return storedValues.get(key) ?? null; },
+  getItem(key) {
+    if (storageFailures.get) throw new Error('device storage read failed');
+    return storedValues.get(key) ?? null;
+  },
   key(index) { return [...storedValues.keys()][index] ?? null; },
-  removeItem(key) { storedValues.delete(key); },
-  setItem(key, value) { storedValues.set(key, String(value)); },
+  removeItem(key) {
+    if (storageFailures.remove) throw new Error('device storage remove failed');
+    storedValues.delete(key);
+  },
+  setItem(key, value) {
+    if (storageFailures.set) throw new Error('device storage write failed');
+    storedValues.set(key, String(value));
+  },
 };
 globalThis.window = { localStorage };
 
 beforeEach(async () => {
   localStorage.clear();
+  storageFailures.get = false;
+  storageFailures.set = false;
+  storageFailures.remove = false;
+});
+
+test('gibt Fehler beim Lesen des Gerätespeichers weiter', async () => {
+  storageFailures.get = true;
+
+  await assert.rejects(loadBookmarksForUser(null), /device storage read failed/);
+});
+
+test('meldet fehlgeschriebene Favoritenänderungen und speichert sie nicht', async () => {
+  storageFailures.set = true;
+
+  await assert.rejects(
+    setBookmarksFavorite('konto-a', ['turnier-a'], true),
+    /device storage write failed/,
+  );
+
+  storageFailures.set = false;
+  assert.deepEqual(await loadBookmarksForUser('konto-a'), []);
 });
 
 test('sichert Offline-Favoriten und -Entfernungen bis zur Bestätigung', async () => {
@@ -90,6 +122,44 @@ test('übernimmt alte anonyme Einträge erst nach ausdrücklicher Zustimmung', a
   assert.deepEqual(await loadBookmarksForUser('konto-a'), ['turnier-alt']);
   assert.deepEqual(await prepareBookmarksForSync('konto-b'), {});
   assert.deepEqual(await loadBookmarksForUser('konto-b'), []);
+});
+
+test('führt alte Gastfavoriten mit Kontofavoriten und ausstehenden Entfernungen zusammen', async () => {
+  localStorage.setItem('cupcal.bookmarks.v2', JSON.stringify({
+    anonymousIds: [],
+    anonymousImportDeclinedUserIds: [],
+    accounts: {
+      'konto-a': {
+        eventIds: ['konto-favorit'],
+        pending: {
+          'ausstehende-entfernung': {
+            isFavorite: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+        initialized: true,
+      },
+    },
+  }));
+  localStorage.setItem(
+    'cupcal.bookmarks.v1',
+    JSON.stringify(['gast-favorit', 'ausstehende-entfernung']),
+  );
+
+  const importedIds = await importAnonymousBookmarksForUser('konto-a');
+  assert.deepEqual(importedIds, ['konto-favorit', 'gast-favorit']);
+
+  const pending = await prepareBookmarksForSync('konto-a');
+  assert.equal(pending['ausstehende-entfernung']?.isFavorite, false);
+  assert.deepEqual(await loadBookmarksForUser('konto-a'), ['konto-favorit', 'gast-favorit']);
+
+  const savedStore = JSON.parse(localStorage.getItem('cupcal.bookmarks.v2'));
+  assert.deepEqual(
+    savedStore.accounts['konto-a'].eventIds,
+    ['konto-favorit', 'gast-favorit'],
+  );
+  assert.equal(savedStore.accounts['konto-a'].pending['ausstehende-entfernung'].isFavorite, false);
+  assert.equal(localStorage.getItem('cupcal.bookmarks.v1'), null);
 });
 
 test('behält abgelehnte alte Einträge lokal und fragt dasselbe Konto nicht erneut', async () => {
@@ -180,6 +250,27 @@ test('synchronisiert Änderungen trotz vor- oder nachgehender Geräteuhr', async
   }
 });
 
+test('behält eine neuere lokale Änderung, wenn der vorherige Sync noch aussteht', async () => {
+  const eventId = 'turnier-a';
+  await setBookmarksFavorite('konto-a', [eventId], true);
+  const firstSyncSnapshot = await prepareBookmarksForSync('konto-a');
+  assert.equal(firstSyncSnapshot[eventId].isFavorite, true);
+
+  await setBookmarksFavorite('konto-a', [eventId], false);
+  const nextSyncSnapshot = await prepareBookmarksForSync('konto-a');
+  assert.equal(nextSyncSnapshot[eventId].isFavorite, false);
+
+  const stillPending = await reconcileBookmarks('konto-a', [{
+    event_id: eventId,
+    is_favorite: true,
+    updated_at: firstSyncSnapshot[eventId].updatedAt,
+    revision: 1,
+  }]);
+  assert.deepEqual(stillPending.eventIds, []);
+  assert.equal(stillPending.pendingCount, 1);
+  assert.equal((await prepareBookmarksForSync('konto-a'))[eventId].isFavorite, false);
+});
+
 test('hält Favoriten und ausstehende Änderungen pro Konto getrennt', async () => {
   await setBookmarksFavorite('konto-a', ['nur-a'], true);
   await setBookmarksFavorite('konto-b', ['nur-b'], true);
@@ -191,4 +282,29 @@ test('hält Favoriten und ausstehende Änderungen pro Konto getrennt', async () 
   await setBookmarksFavorite('konto-a', ['nur-a'], false);
   assert.deepEqual(await loadBookmarksForUser('konto-a'), []);
   assert.deepEqual(await loadBookmarksForUser('konto-b'), ['nur-b']);
+});
+
+test('entfernt gelöschte Kontofavoriten dauerhaft, ohne andere lokale Listen zu verändern', async () => {
+  localStorage.setItem('cupcal.bookmarks.v1', JSON.stringify(['gast-favorit']));
+  await setBookmarksFavorite('gelöschtes-konto', ['alter-favorit'], true);
+  await prepareBookmarksForSync('gelöschtes-konto');
+  await setBookmarksFavorite('weiteres-konto', ['anderer-favorit'], true);
+
+  await removeBookmarksForDeletedUser('gelöschtes-konto');
+
+  const savedStore = JSON.parse(localStorage.getItem('cupcal.bookmarks.v2'));
+  assert.equal(savedStore.accounts['gelöschtes-konto'], undefined);
+  assert.deepEqual(await loadBookmarksForUser('gelöschtes-konto'), []);
+  assert.deepEqual(await loadBookmarksForUser('weiteres-konto'), ['anderer-favorit']);
+  assert.deepEqual(await loadBookmarksForUser(null), ['gast-favorit']);
+
+  // Ein verspäteter Sync darf den gelöschten Kontoeintrag nicht wiederherstellen.
+  await reconcileBookmarks('gelöschtes-konto', [{
+    event_id: 'alter-favorit',
+    is_favorite: true,
+    updated_at: '2026-01-01T00:00:00.000Z',
+    revision: 1,
+  }]);
+  assert.equal(JSON.parse(localStorage.getItem('cupcal.bookmarks.v2')).accounts['gelöschtes-konto'], undefined);
+  assert.deepEqual(await loadBookmarksForUser('gelöschtes-konto'), []);
 });

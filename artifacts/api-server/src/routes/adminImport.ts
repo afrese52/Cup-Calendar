@@ -1,21 +1,50 @@
 import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
+import { getSnapshotFreshness, parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import { getAdminImportAccess, getSafeUpcomingEvents, parseAdminEmailAllowlist } from "../services/adminImportAccess";
 import {
   getSupabaseAdmin,
-  getMhtEventTimeChanges,
-  ImportHistoryWriteError,
+  getMhtEventChanges,
+  isMissingEventMetadataColumns,
+  EventMetadataMigrationRequiredError,
   listRecentMhtImports,
-  recordMhtImportHistory,
-  upsertMhtEvents,
+  commitMhtImport,
+  MhtImportTransactionError,
+  ALLOWED_TOURNAMENT_TYPES,
+  getEventTournamentType,
+  TournamentTypeCorrectionError,
+  TournamentTypeCorrectionLogError,
+  updateEventTournamentType,
+  listRecentTournamentTypeCorrections,
+  type ExistingMhtEvent,
 } from "../services/supabase";
 import { MAX_MHT_UPLOAD_BYTES } from "../lib/uploadLimits";
+import { getMhtImportSkippedCounts } from "../services/mhtImportCounts";
 
-const router: IRouter = Router();
 const uploadText = express.text({ type: "text/plain", limit: MAX_MHT_UPLOAD_BYTES });
 const requestBodySchema = z.string().min(1, "Die Datei ist leer.").max(MAX_MHT_UPLOAD_BYTES);
+const importDateSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Das Datum muss im Format JJJJ-MM-TT angegeben werden.")
+  .refine((value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    const parsed = new Date(Date.UTC(year!, month! - 1, day!));
+    return parsed.getUTCFullYear() === year
+      && parsed.getUTCMonth() === month! - 1
+      && parsed.getUTCDate() === day;
+  }, "Das Datum ist ungültig.");
+const tournamentTypePreviewSchema = z.object({
+  eventId: z.string().trim().min(1).max(255),
+  tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
+}).strict();
+const tournamentTypeUpdateSchema = z.object({
+  eventId: z.string().trim().min(1).max(255),
+  expectedTournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
+  tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
+}).strict();
 const IMPORT_HISTORY_LIMIT = 20;
+const TOURNAMENT_TYPE_CORRECTION_HISTORY_LIMIT = 50;
+
+type ImportDateRange = { startDate: string; endDate: string };
 
 type ImportAdminRequest = Request & {
   importAdminUser?: { id: string; email: string | null };
@@ -108,6 +137,33 @@ function parseUploadBody(req: Request, res: Response): string | null {
   return parsed.data;
 }
 
+function parseImportDateRange(req: Request): { range: ImportDateRange | null; error: string | null } {
+  const rawStart = req.query["startDate"];
+  const rawEnd = req.query["endDate"];
+  if (rawStart === undefined && rawEnd === undefined) return { range: null, error: null };
+  if (typeof rawStart !== "string" || typeof rawEnd !== "string") {
+    return { range: null, error: "Start- und Enddatum müssen gemeinsam angegeben werden." };
+  }
+
+  const start = importDateSchema.safeParse(rawStart);
+  const end = importDateSchema.safeParse(rawEnd);
+  if (!start.success) return { range: null, error: start.error.issues[0]?.message ?? "Das Startdatum ist ungültig." };
+  if (!end.success) return { range: null, error: end.error.issues[0]?.message ?? "Das Enddatum ist ungültig." };
+  if (start.data > end.data) return { range: null, error: "Das Startdatum darf nicht nach dem Enddatum liegen." };
+  return { range: { startDate: start.data, endDate: end.data }, error: null };
+}
+
+function getLocalCalendarDate(value: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function parseSchedule(sourceText: string) {
   try {
     return parseMhtSchedule(Buffer.from(sourceText, "utf8"), { timeZone: "Europe/Berlin" });
@@ -118,30 +174,85 @@ function parseSchedule(sourceText: string) {
   }
 }
 
+function rejectUnconfirmedStaleSnapshot(
+  req: Request,
+  res: Response,
+  snapshotAt: string,
+): boolean {
+  const freshness = getSnapshotFreshness(snapshotAt);
+  if (!freshness.isSnapshotStale || req.query["confirmStaleSnapshot"] === "true") {
+    return false;
+  }
+
+  res.status(409).json({
+    error: "Der Snapshot ist inzwischen älter als 24 Stunden. Prüfe die aktualisierte Vorschau und bestätige den Import erneut.",
+    snapshotAt,
+    snapshotAgeMs: freshness.snapshotAgeMs,
+    isSnapshotStale: true,
+  });
+  return true;
+}
+
 async function findExistingEvents(
   eventIds: string[],
-): Promise<Map<string, { start_time: string; end_time: string }>> {
+): Promise<Map<string, ExistingMhtEvent>> {
   if (eventIds.length === 0) return new Map();
   try {
-    const { data, error } = await getSupabaseAdmin()
+    const admin = getSupabaseAdmin();
+    type ExistingRow = { id: string } & ExistingMhtEvent;
+    type QueryResult = {
+      data: ExistingRow[] | null;
+      error: { code?: string; message?: string; details?: string } | null;
+    };
+    let { data, error } = await admin
       .from("fortnite_events")
-      .select("id, start_time, end_time")
-      .in("id", eventIds);
+      .select("id, title, game_mode, game_ruleset, tournament_series, team_format, tournament_type, category, start_time, end_time")
+      .in("id", eventIds) as unknown as QueryResult;
+    if (error && isMissingEventMetadataColumns(error)) {
+      ({ data, error } = await admin
+        .from("fortnite_events")
+        .select("id, title, game_mode, team_format, tournament_type, category, start_time, end_time")
+        .in("id", eventIds) as unknown as QueryResult);
+    }
     if (error) throw error;
-    return new Map((data ?? []).map((row: {
-      id: string;
-      start_time: string;
-      end_time: string;
-    }) => [row.id, { start_time: row.start_time, end_time: row.end_time }]));
+    return new Map((data ?? []).map((row) => [row.id, {
+      title: row.title,
+      game_mode: row.game_mode,
+      game_ruleset: row.game_ruleset ?? null,
+      tournament_series: row.tournament_series ?? null,
+      team_format: row.team_format,
+      tournament_type: row.tournament_type,
+      category: row.category,
+      start_time: row.start_time,
+      end_time: row.end_time,
+    }]));
   } catch (error) {
     throw new ExistingEventsQueryError(error);
   }
 }
 
-async function buildPreview(sourceText: string) {
-  const schedule = parseSchedule(sourceText);
+async function buildPreview(
+  sourceText: string,
+  requestedDateRange: ImportDateRange | null = null,
+  scheduleParser: typeof parseSchedule = parseSchedule,
+) {
+  const schedule = scheduleParser(sourceText);
   const plan = getSafeUpcomingEvents(schedule.events, schedule.snapshotAt);
-  const existingEvents = await findExistingEvents(plan.importable.map((event) => event.id));
+  const allUpcomingDates = plan.upcoming.map((event) => getLocalCalendarDate(event.start_time, schedule.timeZone));
+  const dateRange = requestedDateRange ?? (allUpcomingDates.length > 0
+    ? {
+        startDate: allUpcomingDates.reduce((earliest, date) => date < earliest ? date : earliest),
+        endDate: allUpcomingDates.reduce((latest, date) => date > latest ? date : latest),
+      }
+    : null);
+  const upcoming = dateRange
+    ? plan.upcoming.filter((event) => {
+        const eventDate = getLocalCalendarDate(event.start_time, schedule.timeZone);
+        return eventDate >= dateRange.startDate && eventDate <= dateRange.endDate;
+      })
+    : plan.upcoming;
+  const importable = upcoming.filter((event) => event.review_warnings.length === 0);
+  const existingEvents = await findExistingEvents(importable.map((event) => event.id));
 
   return {
     sourceUrl: schedule.sourceUrl,
@@ -150,35 +261,47 @@ async function buildPreview(sourceText: string) {
     isSnapshotStale: schedule.isSnapshotStale,
     region: schedule.region,
     timeZone: schedule.timeZone,
+    startDate: dateRange?.startDate ?? null,
+    endDate: dateRange?.endDate ?? null,
     cardCount: schedule.cardCount,
-    upcomingCount: plan.upcoming.length,
-    importableCount: plan.importable.length,
-    warningCount: plan.upcoming.length - plan.importable.length,
+    upcomingCount: upcoming.length,
+    importableCount: importable.length,
+    warningCount: upcoming.length - importable.length,
     invalidCount: schedule.invalidCount,
-    newCount: plan.importable.filter((event) => !existingEvents.has(event.id)).length,
-    updateCount: plan.importable.filter((event) => existingEvents.has(event.id)).length,
-    events: plan.upcoming.map((event) => ({
+    outOfRangeCount: plan.upcoming.length - upcoming.length,
+    newCount: importable.filter((event) => !existingEvents.has(event.id)).length,
+    updateCount: importable.filter((event) => existingEvents.has(event.id)).length,
+    events: upcoming.map((event) => ({
       id: event.id,
       title: event.title,
       startTime: event.start_time,
       endTime: event.end_time,
       gameMode: event.game_mode,
+      gameRuleset: event.game_ruleset,
+      tournamentSeries: event.tournament_series,
       teamFormat: event.team_format,
       tournamentType: event.tournament_type,
       category: event.category,
       warnings: event.review_warnings,
-      willUpdate: plan.importable.includes(event) && existingEvents.has(event.id),
-      ...getMhtEventTimeChanges(event, existingEvents.get(event.id) ?? null),
+      willUpdate: importable.includes(event) && existingEvents.has(event.id),
+      ...getMhtEventChanges(event, existingEvents.get(event.id) ?? null),
     })),
     issues: schedule.issues.map((issue) => ({
+      id: issue.id ?? null,
       title: issue.title ?? null,
       errors: issue.errors,
     })),
     schedule,
-    importableEvents: plan.importable,
+    importableEvents: importable,
     skippedPastCount: plan.skippedPastCount,
   };
 }
+
+export function createAdminImportRouter(options: {
+  scheduleParser?: typeof parseSchedule;
+} = {}): IRouter {
+  const router: IRouter = Router();
+  const scheduleParser = options.scheduleParser ?? parseSchedule;
 
 router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
   const user = await resolveSignedInUser(req);
@@ -200,14 +323,131 @@ router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
 });
 
 router.post(
+  "/v1/admin/events/tournament-type/preview",
+  requireImportAdmin,
+  async (req, res): Promise<void> => {
+    const parsed = tournamentTypePreviewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Bitte gib eine Termin-ID und eine erlaubte neue Turnierart an.",
+      });
+      return;
+    }
+
+    try {
+      const event = await getEventTournamentType(parsed.data.eventId);
+      if (!event) {
+        res.status(404).json({ error: "Der gespeicherte Termin wurde nicht gefunden." });
+        return;
+      }
+      if (event.tournament_type === parsed.data.tournamentType) {
+        res.status(400).json({ error: "Der Termin hat bereits diese Turnierart." });
+        return;
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        eventId: event.id,
+        title: event.title,
+        previousTournamentType: event.tournament_type,
+        tournamentType: parsed.data.tournamentType,
+      });
+    } catch (error) {
+      req.log.error({ err: error }, "Could not preview tournament type correction");
+      res.status(503).json({ error: "Die Turnierart kann gerade nicht geprüft werden." });
+    }
+  },
+);
+
+router.patch(
+  "/v1/admin/events/tournament-type",
+  requireImportAdmin,
+  async (req, res): Promise<void> => {
+    const parsed = tournamentTypeUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Bitte gib eine Termin-ID, den angezeigten bisherigen Wert und eine erlaubte neue Turnierart an.",
+      });
+      return;
+    }
+    const { eventId, expectedTournamentType, tournamentType } = parsed.data;
+    if (expectedTournamentType === tournamentType) {
+      res.status(400).json({ error: "Die neue Turnierart muss sich vom bisherigen Wert unterscheiden." });
+      return;
+    }
+
+    try {
+      const updated = await updateEventTournamentType({
+        eventId,
+        expectedTournamentType,
+        tournamentType,
+        adminUserId: (req as ImportAdminRequest).importAdminUser!.id,
+        adminEmail: (req as ImportAdminRequest).importAdminUser!.email!,
+      });
+      if (!updated) {
+        res.status(409).json({
+          error: "Der Termin wurde inzwischen geändert oder gelöscht. Bitte lade die Vorschau erneut.",
+        });
+        return;
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        eventId,
+        previousTournamentType: expectedTournamentType,
+        tournamentType,
+      });
+    } catch (error) {
+      if (error instanceof TournamentTypeCorrectionLogError) {
+        req.log.error({ err: error }, "Could not save tournament type correction and its audit log");
+        res.status(503).json({
+          error: "Die Turnierart wurde nicht geändert, weil das Änderungsprotokoll nicht gespeichert werden konnte. Bitte versuche es später erneut.",
+        });
+        return;
+      }
+      if (error instanceof TournamentTypeCorrectionError) {
+        req.log.error({ err: error }, "Could not save tournament type correction");
+      } else {
+        req.log.error({ err: error }, "Unexpected tournament type correction failure");
+      }
+      res.status(503).json({ error: "Die Turnierart konnte gerade nicht gespeichert werden." });
+    }
+  },
+);
+
+router.get(
+  "/v1/admin/events/tournament-type/history",
+  requireImportAdmin,
+  async (req, res): Promise<void> => {
+    try {
+      const entries = await listRecentTournamentTypeCorrections(
+        TOURNAMENT_TYPE_CORRECTION_HISTORY_LIMIT,
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ entries });
+    } catch (error) {
+      req.log.error({ err: error }, "Could not load tournament type correction history");
+      res.status(503).json({
+        error: "Das Änderungsprotokoll für Turnierarten kann gerade nicht geladen werden.",
+      });
+    }
+  },
+);
+
+router.post(
   "/v1/admin/events/import/preview",
   requireImportAdmin,
   uploadText,
   async (req, res, next): Promise<void> => {
     const sourceText = parseUploadBody(req, res);
     if (sourceText === null) return;
+    const dateRangeResult = parseImportDateRange(req);
+    if (dateRangeResult.error) {
+      res.status(400).json({ error: dateRangeResult.error });
+      return;
+    }
     try {
-      const preview = await buildPreview(sourceText);
+      const preview = await buildPreview(sourceText, dateRangeResult.range, scheduleParser);
       const { schedule: _schedule, importableEvents: _events, skippedPastCount: _skipped, ...response } = preview;
       res.json(response);
     } catch (error) {
@@ -230,9 +470,14 @@ router.post(
   async (req, res): Promise<void> => {
     const sourceText = parseUploadBody(req, res);
     if (sourceText === null) return;
+    const dateRangeResult = parseImportDateRange(req);
+    if (dateRangeResult.error) {
+      res.status(400).json({ error: dateRangeResult.error });
+      return;
+    }
 
     try {
-      const preview = await buildPreview(sourceText);
+      const preview = await buildPreview(sourceText, dateRangeResult.range, scheduleParser);
       if (!preview.schedule.snapshotAt) {
         res.status(400).json({ error: "Der Snapshot-Zeitpunkt fehlt. Diese Datei kann nicht importiert werden." });
         return;
@@ -241,38 +486,72 @@ router.post(
         res.status(400).json({ error: "Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren." });
         return;
       }
+      if (!preview.startDate || !preview.endDate) {
+        res.status(400).json({ error: "Der Importzeitraum fehlt. Bitte prüfe die Vorschau erneut." });
+        return;
+      }
+      if (rejectUnconfirmedStaleSnapshot(req, res, preview.schedule.snapshotAt)) return;
 
-      const existingEvents = await findExistingEvents(preview.importableEvents.map((event) => event.id));
-      await upsertMhtEvents(preview.importableEvents);
-      const insertedCount = preview.importableEvents.filter((event) => !existingEvents.has(event.id)).length;
-      const updatedCount = preview.importableEvents.length - insertedCount;
       const adminUser = (req as ImportAdminRequest).importAdminUser;
       if (!adminUser?.email) {
         throw new Error("Die Admin-Anmeldung enthält keine Konto-E-Mail-Adresse.");
       }
-      const skippedCount = preview.warningCount + preview.skippedPastCount;
-      await recordMhtImportHistory({
+      const skippedCounts = getMhtImportSkippedCounts({
+        warningCount: preview.warningCount,
+        skippedPastCount: preview.skippedPastCount,
+        invalidCount: preview.invalidCount,
+      });
+      const skippedCards = [
+        ...preview.events
+          .filter((event) => event.warnings.length > 0)
+          .map((event) => ({
+            id: event.id,
+            title: event.title,
+            reason: event.warnings.join(" "),
+          })),
+        ...preview.schedule.events
+          .filter((event) => Date.parse(event.start_time) < Date.parse(preview.schedule.snapshotAt!))
+          .map((event) => ({
+            id: event.id,
+            title: event.title,
+            reason: "Der Termin lag bereits vor dem Snapshot-Zeitpunkt.",
+          })),
+        ...preview.issues.map((issue) => ({
+          id: issue.id,
+          title: issue.title,
+          reason: issue.errors.join(" "),
+        })),
+      ];
+      const committed = await commitMhtImport(preview.importableEvents, {
         adminUserId: adminUser.id,
         adminEmail: adminUser.email,
         sourceHint: getSourceHint(preview.sourceUrl),
-        insertedCount,
-        updatedCount,
-        skippedCount,
+        startDate: preview.startDate,
+        endDate: preview.endDate,
+        skippedCount: skippedCounts.skippedCount,
+        skippedWarningCount: skippedCounts.skippedWarningCount,
+        skippedPastCount: skippedCounts.skippedPastCount,
+        skippedInvalidCount: skippedCounts.skippedInvalidCount,
+        skippedCards,
       });
 
       res.json({
         importedCount: preview.importableEvents.length,
-        insertedCount,
-        updatedCount,
-        skippedWarningCount: preview.warningCount,
-        skippedPastCount: preview.skippedPastCount,
-        skippedCount,
+        insertedCount: committed.insertedCount,
+        updatedCount: committed.updatedCount,
+        ...skippedCounts,
       });
     } catch (error) {
       req.log.error("MHT schedule import failed");
-      if (error instanceof ImportHistoryWriteError) {
+      if (error instanceof EventMetadataMigrationRequiredError) {
         res.status(503).json({
-          error: "Die Termine wurden gespeichert, aber der Historieneintrag fehlt. Bitte wende dich an die Administration, bevor du erneut importierst.",
+          error: "Die Datenbank ist noch nicht für Turnierserie und Regelwerk migriert. Wende die neue Supabase-Migration an und wiederhole den Import.",
+        });
+        return;
+      }
+      if (error instanceof MhtImportTransactionError) {
+        res.status(503).json({
+          error: "Der Import wurde nicht gespeichert. Es wurden keine Termine oder Historieneinträge übernommen.",
         });
         return;
       }
@@ -294,4 +573,7 @@ router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, re
   }
 });
 
-export default router;
+  return router;
+}
+
+export default createAdminImportRouter();

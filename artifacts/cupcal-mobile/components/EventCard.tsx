@@ -1,8 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import type { TournamentEvent } from '@/data/events';
 import { promptAccountSignIn } from '@/services/accountSignInPrompt';
@@ -18,6 +18,7 @@ interface EventCardProps {
 export function EventCard({ event, isBookmarked, onBookmarkToggle }: EventCardProps) {
   const colors = useColors();
   const { authReady, isAuthenticated } = useCupCal();
+  const bookmarkRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const [now, setNow] = useState(() => Date.now());
   const start = new Date(event.startTime);
   const dateLabel = new Intl.DateTimeFormat('de-DE', {
@@ -60,28 +61,49 @@ export function EventCard({ event, isBookmarked, onBookmarkToggle }: EventCardPr
           <Text style={[styles.meta, { color: colors.mutedForeground }]}>{event.region}</Text>
         </View>
         <View style={styles.tagRow}>
-          <Text style={[styles.tag, { color: colors.secondaryForeground, backgroundColor: colors.secondary }]}>
-            {event.gameMode}
+          <Text
+            accessibilityLabel={`Turnierregelwerk: ${event.gameRuleset ?? event.gameMode}`}
+            style={[styles.tag, { color: colors.secondaryForeground, backgroundColor: colors.secondary }]}
+          >
+            {event.gameRuleset ?? event.gameMode}
           </Text>
+          {event.tournamentSeries ? (
+            <Text
+              accessibilityLabel={`Turnierserie: ${event.tournamentSeries}`}
+              style={[styles.tag, { color: colors.secondaryForeground, backgroundColor: colors.secondary }]}
+            >
+              {event.tournamentSeries}
+            </Text>
+          ) : null}
           <Text style={[styles.tag, { color: colors.secondaryForeground, backgroundColor: colors.secondary }]}>
             {event.teamFormat}
           </Text>
         </View>
       </Pressable>
       <Pressable
+        ref={bookmarkRef}
         accessibilityRole="button"
         accessibilityLabel={
           !authReady
-            ? 'Anmeldung wird geprüft'
+            ? `${event.title}, Anmeldung wird geprüft`
             : isAuthenticated
-              ? isBookmarked ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'
-              : 'Zum Speichern anmelden'
+              ? `${event.title}, ${isBookmarked ? 'Aus Merkliste entfernen' : 'In Merkliste speichern'}`
+              : `${event.title}, Zum Speichern anmelden`
         }
+        accessibilityState={{
+          disabled: !authReady,
+          busy: !authReady,
+          selected: isAuthenticated && isBookmarked,
+        }}
         testID={`bookmark-${event.id}`}
+        disabled={!authReady}
         onPress={() => {
-          if (!authReady) return;
           if (!isAuthenticated) {
-            promptAccountSignIn();
+            promptAccountSignIn(event.title, () => {
+              if (bookmarkRef.current) {
+                AccessibilityInfo.sendAccessibilityEvent(bookmarkRef.current, 'focus');
+              }
+            });
             return;
           }
           void Haptics.selectionAsync();
@@ -127,7 +149,7 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
   meta: { fontSize: 12, fontWeight: '500' },
   dot: { width: 3, height: 3, borderRadius: 2 },
-  tagRow: { flexDirection: 'row', gap: 7 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   tag: { fontSize: 11, fontWeight: '600', borderRadius: 6, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 5 },
   bookmark: {
     width: 48,
