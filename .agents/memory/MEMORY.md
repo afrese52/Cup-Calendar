@@ -1,6 +1,7 @@
 - [Expo-Vorschau-Timing](expo-preview-timing.md) — Screenshots direkt nach einem Expo-Neustart können vor dem ersten Web-Bundle leer sein.
 - [EAS- und Replit-GitHub-Zugriff](eas-github-replit-access.md) — EAS-Zugriff auf ein Repository ersetzt nicht die Replit-GitHub-Verbindung fürs Projekt.
 - [EAS-Android-Signaturrechte](eas-android-signing-permissions.md) — Für neue Remote-Keystores braucht der EAS-Zugriff CREATE-Rechte oder zuvor angelegte Signaturdaten.
+- [EAS-Android-JDK-Version](eas-android-jdk-version.md) — Gradle 9.4.1 scheitert mit JVM 11; die EAS-Android-Umgebung braucht Java 17 oder neuer.
 - [Expo-Go-Dateiauswahl](expo-go-file-picker.md) — Android braucht den DocumentPicker-Anzeigenamen; Legacy-Reader unterstützen nicht alle Dokumentanbieter-URIs.
 - [Expo-SQLite-Web-Fallback](expo-sqlite-web-fallback.md) — Ein Laufzeit-Platform-Check verhindert nicht, dass Metro SQLite-WASM fürs Web bündelt.
 - [Manueller CupCal-Terminimport](cupcal-manual-event-import.md) — Der Kalender erhält Termine über den freigegebenen MHT/MHTML-Import, nicht über FortniteAPI.io.
@@ -14,6 +15,7 @@
 - [Supabase-Profile für Auth-Konten](supabase-user-profiles.md) — Jedes CupCal-Auth-Konto braucht einen passenden Eintrag in `public.user_profiles`.
 - [Supabase-Migrationen für Live-Tests](supabase-live-migrations.md) — Vor Konto-Isolationstests muss das Live-Schema die lokalen Favoritenmigrationen enthalten.
 - [Supabase-CLI-Migrationstests](supabase-cli-migrations.md) — `supabase start` wendet lokale Migrationen an; `db reset` kann beim Neustart von Kong in dieser Umgebung scheitern.
+- [Supabase-Realtime-Testabos](supabase-realtime-test-subscriptions.md) — `SUBSCRIBED` kann vor aktiver Postgres-Changes-Replikation kommen; lokale E2E-Tests sollen auf die Bestätigung warten.
 - [Supabase-Passwortregel](supabase-password-policy.md) — Beim CupCal-Passwort-Reset gelten mindestens sechs Zeichen, ohne zusätzliche Zeichenklassen.
 - [Supabase-Retry-After](supabase-retry-after.md) — Die Auth-SDK-Fehler enthalten die HTTP-Header nicht; die Client-Fetch-Schicht muss die Wartezeit in den Fehlertext übernehmen.
 - [Bookmark-Zeitordnung](bookmark-clock-ordering.md) — Favoritenänderungen anhand serverseitiger Revisionen statt Gerätezeitstempeln ordnen.
@@ -28,3 +30,4 @@
 - [Turnierart-Korrekturprotokoll](tournament-type-audit-history.md) — Audit-Snapshots ohne Fremdschlüssel behalten Einträge auch nach Löschung von Termin oder Konto.
 - [Datenschutz bei Kontoauth-Fehlern](account-auth-error-privacy.md) — Unbekannte Anmelde- und Registrierungsfehler bleiben allgemein; andere Auth-Abläufe behalten ihre bisherige Diagnose.
 - [Favoriten-Sync nach Sitzungswechsel](bookmark-session-generation.md) — Asynchrone Favoritenantworten müssen an die konkrete Anmeldung gebunden und bei Kontowechsel verworfen werden.
+- [Supabase-RLS bei Löschversuchen](supabase-rls-delete-results.md) — Eine von RLS blockierte DELETE-Anfrage kann ohne Fehler null Zeilen zurückgeben; Löschwirkung und Bestand prüfen.

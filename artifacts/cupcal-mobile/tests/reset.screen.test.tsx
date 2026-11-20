@@ -323,6 +323,76 @@ test.each([
   },
 );
 
+test.each([
+  {
+    name: 'beiden leeren Feldern',
+    password: '',
+    confirmPassword: '',
+    message: 'Bitte gib dein neues Passwort ein und bestätige es.',
+  },
+  {
+    name: 'fehlendem neuen Passwort',
+    password: '',
+    confirmPassword: 'Mein-neues-Passwort-123',
+    message: 'Bitte gib dein neues Passwort ein.',
+  },
+  {
+    name: 'fehlender Passwortbestätigung',
+    password: 'Mein-neues-Passwort-123',
+    confirmPassword: '',
+    message: 'Bitte bestätige dein neues Passwort.',
+  },
+])(
+  'zeigt bei $name nach Enter die zugängliche Fehlermeldung auf iOS und Android',
+  async ({ password, confirmPassword, message }) => {
+    for (const platform of ['ios', 'android'] as const) {
+      const originalPlatformOS = Platform.OS;
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+      try {
+        const view = await render(<ResetPasswordScreen />);
+
+        await waitFor(() => expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy());
+        if (password) {
+          await fireEvent.changeText(view.getByTestId('reset-password-input'), password);
+        }
+        if (confirmPassword) {
+          await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), confirmPassword);
+        }
+        await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing', {
+          nativeEvent: { text: confirmPassword },
+        });
+
+        const errorMessage = await view.findByText(message);
+        expect(errorMessage.props.accessible).toBe(true);
+        expect(errorMessage.props.accessibilityRole).toBe(platform === 'ios' ? 'alert' : 'text');
+        expect(errorMessage.props.accessibilityLiveRegion).toBe(platform === 'android' ? 'assertive' : undefined);
+        expect(mockSaveNewPassword).not.toHaveBeenCalled();
+        await act(async () => view.unmount());
+      } finally {
+        Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+      }
+    }
+  },
+);
+
+test('aktualisiert den Fehler bei einem leeren Passwort während der Eingabe', async () => {
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+  expect(await view.findByText('Bitte gib dein neues Passwort ein und bestätige es.')).toBeTruthy();
+
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  expect(view.queryByText('Bitte gib dein neues Passwort ein und bestätige es.')).toBeNull();
+  expect(view.getByText('Bitte bestätige dein neues Passwort.')).toBeTruthy();
+
+  await fireEvent.changeText(
+    view.getByTestId('reset-password-confirm-input'),
+    'Mein-neues-Passwort-123',
+  );
+  expect(view.queryByText('Bitte bestätige dein neues Passwort.')).toBeNull();
+});
+
 test.each(['ios', 'android'] as const)(
   'verhindert das Speichern unterschiedlicher Passwörter mit zugänglicher Fehlermeldung auf %s',
   async (platform) => {
@@ -346,6 +416,22 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('blendet den Fehler unterschiedlicher Passwörter nach dem Korrigieren aus', async () => {
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Ein-anderes-Passwort-456');
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+  expect(await view.findByText('Die Passwörter stimmen nicht überein.')).toBeTruthy();
+
+  await fireEvent.changeText(
+    view.getByTestId('reset-password-confirm-input'),
+    'Mein-neues-Passwort-123',
+  );
+  expect(view.queryByText('Die Passwörter stimmen nicht überein.')).toBeNull();
+});
 
 test.each(['ios', 'android'] as const)(
   'meldet die erfolgreiche Passwortänderung unter %s als Screenreader-Status und lässt die Rückkehr zu',
@@ -613,7 +699,12 @@ test('speichert nach einer Passwort-Ablehnung beide korrigierten Eingaben erfolg
   expect(errorMessage.props.accessibilityRole).toBe(Platform.OS === 'ios' ? 'alert' : 'text');
 
   await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  expect(
+    view.queryByText('Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.'),
+  ).toBeNull();
+  expect(view.getByText('Die Passwörter stimmen nicht überein.')).toBeTruthy();
   await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  expect(view.queryByText('Die Passwörter stimmen nicht überein.')).toBeNull();
   expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
   expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
 
