@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { AccessibilityInfo, Alert, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, Dimensions, Platform, StyleSheet } from 'react-native';
 import { matchesEventFilter, sampleEvents, toLocalDateKey, type TournamentEvent } from '../data/events';
 import { EventCard } from '../components/EventCard';
 import CalendarScreen from '../app/(tabs)/index';
@@ -67,6 +67,8 @@ const mockRouterPush = (jest.requireMock('expo-router') as {
 }).router.push;
 const event = sampleEvents[0]!;
 const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(Platform, 'OS');
+const defaultWindowDimensions = Dimensions.get('window');
+const defaultScreenDimensions = Dimensions.get('screen');
 const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 
 function makeLegacyEvent(gameMode: TournamentEvent['gameMode']): TournamentEvent {
@@ -130,6 +132,10 @@ afterEach(() => {
   if (originalPlatformDescriptor) {
     Object.defineProperty(Platform, 'OS', originalPlatformDescriptor);
   }
+  Dimensions.set({
+    window: defaultWindowDimensions,
+    screen: defaultScreenDimensions,
+  });
 });
 
 test('zeigt im Kalender keinen Hinweis auf manuellen Import', async () => {
@@ -305,6 +311,64 @@ test('zeigt Reload-Serie und Zero-Build-Regelwerk getrennt auf der Kalenderkarte
   expect(view.getByText('Reload').props.accessibilityLabel).toBe('Turnierserie: Reload');
 });
 
+test.each(['android', 'ios'] as const)(
+  'Kalenderfilter haben auf %s verständliche Screenreader-Bezeichnungen und Zustände',
+  async (platform) => {
+    setPlatformOS(platform);
+    const view = await render(<CalendarScreen />);
+    const filter = view.getByTestId('calendar-filter');
+
+    expect(filter.props.accessibilityLabel).toBe(
+      'Kalenderfilter. Alle Terminarten und Spielmerkmale',
+    );
+    expect(filter.props.accessibilityState).toEqual({ expanded: false });
+
+    await fireEvent.press(filter);
+
+    expect(view.getByText('TERMINART').props.accessibilityRole).toBe('header');
+    expect(view.getByText('SPIELMERKMAL').props.accessibilityRole).toBe('header');
+    expect(view.getByTestId('calendar-filter-category-Alle Termine').props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: 'Terminart: Alle Termine',
+      accessibilityState: { selected: true },
+    });
+    expect(view.getByTestId('calendar-filter-feature-Alle Spielmerkmale').props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: 'Spielmerkmal: Alle Spielmerkmale',
+      accessibilityState: { selected: true },
+    });
+    expect(view.getByTestId('calendar-filter-reset').props).toMatchObject({
+      accessibilityLabel: 'Filter zurücksetzen',
+      accessibilityState: { disabled: true },
+    });
+
+    await fireEvent.press(view.getByTestId('calendar-filter-category-Liga'));
+    expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(true);
+    expect(view.getByTestId('calendar-filter-category-Alle Termine').props.accessibilityState.selected).toBe(false);
+
+    await fireEvent.press(view.getByTestId('calendar-filter-category-Turnier'));
+    expect(view.getByTestId('calendar-filter-category-Turnier').props.accessibilityState.selected).toBe(true);
+    expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(false);
+
+    await fireEvent.press(view.getByTestId('calendar-filter-feature-Reload'));
+    const resetButton = view.getByTestId('calendar-filter-reset');
+    expect(resetButton.props.accessibilityState.disabled).toBe(false);
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
+      'Kalenderfilter. Terminart: Turnier, Spielmerkmal: Reload',
+    );
+
+    await fireEvent.press(resetButton);
+
+    expect(view.getByTestId('calendar-filter-category-Alle Termine').props.accessibilityState.selected).toBe(true);
+    expect(view.getByTestId('calendar-filter-feature-Alle Spielmerkmale').props.accessibilityState.selected).toBe(true);
+    expect(view.getByTestId('calendar-filter-reset').props.accessibilityState.disabled).toBe(true);
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
+      'Kalenderfilter. Alle Terminarten und Spielmerkmale',
+    );
+    expect(view.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true);
+  },
+);
+
 test.each([
   ['Reload', 'Reload Liga', 'Reload Turnier', 'Zero-Build-Liga'],
   ['Zero Build', 'Zero-Build-Liga', 'Reload Liga', 'Reload Turnier'],
@@ -356,7 +420,9 @@ test.each([
     expect(view.queryByText(otherFeatureTitle)).toBeNull();
     expect(view.queryByText('Battle-Royale-Turnier')).toBeNull();
     expect(view.getByText(new RegExp(`· 1 Termin$`))).toBeTruthy();
-    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(`Filter, Liga · ${feature}`);
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
+      `Kalenderfilter. Terminart: Liga, Spielmerkmal: ${feature}`,
+    );
 
     await fireEvent.press(view.getByTestId('calendar-filter-reset'));
 
@@ -368,7 +434,9 @@ test.each([
     expect(view.getByText('Zero-Build-Liga')).toBeTruthy();
     expect(view.getByText('Battle-Royale-Turnier')).toBeTruthy();
     expect(view.getByText(new RegExp(`· 4 Termine$`))).toBeTruthy();
-    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe('Filter, Alle Termine');
+    expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
+      'Kalenderfilter. Alle Terminarten und Spielmerkmale',
+    );
   },
 );
 
@@ -455,6 +523,60 @@ test('zeigt Regelwerk und Turnierserie getrennt in den Turnierdetails', async ()
   expect(view.getByText('Zero Build')).toBeTruthy();
   expect(view.getByText('Reload')).toBeTruthy();
 });
+
+test.each(['android', 'ios'] as const)(
+  'hält Turnierdetails und Speichern bei großer Schrift auf kleinem %s-Bildschirm erreichbar',
+  async (platform) => {
+    setPlatformOS(platform);
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
+    const largeTextEvent: TournamentEvent = {
+      ...event,
+      title: 'FNCS Challenger Cup – Europäische Meisterschaft in mehreren Runden',
+      description:
+        'Teilnahmeberechtigte Teams spielen über mehrere Runden um die Qualifikation. Alle Ergebnisse und Hinweise zu den Spielzeiten bleiben in dieser ausführlichen Beschreibung enthalten.',
+      teamFormat: 'Duos',
+      gameRuleset: 'Zero Build',
+      tournamentSeries: 'Reload',
+    };
+    setAuthState(true);
+    mockContext.current.events = [largeTextEvent];
+
+    const view = await render(<EventDetailsScreen />);
+    const scrollView = view.getByTestId('event-details-scroll-view');
+    const contentStyle = StyleSheet.flatten(scrollView.props.contentContainerStyle);
+    const title = view.getByText(largeTextEvent.title);
+    const description = view.getByText(largeTextEvent.description);
+    const format = view.getByText(largeTextEvent.teamFormat);
+    const ruleset = view.getByText(largeTextEvent.gameRuleset!);
+    const series = view.getByText(largeTextEvent.tournamentSeries!);
+    const saveButton = view.getByTestId('event-save-button');
+    const saveText = view.getByText('In Merkliste speichern');
+
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+    expect(contentStyle.paddingBottom).toBeGreaterThan(0);
+    for (const text of [title, description, format, ruleset, series, saveText]) {
+      expect(text.props.allowFontScaling).toBe(true);
+      expect(text.props.numberOfLines).toBeUndefined();
+    }
+    expect(saveButton.props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: `${largeTextEvent.title}, In Merkliste speichern`,
+      accessibilityState: { disabled: false },
+    });
+    expect(StyleSheet.flatten(saveText.props.style)).toMatchObject({
+      flexShrink: 1,
+      textAlign: 'center',
+    });
+
+    await fireEvent.press(saveButton);
+    expect(mockToggleBookmark).toHaveBeenCalledWith(largeTextEvent.id);
+  },
+);
 
 test.each(['android', 'ios'] as const)(
   'Turnierdetails behalten Gäste auf der Ansicht und erlauben Speichern nach Anmeldung auf %s',
