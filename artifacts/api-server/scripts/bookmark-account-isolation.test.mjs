@@ -65,7 +65,7 @@ async function createTestAccount(admin, label, accounts) {
   assert.ifError(error);
   assert.ok(data.user, `Testkonto ${label} wurde nicht angelegt.`);
 
-  const account = { id: data.user.id, client: null, email, password };
+  const account = { id: data.user.id, client: null, email, password, deleted: false };
   accounts.push(account);
   const client = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -100,7 +100,9 @@ async function withTestAccounts(run) {
     await run(accounts[0], accounts[1]);
   } finally {
     const cleanupResults = await Promise.all(
-      accounts.map(({ id }) => admin.auth.admin.deleteUser(id)),
+      accounts
+        .filter(({ deleted }) => !deleted)
+        .map(({ id }) => admin.auth.admin.deleteUser(id)),
     );
     for (const result of cleanupResults) assert.ifError(result.error);
   }
@@ -287,6 +289,64 @@ test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
       .select("event_id");
     assert.ifError(foreignUpdate.error);
     assert.deepEqual(foreignUpdate.data, []);
+  });
+});
+
+test("Supabase-RLS verhindert die Übertragung eines Favoriten auf ein anderes Konto", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const eventA = `owner-transfer-a-${randomUUID()}`;
+    const eventB = `owner-transfer-b-${randomUUID()}`;
+
+    const [insertA, insertB] = await Promise.all([
+      accountA.client.from("user_event_bookmarks").insert({
+        user_id: accountA.id,
+        event_id: eventA,
+        is_favorite: true,
+      }),
+      accountB.client.from("user_event_bookmarks").insert({
+        user_id: accountB.id,
+        event_id: eventB,
+        is_favorite: false,
+      }),
+    ]);
+    assert.ifError(insertA.error);
+    assert.ifError(insertB.error);
+
+    const transfer = await accountA.client
+      .from("user_event_bookmarks")
+      .update({ user_id: accountB.id })
+      .eq("user_id", accountA.id)
+      .eq("event_id", eventA)
+      .select("user_id, event_id");
+    assert.ok(
+      transfer.error || transfer.data?.length === 0,
+      "Ein angemeldetes Konto darf den Favoriten nicht einem anderen Konto zuordnen.",
+    );
+
+    const [rowsA, rowsB] = await Promise.all([
+      accountA.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountA.id),
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id),
+    ]);
+    assert.ifError(rowsA.error);
+    assert.ifError(rowsB.error);
+    assert.deepEqual(rowsA.data, [{
+      user_id: accountA.id,
+      event_id: eventA,
+      is_favorite: true,
+      revision: 0,
+    }], "Konto A muss Status und Revision seines Favoriten behalten.");
+    assert.deepEqual(rowsB.data, [{
+      user_id: accountB.id,
+      event_id: eventB,
+      is_favorite: false,
+      revision: 0,
+    }], "Konto B muss Status und Revision seines Favoriten behalten.");
   });
 });
 
@@ -605,6 +665,114 @@ test("spätere RPC-Aufrufe ändern beim gemeinsamen Termin nur das eigene Konto"
     assert.ifError(afterUpdateB.error);
     assert.deepEqual(unchangedA.data, { ...initialStateA, is_favorite: false, revision: 2 });
     assert.deepEqual(afterUpdateB.data, { ...initialStateB, is_favorite: true, revision: 2 });
+  });
+});
+
+test("gleichzeitige RPC-Aufrufe ändern bestehende gemeinsame Favoriten getrennt", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `parallel-shared-update-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const sync = (account, isFavorite) => account.client.rpc(
+      "sync_user_event_bookmark",
+      {
+        p_event_id: eventId,
+        p_is_favorite: isFavorite,
+        p_updated_at: updatedAt,
+      },
+    );
+
+    const [initialA, initialB] = await Promise.all([
+      sync(accountA, true),
+      sync(accountB, false),
+    ]);
+    assert.ifError(initialA.error);
+    assert.ifError(initialB.error);
+
+    const [updateA, updateB] = await Promise.all([
+      sync(accountA, false),
+      sync(accountB, true),
+    ]);
+    assert.ifError(updateA.error);
+    assert.ifError(updateB.error);
+
+    const savedRows = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(savedRows.error);
+    assert.equal(savedRows.data?.length, 2, "Für den Termin müssen zwei Kontenzeilen bestehen bleiben.");
+    const savedByAccount = new Map(
+      savedRows.data?.map((row) => [row.user_id, row]) ?? [],
+    );
+    assert.deepEqual(
+      savedByAccount.get(accountA.id),
+      {
+        user_id: accountA.id,
+        event_id: eventId,
+        is_favorite: false,
+        revision: 2,
+      },
+      "Konto A muss seinen zuletzt gesetzten Status und eine eigene neue Revision behalten.",
+    );
+    assert.deepEqual(
+      savedByAccount.get(accountB.id),
+      {
+        user_id: accountB.id,
+        event_id: eventId,
+        is_favorite: true,
+        revision: 2,
+      },
+      "Beide Konten müssen ihren zuletzt gesetzten Status und eine eigene neue Revision behalten.",
+    );
+  });
+});
+
+test("Kontolöschung entfernt beim gemeinsamen Termin nur die eigene Favoritenzeile", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `shared-delete-event-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const [syncA, syncB] = await Promise.all([
+      accountA.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: true,
+        p_updated_at: updatedAt,
+      }),
+      accountB.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: false,
+        p_updated_at: updatedAt,
+      }),
+    ]);
+    assert.ifError(syncA.error);
+    assert.ifError(syncB.error);
+
+    const deletion = await admin.auth.admin.deleteUser(accountA.id);
+    assert.ifError(deletion.error);
+    accountA.deleted = true;
+
+    const remainingRows = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(remainingRows.error);
+    assert.deepEqual(
+      remainingRows.data,
+      [{
+        user_id: accountB.id,
+        event_id: eventId,
+        is_favorite: false,
+        revision: 1,
+      }],
+      "Beim Löschen eines Kontos muss die Zeile des anderen Kontos unverändert bleiben.",
+    );
   });
 });
 

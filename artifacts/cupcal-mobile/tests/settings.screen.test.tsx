@@ -210,9 +210,58 @@ test('öffnet die Kontoeinstellungen mit Fokus auf der Anmeldeüberschrift', asy
   mockRouteParams.focusAccount = 'true';
   const view = await openSettings();
 
-  expect(view.getByText('Bei CupCal anmelden').props.accessibilityRole).toBe('text');
+  expect(view.getByText('Bei CupCal anmelden').props.accessibilityRole).toBe('header');
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus'));
 });
+
+test.each(['ios', 'android'] as const)(
+  'fokussiert nach jedem Kontomoduswechsel die neue Überschrift auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      const view = await openSettings();
+      const transitions = [
+        {
+          press: () => fireEvent.press(view.getByTestId('auth-mode-toggle')),
+          heading: 'Konto erstellen',
+        },
+        {
+          press: () => fireEvent.press(view.getByTestId('auth-mode-toggle')),
+          heading: 'Bei CupCal anmelden',
+        },
+        {
+          press: () => fireEvent.press(view.getByTestId('forgot-password-button')),
+          heading: 'Passwort zurücksetzen',
+        },
+        {
+          press: () => fireEvent.press(view.getByTestId('auth-mode-toggle')),
+          heading: 'Bei CupCal anmelden',
+        },
+      ];
+
+      for (const transition of transitions) {
+        sendAccessibilityFocus.mockClear();
+        await transition.press();
+
+        await waitFor(() => {
+          expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1);
+        });
+        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+        expect(focusEvent).toBe('focus');
+        expect((focusTarget as { props?: { testID?: string; children?: string; accessibilityRole?: string } })
+          .props).toMatchObject({
+          testID: 'account-session-status',
+          children: transition.heading,
+          accessibilityRole: 'header',
+        });
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test.each([
   ['Anmeldung', 'sign-in'],
@@ -225,6 +274,7 @@ test.each([
   } else if (mode === 'forgot-password') {
     await fireEvent.press(view.getByTestId('forgot-password-button'));
   }
+  sendAccessibilityFocus.mockClear();
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
@@ -407,6 +457,7 @@ test('verschiebt den Screenreader-Fokus während einer laufenden Registrierung n
   );
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  sendAccessibilityFocus.mockClear();
   await enterCredentials(view);
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
@@ -509,6 +560,7 @@ test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Vers
   });
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  sendAccessibilityFocus.mockClear();
   await enterCredentials(view);
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
@@ -680,6 +732,7 @@ test('zeigt einen Registrierungsfehler sichtbar an', async () => {
   });
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  sendAccessibilityFocus.mockClear();
   await enterCredentials(view);
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
@@ -694,42 +747,68 @@ test('zeigt einen Registrierungsfehler sichtbar an', async () => {
 });
 
 test.each([
-  ['Anmeldung', 'sign-in'],
-  ['Registrierung', 'sign-up'],
-  ['Passwortlink', 'forgot-password'],
-] as const)('fokussiert wiederholte Fehler bei %s erneut', async (_name, mode) => {
-  const error = new Error(mode === 'sign-up' ? 'weak password' : 'Invalid login credentials');
-  if (mode === 'sign-in') {
-    auth.signInWithPassword.mockResolvedValue({ error });
-  } else if (mode === 'sign-up') {
-    auth.signUp.mockResolvedValue({ data: { session: null }, error });
-  } else {
-    auth.resetPasswordForEmail.mockResolvedValue({ error });
-  }
+  ['iOS', 'ios', 'Anmeldung', 'sign-in'],
+  ['Android', 'android', 'Anmeldung', 'sign-in'],
+  ['iOS', 'ios', 'Registrierung', 'sign-up'],
+  ['Android', 'android', 'Registrierung', 'sign-up'],
+  ['iOS', 'ios', 'Passwortlink', 'forgot-password'],
+  ['Android', 'android', 'Passwortlink', 'forgot-password'],
+] as const)(
+  '%s fokussiert wiederholte Fehler bei %s erneut, ohne das Ziel zu wechseln',
+  async (_platformName, platform, _flowName, mode) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
 
-  const view = await openSettings();
-  if (mode === 'sign-up') {
-    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
-    await enterCredentials(view);
-  } else if (mode === 'forgot-password') {
-    await fireEvent.press(view.getByTestId('forgot-password-button'));
-    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
-  } else {
-    await enterCredentials(view);
-  }
+    try {
+      const error = new Error(mode === 'sign-up' ? 'weak password' : 'Invalid login credentials');
+      if (mode === 'sign-in') {
+        auth.signInWithPassword.mockResolvedValue({ error });
+      } else if (mode === 'sign-up') {
+        auth.signUp.mockResolvedValue({ data: { session: null }, error });
+      } else {
+        auth.resetPasswordForEmail.mockResolvedValue({ error });
+      }
 
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    await fireEvent.press(view.getByTestId('auth-submit-button'));
-    expect(await view.findByTestId('auth-error-message')).toBeTruthy();
-    await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
-    if (attempt === 1) sendAccessibilityFocus.mockClear();
-  }
+      const view = await openSettings();
+      if (mode === 'sign-up') {
+        await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+        await enterCredentials(view);
+      } else if (mode === 'forgot-password') {
+        await fireEvent.press(view.getByTestId('forgot-password-button'));
+        await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      } else {
+        await enterCredentials(view);
+      }
+      sendAccessibilityFocus.mockClear();
 
-  expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1);
-  if (mode === 'sign-in') expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
-  if (mode === 'sign-up') expect(auth.signUp).toHaveBeenCalledTimes(2);
-  if (mode === 'forgot-password') expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
-});
+      let firstErrorText: unknown;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        await fireEvent.press(view.getByTestId('auth-submit-button'));
+        const errorMessage = await view.findByTestId('auth-error-message');
+        expect(errorMessage.props.accessible).toBe(true);
+        expect(errorMessage.props.accessibilityRole).toBe('alert');
+        expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(attempt));
+        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[attempt - 1]!;
+        expect(focusEvent).toBe('focus');
+        expect((focusTarget as { props?: { testID?: string } } | null)?.props?.testID)
+          .toBe('auth-error-message');
+        if (attempt === 1) {
+          firstErrorText = errorMessage.props.children;
+        } else {
+          expect(errorMessage.props.children).toBe(firstErrorText);
+        }
+      }
+
+      expect(sendAccessibilityFocus).toHaveBeenCalledTimes(2);
+      if (mode === 'sign-in') expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+      if (mode === 'sign-up') expect(auth.signUp).toHaveBeenCalledTimes(2);
+      if (mode === 'forgot-password') expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer anonymen Erfolgsmeldung an', async () => {
   const view = await openSettings();
@@ -895,6 +974,7 @@ test('zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungsli
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('forgot-password-button'));
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  sendAccessibilityFocus.mockClear();
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
@@ -916,6 +996,7 @@ test('sendet bei Mehrfachklicks während einer laufenden Wiederherstellung nur e
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('forgot-password-button'));
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  sendAccessibilityFocus.mockClear();
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
   await fireEvent.press(view.getByTestId('auth-submit-button'));
@@ -969,6 +1050,7 @@ test('zeigt den Ladezustand und sperrt die Schaltflächen während der Linkanfra
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('forgot-password-button'));
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  sendAccessibilityFocus.mockClear();
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
@@ -1239,7 +1321,8 @@ test.each([
       const resolvedStatus = await view.findByTestId('account-session-status');
       expect(resolvedStatus.props.children).toBe(finalStatus);
       expect(resolvedStatus.props.accessible).toBe(true);
-      expect(resolvedStatus.props.accessibilityRole).toBe('text');
+      expect(resolvedStatus.props.accessibilityRole)
+        .toBe(finalStatus === 'Bei CupCal anmelden' ? 'header' : 'text');
       expect(resolvedStatus.props.accessibilityLiveRegion).toBe(
         platform === 'android' ? 'polite' : 'none',
       );
@@ -1289,7 +1372,7 @@ test.each(['ios', 'android'] as const)(
       const signedOutStatus = view.getByTestId('account-session-status');
       expect(signedOutStatus.props.children).toBe('Bei CupCal anmelden');
       expect(signedOutStatus.props.accessible).toBe(true);
-      expect(signedOutStatus.props.accessibilityRole).toBe('text');
+      expect(signedOutStatus.props.accessibilityRole).toBe('header');
       expect(signedOutStatus.props.accessibilityLiveRegion).toBe(
         platform === 'android' ? 'polite' : 'none',
       );
