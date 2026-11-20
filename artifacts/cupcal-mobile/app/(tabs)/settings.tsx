@@ -123,6 +123,12 @@ export default function SettingsScreen() {
   const lastAnnouncedAccountStatusRef = useRef<string | null>(null);
   const hasAnnouncedSessionCheckRef = useRef(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [confirmationResendCooldownStatus, setConfirmationResendCooldownStatus] = useState<string | null>(null);
+  const isSessionStatusSuccessMessage =
+    (session !== null && authMessage === 'Du bist angemeldet.')
+    || (session === null && authMessage === 'Du bist abgemeldet.');
+  const isConfirmationResendSuccessMessage =
+    authMessage === 'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.';
   const [confirmationResendAvailableAt, setConfirmationResendAvailableAt] = useState<number | null>(null);
   const [confirmationResendClock, setConfirmationResendClock] = useState(() => Date.now());
   const [confirmationResendCooldownLoaded, setConfirmationResendCooldownLoaded] = useState(false);
@@ -184,7 +190,10 @@ export default function SettingsScreen() {
         setConfirmationResendAvailableAt(null);
         if (announcedResendCooldownCompletionRef.current !== confirmationResendAvailableAt) {
           announcedResendCooldownCompletionRef.current = confirmationResendAvailableAt;
-          if (Platform.OS !== 'web') {
+          setConfirmationResendCooldownStatus(
+            'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
+          );
+          if (Platform.OS === 'ios') {
             AccessibilityInfo.announceForAccessibility(
               'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
             );
@@ -276,7 +285,7 @@ export default function SettingsScreen() {
     if (
       !supabase
       || !isCheckingSession
-      || Platform.OS === 'web'
+      || Platform.OS !== 'ios'
       || hasAnnouncedSessionCheckRef.current
     ) return;
 
@@ -388,6 +397,7 @@ export default function SettingsScreen() {
     setSubmittingAction('resend-confirmation');
     setAuthError(null);
     setAuthMessage(null);
+    setConfirmationResendCooldownStatus(null);
     try {
       const result = await resendAccountConfirmation({
         email: confirmationResendEmail,
@@ -399,7 +409,7 @@ export default function SettingsScreen() {
         const availableAt = Date.now() + result.resendCooldownSeconds * 1000;
         setConfirmationResendAvailableAt(availableAt);
         setConfirmationResendClock(Date.now());
-        if (Platform.OS !== 'web') {
+        if (Platform.OS === 'ios') {
           const duration = result.resendCooldownSeconds === 1
             ? '1 Sekunde'
             : `${result.resendCooldownSeconds} Sekunden`;
@@ -520,7 +530,7 @@ export default function SettingsScreen() {
                 ref={accountFocusRef}
                 accessible
                 accessibilityRole="text"
-                accessibilityLiveRegion="polite"
+                accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
                 testID="account-session-status"
                 style={[styles.accountTitle, { color: colors.foreground }]}
               >
@@ -539,7 +549,7 @@ export default function SettingsScreen() {
                     accessible
                     accessibilityRole="text"
                     accessibilityLabel={`Angemeldet. ${session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}`}
-                    accessibilityLiveRegion="polite"
+                    accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
                     testID="account-session-status"
                     style={[styles.accountTitle, { color: colors.foreground }]}
                   >
@@ -692,7 +702,7 @@ export default function SettingsScreen() {
                 ref={accountFocusRef}
                 accessible
                 accessibilityRole="text"
-                accessibilityLiveRegion="polite"
+                accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
                 testID="account-session-status"
                 style={[styles.accountTitle, { color: colors.foreground }]}
               >
@@ -894,8 +904,15 @@ export default function SettingsScreen() {
             <View>
               <Text
                 accessible
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
+                accessibilityRole={
+                  isSessionStatusSuccessMessage || isConfirmationResendSuccessMessage ? 'text' : 'alert'
+                }
+                accessibilityLiveRegion={
+                  isSessionStatusSuccessMessage
+                    || (isConfirmationResendSuccessMessage && Platform.OS === 'ios')
+                    ? 'none'
+                    : 'polite'
+                }
                 testID="auth-success-message"
                 style={[styles.authNotice, { color: colors.success }]}
               >
@@ -939,6 +956,17 @@ export default function SettingsScreen() {
                 </>
               ) : null}
             </View>
+          ) : null}
+          {confirmationResendCooldownStatus ? (
+            <Text
+              accessible
+              accessibilityRole="text"
+              accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+              testID="confirmation-resend-cooldown-status"
+              style={[styles.authNotice, { color: colors.mutedForeground }]}
+            >
+              {confirmationResendCooldownStatus}
+            </Text>
           ) : null}
           {authError && session ? (
             <Text
@@ -1011,7 +1039,7 @@ const styles = StyleSheet.create({
   deleteConfirmationTitle: { fontSize: 14, fontWeight: '700' },
   deleteConfirmationCopy: { fontSize: 12, lineHeight: 18, marginTop: 6 },
   deleteConfirmButton: { minHeight: 46, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  deleteConfirmButtonText: { fontSize: 13, fontWeight: '700' },
+  deleteConfirmButtonText: { width: '100%', flexShrink: 1, textAlign: 'center', fontSize: 13, fontWeight: '700' },
   modeToggle: { minHeight: 40, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   modeToggleText: { width: '100%', flexShrink: 1, textAlign: 'center', fontSize: 12, fontWeight: '700' },
   authNotice: { fontSize: 12, lineHeight: 17, marginTop: 10 },
