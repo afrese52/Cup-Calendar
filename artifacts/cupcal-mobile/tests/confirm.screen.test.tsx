@@ -185,11 +185,15 @@ test('verarbeitet nacheinander Bestätigungslinks verschiedener Konten mit ihren
   });
 });
 
-test('verarbeitet einen wartenden neuen Link nach der verspäteten Kaltstart-URL', async () => {
+test('verarbeitet mehrere wartende Links nach der verspäteten Kaltstart-URL in Empfangsreihenfolge', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
   supabase.auth.exchangeCodeForSession.mockImplementation(async (code: string) => {
-    const userId = code === 'account-a-code' ? 'account-a' : 'account-b';
+    const userId = code === 'account-a-code'
+      ? 'account-a'
+      : code === 'account-b-code'
+        ? 'account-b'
+        : 'account-c';
     const session = { user: { id: userId } };
     mockPersistedSession = session;
     return { data: { session }, error: null };
@@ -199,6 +203,9 @@ test('verarbeitet einen wartenden neuen Link nach der verspäteten Kaltstart-URL
   await act(async () => {
     mockUrlListener.current?.({
       url: 'cupcal-android://auth/confirm?code=account-b-code&sb_flow_id=account-b-flow',
+    });
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=account-c-code&flow_id=account-c-flow',
     });
     await Promise.resolve();
   });
@@ -222,7 +229,12 @@ test('verarbeitet einen wartenden neuen Link nach der verspäteten Kaltstart-URL
       'account-b-code',
       { flowId: 'account-b-flow' },
     );
-    expect(mockPersistedSession?.user.id).toBe('account-b');
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      3,
+      'account-c-code',
+      { flowId: 'account-c-flow' },
+    );
+    expect(mockPersistedSession?.user.id).toBe('account-c');
     expect(view.getByText(
       'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
     )).toBeTruthy();
@@ -314,6 +326,31 @@ test('ändert nach dem Schließen bei verspätetem Erfolg keinen Seitenzustand',
   } finally {
     stateUpdates.restore();
   }
+});
+
+test('ignoriert die Start-URL, wenn der Bestätigungsbildschirm vorher geschlossen wurde', async () => {
+  const initialUrl = deferred<string | null>();
+  mockInitialUrlPromise.current = initialUrl.promise;
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+
+  await act(async () => view.unmount());
+  await act(async () => {
+    initialUrl.resolve(
+      'cupcal-android://auth/confirm?code=late-confirmation-code&flow_id=late-confirmation-flow',
+    );
+    await initialUrl.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
+  expect(mockPersistedSession).toBeNull();
 });
 
 test('ändert nach dem Schließen bei verspätetem Fehler keinen Seitenzustand', async () => {
