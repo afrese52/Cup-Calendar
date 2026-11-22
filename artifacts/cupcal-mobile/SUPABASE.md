@@ -217,6 +217,13 @@ beweist nicht, dass er im Projekt freigegeben ist.
 Die Tabelle beschreibt erwartete Prüfschritte, keine bestätigten Ergebnisse
 eines Tests auf physischen Geräten.
 
+**Prüfversuch am 22. November 2026:** In der Arbeitsumgebung war kein
+Android-Gerät über ADB oder den Expo-Gerätetunnel verbunden. Daher konnten
+weder eine frische Bestätigungs-Mail aus dem installierten CupCal angefordert
+noch Kaltstart, geöffnete App, natives Redirect-Ziel und PKCE-Sitzung auf einem
+echten Gerät geprüft werden. Die automatisierten Tests bestätigen weiterhin
+nur die Code-Verarbeitung; sie sind kein Nachweis für den Geräte-Rücksprung.
+
 | Plattform | Zustand vor Link-Klick | Ergebnis |
 | --- | --- | --- |
 | Android | App vollständig beendet | Bestätigungslink öffnet CupCal; Code wird gegen eine Sitzung getauscht |
@@ -249,6 +256,29 @@ Wegwerf-Konto an, prüft die Passwortgrenzen und stellt anschließend das zuvor
 gesetzte Passwort wieder her. Er akzeptiert keine Service-Role- oder Secret-
 Keys, erstellt und löscht keine Konten und läuft nicht mit dem normalen
 Testsammelbefehl.
+
+### Passwortgrenze in einer echten Wiederherstellungssitzung
+
+Für den separaten Recovery-Live-Test wird dasselbe ausschließlich dafür
+vorgesehene und markierte Wegwerf-Konto verwendet. Fordere über CupCal einen
+Passwortlink für dieses Konto an. Kopiere den noch nicht geöffneten Link aus
+der E-Mail (oder die von Supabase zurückgeleitete CupCal-Adresse mit dem
+Sitzungscode) und setze ihn ausschließlich als geschützte
+Umgebungsvariable `CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK`. Setze außerdem
+die oben genannten E-Mail-, Passwort- und öffentlichen Supabase-Variablen.
+
+Starte den isolierten Test mit:
+
+```sh
+pnpm --filter @workspace/cupcal-mobile run test:supabase-password-recovery-live
+```
+
+Der Test tauscht den echten Recovery-Link gegen eine Supabase-Sitzung,
+verifiziert, dass sie zum markierten Wegwerf-Konto gehört, weist fünf Zeichen
+zurück und setzt anschließend genau sechs Zeichen. Im `finally`-Aufräumpfad
+stellt er das Ausgangspasswort wieder her. Ein verbrauchter, abgelaufener oder
+zu einem anderen Konto gehörender Link schlägt fehl; reguläre Konten werden
+nicht verändert.
 
 Für die kontobasierte Merkliste müssen die Migrationen `0002`, `0003` und
 `0004` in dieser Reihenfolge aus `artifacts/api-server/supabase/migrations/`

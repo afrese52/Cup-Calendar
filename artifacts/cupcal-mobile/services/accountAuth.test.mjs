@@ -106,7 +106,7 @@ function createAuth(overrides = {}) {
   };
 }
 
-test('meldet mit bereinigter E-Mail erfolgreich an', async () => {
+test('bereinigt die E-Mail und lässt Passwort-Leerzeichen unverändert', async () => {
   let receivedCredentials;
   const result = await submitAccountAuth(createAuth({
     signInWithPassword: async (credentials) => {
@@ -116,15 +116,41 @@ test('meldet mit bereinigter E-Mail erfolgreich an', async () => {
   }), {
     mode: 'sign-in',
     email: '  test@example.invalid ',
-    password: 'test-password',
+    password: '  test-password  ',
     requestPasswordReset: async () => {},
   });
 
   assert.deepEqual(receivedCredentials, {
     email: 'test@example.invalid',
-    password: 'test-password',
+    password: '  test-password  ',
   });
   assert.deepEqual(result, { ok: true, message: 'Du bist angemeldet.' });
+});
+
+test('übergibt NFC- und NFD-Passwörter bei der Anmeldung unverändert', async () => {
+  const receivedPasswords = [];
+  const passwordNfc = 'é'.repeat(6);
+  const passwordNfd = 'e\u0301'.repeat(6);
+  const auth = createAuth({
+    signInWithPassword: async ({ password }) => {
+      receivedPasswords.push(password);
+      return { error: null };
+    },
+  });
+
+  for (const password of [passwordNfc, passwordNfd]) {
+    const result = await submitAccountAuth(auth, {
+      mode: 'sign-in',
+      email: 'test@example.invalid',
+      password,
+      requestPasswordReset: async () => {},
+    });
+    assert.equal(result.ok, true);
+  }
+
+  assert.notEqual(passwordNfc, passwordNfd);
+  assert.equal(passwordNfc.normalize('NFD'), passwordNfd);
+  assert.deepEqual(receivedPasswords, [passwordNfc, passwordNfd]);
 });
 
 test('lässt bestehende Konten mit einem kurzen Passwort anmelden', async () => {
@@ -146,6 +172,39 @@ test('lässt bestehende Konten mit einem kurzen Passwort anmelden', async () => 
     password: '12345',
   });
   assert.deepEqual(result, { ok: true, message: 'Du bist angemeldet.' });
+});
+
+test('übersetzt Supabase-Fehler für kurze Bestandskennwörter als Anmeldefehler', async (t) => {
+  const expectedError =
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.';
+  const cases = [
+    ['Mindestlängenmeldung', new Error('Password should be at least 6 characters')],
+    ['Supabase-Fehlercode', Object.assign(new Error('Invalid request'), { code: 'weak_password' })],
+    ['älterer Supabase-Fehlercode', Object.assign(new Error('Invalid request'), { code: 'password_too_short' })],
+  ];
+
+  for (const [name, authError] of cases) {
+    await t.test(name, async () => {
+      let receivedCredentials;
+      const result = await submitAccountAuth(createAuth({
+        signInWithPassword: async (credentials) => {
+          receivedCredentials = credentials;
+          return { error: authError };
+        },
+      }), {
+        mode: 'sign-in',
+        email: 'test@example.invalid',
+        password: '12345',
+        requestPasswordReset: async () => {},
+      });
+
+      assert.deepEqual(receivedCredentials, {
+        email: 'test@example.invalid',
+        password: '12345',
+      });
+      assert.deepEqual(result, { ok: false, error: expectedError });
+    });
+  }
 });
 
 test('zeigt einen verständlichen Fehler bei abgelehnter Anmeldung', async () => {
@@ -233,7 +292,7 @@ test('prüft die Unicode-Mindestlänge vor der Registrierung', async (t) => {
 
     assert.deepEqual(result, {
       ok: false,
-      error: 'Das Passwort muss mindestens 6 Zeichen lang sein.',
+      error: 'Das Passwort muss mindestens 6 Zeichen lang sein. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
     });
     assert.equal(called, false);
   });
@@ -259,6 +318,53 @@ test('prüft die Unicode-Mindestlänge vor der Registrierung', async (t) => {
   });
 });
 
+test('zählt zusammengesetzte Emojis bei der Registrierung nach Codepoints', async (t) => {
+  const cases = [
+    {
+      name: 'Hautfarbton-Emojis unter der Grenze',
+      password: '👍🏽👍🏽',
+      accepted: false,
+    },
+    {
+      name: 'Hautfarbton-Emojis genau an der Grenze',
+      password: '👍🏽'.repeat(3),
+      accepted: true,
+    },
+    {
+      name: 'ZWJ-Emoji unter der Grenze',
+      password: '👩‍💻',
+      accepted: false,
+    },
+    {
+      name: 'ZWJ-Emojis genau an der Grenze',
+      password: '👩‍💻'.repeat(2),
+      accepted: true,
+    },
+  ];
+
+  for (const { name, password, accepted } of cases) {
+    await t.test(name, async () => {
+      assert.equal(Array.from(password).length < 6, !accepted);
+      let receivedPassword;
+      const result = await submitAccountAuth(createAuth({
+        signUp: async ({ password: submittedPassword }) => {
+          receivedPassword = submittedPassword;
+          return { data: { session: savedSession }, error: null };
+        },
+      }), {
+        mode: 'sign-up',
+        email: 'test@example.invalid',
+        password,
+        emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+        requestPasswordReset: async () => {},
+      });
+
+      assert.equal(result.ok, accepted);
+      assert.equal(receivedPassword, accepted ? password : undefined);
+    });
+  }
+});
+
 test('weist dasselbe kurze Passwort vor der Registrierungsanfrage ab', async () => {
   let called = false;
   const result = await submitAccountAuth(createAuth({
@@ -276,7 +382,7 @@ test('weist dasselbe kurze Passwort vor der Registrierungsanfrage ab', async () 
 
   assert.deepEqual(result, {
     ok: false,
-    error: 'Das Passwort muss mindestens 6 Zeichen lang sein.',
+    error: 'Das Passwort muss mindestens 6 Zeichen lang sein. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
   });
   assert.equal(called, false);
 });

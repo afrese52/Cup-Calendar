@@ -305,6 +305,69 @@ test('weist fünf Emoji-Codepoints vor der Serveranfrage ab', async () => {
   assert.equal(recovery.isPending(), true);
 });
 
+test('zählt zusammengesetzte Emojis bei der Passwortwiederherstellung nach Codepoints', async (t) => {
+  const cases = [
+    {
+      name: 'Hautfarbton-Emojis unter der Grenze',
+      password: '👍🏽👍🏽',
+      accepted: false,
+    },
+    {
+      name: 'Hautfarbton-Emojis genau an der Grenze',
+      password: '👍🏽'.repeat(PASSWORD_MIN_LENGTH / 2),
+      accepted: true,
+    },
+    {
+      name: 'ZWJ-Emoji unter der Grenze',
+      password: '👩‍💻',
+      accepted: false,
+    },
+    {
+      name: 'ZWJ-Emojis genau an der Grenze',
+      password: '👩‍💻'.repeat(PASSWORD_MIN_LENGTH / 3),
+      accepted: true,
+    },
+  ];
+
+  for (const { name, password, accepted } of cases) {
+    await t.test(name, async () => {
+      assert.equal(Array.from(password).length < PASSWORD_MIN_LENGTH, !accepted);
+      let updatedPassword;
+      const recovery = createPasswordRecovery(createAuth({
+        updateUser: async ({ password: submittedPassword }) => {
+          updatedPassword = submittedPassword;
+          return { error: null };
+        },
+      }));
+      recovery.markRecoverySession(true);
+
+      if (accepted) {
+        await recovery.saveNewPassword(password);
+      } else {
+        await assert.rejects(
+          recovery.saveNewPassword(password),
+          new RegExp(`mindestens ${PASSWORD_MIN_LENGTH} Zeichen lang sein`, 'i'),
+        );
+      }
+
+      assert.equal(updatedPassword, accepted ? password : undefined);
+      assert.equal(recovery.isPending(), accepted ? false : true);
+    });
+  }
+});
+
+for (const [kind, password] of [
+  ['Emoji', '😀'.repeat(PASSWORD_MIN_LENGTH - 1)],
+  ['Akzentbuchstaben', 'é'.repeat(PASSWORD_MIN_LENGTH - 1)],
+]) {
+  test(`erklärt die lokale Unicode-Grenze für ${kind} verständlich`, () => {
+    assert.equal(
+      passwordLengthRequirementError(password),
+      'Das Passwort muss mindestens 6 Zeichen lang sein. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
+    );
+  });
+}
+
 test('zählt Unicode-Passwörter lokal nach Unicode-Codepoints', () => {
   const passwords = [
     { value: '😀'.repeat(5), accepted: false },
@@ -354,6 +417,26 @@ test('akzeptiert genau sechs Emoji-Codepoints beim Passwortwechsel', async () =>
 
   assert.equal(updatedPassword, password);
   assert.equal(recovery.isPending(), false);
+});
+
+test('übergibt NFC- und NFD-Passwörter beim Passwortwechsel unverändert', async () => {
+  const updatedPasswords = [];
+  const passwords = ['é'.repeat(PASSWORD_MIN_LENGTH), 'e\u0301'.repeat(PASSWORD_MIN_LENGTH)];
+
+  for (const password of passwords) {
+    const recovery = createPasswordRecovery(createAuth({
+      updateUser: async ({ password: receivedPassword }) => {
+        updatedPasswords.push(receivedPassword);
+        return { error: null };
+      },
+    }));
+    recovery.markRecoverySession(true);
+    await recovery.saveNewPassword(password);
+  }
+
+  assert.notEqual(passwords[0], passwords[1]);
+  assert.equal(passwords[0].normalize('NFD'), passwords[1]);
+  assert.deepEqual(updatedPasswords, passwords);
 });
 
 test('erlaubt nur den einmaligen Passwortwechsel mit aktueller Sitzung', async () => {
@@ -933,6 +1016,250 @@ test(
           await testClient.auth.signOut();
         }
       } finally {
+        await testClient.auth.dispose();
+      }
+    }
+  },
+);
+
+test(
+  'prüft die Unterscheidung von NFC- und NFD-Passwörtern mit einem entbehrlichen Supabase-Konto',
+  { skip: !livePasswordTestEnabled },
+  async () => {
+    const supabaseUrl = (
+      process.env.SUPABASE_URL ??
+      process.env.EXPO_PUBLIC_SUPABASE_URL ??
+      ''
+    ).trim();
+    const publishableKey =
+      process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_ANON_KEY;
+    const email = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim();
+    const initialPassword = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD;
+    const missingEnv = [
+      !supabaseUrl && 'SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL',
+      !email && 'CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL',
+      !initialPassword && 'CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD',
+      !publishableKey?.trim() && 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY',
+    ].filter(Boolean);
+    assert.deepEqual(
+      missingEnv,
+      [],
+      `Für den opt-in Live-Test fehlen: ${missingEnv.join(', ')}`,
+    );
+    assert.equal(
+      isPrivilegedSupabaseKey(publishableKey.trim()),
+      false,
+      'Der Live-Test akzeptiert ausschließlich einen öffentlichen Publishable- oder Anon-Key, keinen Service-Role- oder Secret-Key.',
+    );
+
+    const testClient = createClient(
+      supabaseUrl,
+      publishableKey.trim(),
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    );
+    const passwordNfc = 'é'.repeat(PASSWORD_MIN_LENGTH);
+    const passwordNfd = 'e\u0301'.repeat(PASSWORD_MIN_LENGTH);
+    let disposableUserId = null;
+    let currentPassword = initialPassword;
+
+    const signInAsDisposableAccount = async (password) => {
+      const { data, error } = await testClient.auth.signInWithPassword({ email, password });
+      assert.ifError(error);
+      assert.equal(data.user?.id, disposableUserId);
+      assert.equal(data.user?.user_metadata?.cupcal_disposable_password_test, true);
+      return data;
+    };
+
+    try {
+      const { data: initialSignIn, error: initialSignInError } =
+        await testClient.auth.signInWithPassword({ email, password: initialPassword });
+      assert.ifError(initialSignInError);
+      assert.equal(
+        initialSignIn.user?.user_metadata?.cupcal_disposable_password_test,
+        true,
+        'Das angemeldete Konto ist nicht als cupcal_disposable_password_test markiert. Verwende ausschließlich ein eigens dafür angelegtes Wegwerf-Konto.',
+      );
+      disposableUserId = initialSignIn.user.id;
+
+      assert.notEqual(passwordNfc, passwordNfd);
+      assert.equal(passwordNfc.normalize('NFD'), passwordNfd);
+
+      const { error: setNfcError } = await testClient.auth.updateUser({ password: passwordNfc });
+      assert.ifError(setNfcError);
+      currentPassword = passwordNfc;
+
+      await testClient.auth.signOut();
+      await signInAsDisposableAccount(passwordNfc);
+      await testClient.auth.signOut();
+
+      const { data: nfdWithNfcPassword, error: nfdWithNfcError } =
+        await testClient.auth.signInWithPassword({ email, password: passwordNfd });
+      assert.ok(
+        nfdWithNfcError,
+        'Supabase hat NFD als Anmeldepasswort akzeptiert, obwohl das Wegwerf-Konto mit dem unterscheidbaren NFC-Wert aktualisiert wurde.',
+      );
+      assert.equal(nfdWithNfcPassword.session, null);
+
+      await signInAsDisposableAccount(passwordNfc);
+      const { error: setNfdError } = await testClient.auth.updateUser({ password: passwordNfd });
+      assert.ifError(setNfdError);
+      currentPassword = passwordNfd;
+
+      await testClient.auth.signOut();
+      await signInAsDisposableAccount(passwordNfd);
+      await testClient.auth.signOut();
+
+      const { data: nfcWithNfdPassword, error: nfcWithNfdError } =
+        await testClient.auth.signInWithPassword({ email, password: passwordNfc });
+      assert.ok(
+        nfcWithNfdError,
+        'Supabase hat NFC als Anmeldepasswort akzeptiert, obwohl das Wegwerf-Konto mit dem unterscheidbaren NFD-Wert aktualisiert wurde.',
+      );
+      assert.equal(nfcWithNfdPassword.session, null);
+    } finally {
+      try {
+        if (disposableUserId) {
+          await testClient.auth.signOut();
+          await signInAsDisposableAccount(currentPassword);
+          const { error: restoreError } = await testClient.auth.updateUser({
+            password: initialPassword,
+          });
+          assert.equal(
+            restoreError,
+            null,
+            `Das ursprüngliche Passwort des Wegwerf-Kontos konnte nicht wiederhergestellt werden${restoreError?.message ? `: ${restoreError.message}` : '.'}`,
+          );
+          await testClient.auth.signOut();
+        }
+      } finally {
+        await testClient.auth.dispose();
+      }
+    }
+  },
+);
+
+const livePasswordRecoveryTestEnabled =
+  process.env.CUPCAL_RUN_SUPABASE_PASSWORD_RECOVERY_LIVE_TEST === '1';
+
+test(
+  'prüft die Passwortgrenze in einer echten Supabase-Wiederherstellungssitzung',
+  { skip: !livePasswordRecoveryTestEnabled },
+  async () => {
+    const supabaseUrl = (
+      process.env.SUPABASE_URL ??
+      process.env.EXPO_PUBLIC_SUPABASE_URL ??
+      ''
+    ).trim();
+    const publishableKey =
+      process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_ANON_KEY;
+    const recoveryLink = process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK?.trim();
+    const missingEnv = [
+      !supabaseUrl && 'SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL',
+      !process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim() &&
+        'CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL',
+      !process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD &&
+        'CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD',
+      !recoveryLink && 'CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK',
+      !publishableKey?.trim() && 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY',
+    ].filter(Boolean);
+    assert.deepEqual(
+      missingEnv,
+      [],
+      `Für den opt-in Wiederherstellungs-Live-Test fehlen: ${missingEnv.join(', ')}`,
+    );
+    assert.equal(
+      isPrivilegedSupabaseKey(publishableKey.trim()),
+      false,
+      'Der Live-Test akzeptiert ausschließlich einen öffentlichen Publishable- oder Anon-Key, keinen Service-Role- oder Secret-Key.',
+    );
+
+    const testClient = createClient(
+      supabaseUrl,
+      publishableKey.trim(),
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    );
+    const recovery = createPasswordRecovery(testClient.auth);
+    const email = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL.trim();
+    const initialPassword = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD;
+    let disposableUserId = null;
+    let verifiedRecoveryUserId = null;
+
+    try {
+      const { data: signedIn, error: signInError } = await testClient.auth.signInWithPassword({
+        email,
+        password: initialPassword,
+      });
+      assert.ifError(signInError);
+      assert.equal(
+        signedIn.user?.user_metadata?.cupcal_disposable_password_test,
+        true,
+        'Das angemeldete Konto ist nicht als cupcal_disposable_password_test markiert. Verwende ausschließlich ein eigens dafür angelegtes Wegwerf-Konto.',
+      );
+      disposableUserId = signedIn.user.id;
+
+      const parsedLink = new URL(recoveryLink);
+      const query = parsedLink.searchParams;
+      const fragment = new URLSearchParams(parsedLink.hash.replace(/^#/, ''));
+      const getParameter = (name) => query.get(name) ?? fragment.get(name);
+      const token = getParameter('token_hash') ?? getParameter('token');
+      const linkType = getParameter('type');
+
+      await testClient.auth.signOut();
+
+      if (token && linkType === 'recovery') {
+        const { error } = await testClient.auth.verifyOtp({
+          token_hash: token,
+          type: 'recovery',
+        });
+        assert.ifError(error);
+        recovery.markRecoverySession(true);
+      } else {
+        assert.equal(
+          await recovery.handlePasswordResetUrl(recoveryLink),
+          true,
+          'Der Link muss ein echter Recovery-Link aus Supabase oder eine CupCal-Wiederherstellungsadresse mit Sitzungscode sein.',
+        );
+      }
+
+      const { data: recoverySession, error: sessionError } = await testClient.auth.getSession();
+      assert.ifError(sessionError);
+      assert.ok(recoverySession.session, 'Der Wiederherstellungslink hat keine Sitzung erzeugt.');
+      assert.equal(
+        recoverySession.session.user.id,
+        disposableUserId,
+        'Der Wiederherstellungslink gehört nicht zum markierten Wegwerf-Konto.',
+      );
+      verifiedRecoveryUserId = recoverySession.session.user.id;
+      assert.equal(recovery.isPending(), true);
+
+      await assert.rejects(
+        recovery.saveNewPassword('a'.repeat(PASSWORD_MIN_LENGTH - 1)),
+        new RegExp(`mindestens ${PASSWORD_MIN_LENGTH} Zeichen lang sein`, 'i'),
+      );
+      assert.equal(
+        recovery.isPending(),
+        true,
+        'Die Ablehnung des zu kurzen Passworts darf die echte Wiederherstellungssitzung nicht verbrauchen.',
+      );
+
+      await recovery.saveNewPassword('a'.repeat(PASSWORD_MIN_LENGTH));
+      assert.equal(recovery.isPending(), false);
+    } finally {
+      try {
+        if (verifiedRecoveryUserId && verifiedRecoveryUserId === disposableUserId) {
+          const { error } = await testClient.auth.updateUser({ password: initialPassword });
+          assert.equal(
+            error,
+            null,
+            `Das ursprüngliche Passwort des Wegwerf-Kontos konnte nicht wiederhergestellt werden${error?.message ? `: ${error.message}` : '.'}`,
+          );
+        }
+      } finally {
+        await testClient.auth.signOut();
         await testClient.auth.dispose();
       }
     }
