@@ -933,6 +933,86 @@ test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer an
   });
 });
 
+test.each(['ios', 'android'] as const)(
+  'benennt Eingabe, Linkanfrage und Zurück für Screenreader auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+
+      const emailInput = view.getByTestId('auth-email-input');
+      const requestButton = view.getByTestId('auth-submit-button');
+      const backButton = view.getByTestId('auth-mode-toggle');
+
+      expect(emailInput.props.accessibilityLabel).toBe('E-Mail-Adresse');
+      expect(emailInput.props.accessibilityHint).toBe(
+        'Gib die E-Mail-Adresse für den Wiederherstellungslink ein.',
+      );
+      expect(requestButton.props.accessibilityRole).toBe('button');
+      expect(requestButton.props.accessibilityLabel).toBe('Link anfordern');
+      expect(requestButton.props.accessibilityHint).toBe(
+        'Sendet einen Link an die angegebene E-Mail-Adresse.',
+      );
+      expect(requestButton.props.accessibilityState).toMatchObject({
+        disabled: false,
+        busy: false,
+      });
+      expect(backButton.props.accessibilityRole).toBe('button');
+      expect(backButton.props.accessibilityLabel).toBe('Zurück zur Anmeldung');
+      expect(backButton.props.accessibilityHint).toBe('Kehrt zur Anmeldung zurück.');
+      expect(backButton.props.accessibilityState?.disabled).not.toBe(true);
+
+      sendAccessibilityFocus.mockClear();
+      await fireEvent.press(backButton);
+      expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+      await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+      const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+      expect(focusEvent).toBe('focus');
+      expect((focusTarget as { props?: { children?: string; testID?: string } }).props)
+        .toMatchObject({
+          children: 'Bei CupCal anmelden',
+          testID: 'account-session-status',
+        });
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'meldet den erfolgreichen Wiederherstellungsversand auf %s an, ohne den Fokus zu verschieben',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const successMessage = await view.findByTestId('auth-success-message');
+      expect(successMessage.props.accessible).toBe(true);
+      expect(successMessage.props.accessibilityRole).toBe('alert');
+      expect(successMessage.props.accessibilityLiveRegion).toBe('polite');
+      expect(successMessage.props.children).toContain(
+        'erhältst du in Kürze einen Wiederherstellungslink.',
+      );
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+      expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Link anfordern');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('öffnet nach einem abgelaufenen Reset direkt die Linkanfrage und sendet an die Reset-Rücksprungadresse', async () => {
   mockRouteParams.authMode = 'forgot-password';
   mockRouteParams.focusAccount = 'true';
@@ -964,6 +1044,67 @@ test('zeigt im direkt geöffneten Wiederherstellungsmodus den Fehler einer neuen
   expect(errorMessage.props.children).toBe(
     'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
   );
+});
+
+test('hält Wiederherstellungsfehler und Aktionen bei 200 Prozent Schrift auf kleinem Display lesbar', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+  mockRouteParams.authMode = 'forgot-password';
+  auth.resetPasswordForEmail.mockResolvedValue({
+    error: new Error('Email rate limit exceeded'),
+  });
+
+  const view = await openSettings();
+  const scrollView = view.getByTestId('settings-scroll-view');
+  const compactScreen = within(scrollView);
+  await fireEvent.changeText(compactScreen.getByTestId('auth-email-input'), 'test@example.invalid');
+  await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+
+  const errorMessage = await compactScreen.findByTestId('auth-error-message');
+  const emailInput = compactScreen.getByTestId('auth-email-input');
+  const submitButton = compactScreen.getByTestId('auth-submit-button');
+  const submitLabel = compactScreen.getByText('Link anfordern');
+  const backButton = compactScreen.getByTestId('auth-mode-toggle');
+  const backLabel = compactScreen.getByText('Zurück zur Anmeldung');
+
+  expect(Dimensions.get('window').fontScale).toBe(2);
+  expect(scrollView.props.scrollEnabled).toBe(true);
+  expect(StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(errorMessage.props.allowFontScaling).not.toBe(false);
+  expect(errorMessage.props.numberOfLines).toBeUndefined();
+  expect(errorMessage.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(errorMessage.props.style).lineHeight).toBeUndefined();
+  expect(emailInput).toBeTruthy();
+  expect(submitButton).toBeTruthy();
+  expect(backButton).toBeTruthy();
+  expect(StyleSheet.flatten(submitLabel.props.style)).toMatchObject({
+    width: '100%',
+    flexShrink: 1,
+    textAlign: 'center',
+  });
+  expect(submitLabel.props.allowFontScaling).not.toBe(false);
+  expect(submitLabel.props.numberOfLines).toBeUndefined();
+  expect(submitLabel.props.ellipsizeMode).toBeUndefined();
+  expect(backLabel.props.allowFontScaling).not.toBe(false);
+  expect(backLabel.props.numberOfLines).toBeUndefined();
+  expect(backLabel.props.ellipsizeMode).toBeUndefined();
+
+  await fireEvent.scroll(scrollView, {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 600 },
+      contentSize: { width: compactDimensions.width, height: 1200 },
+      layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+    },
+  });
+
+  expect(compactScreen.getByTestId('auth-email-input')).toBeTruthy();
+  expect(compactScreen.getByTestId('auth-error-message')).toBeTruthy();
+  expect(compactScreen.getByTestId('auth-submit-button')).toBeTruthy();
+  expect(compactScreen.getByTestId('auth-mode-toggle')).toBeTruthy();
 });
 
 test('hält Eingabe, Rückmeldung und Zurück-Aktion auf kleinem Display erreichbar', async () => {
