@@ -120,6 +120,7 @@ export default function SettingsScreen() {
   const [submittingAction, setSubmittingAction] = useState<AuthAction | null>(null);
   const isSubmittingAuthRef = useRef(false);
   const isRequestingRecoveryRef = useRef(false);
+  const recoveryEmailRevisionRef = useRef(0);
   const isResendingConfirmationRef = useRef(false);
   const isRequestingAccountDeletionRef = useRef(false);
   const isSubmittingAuth = submittingAction !== null;
@@ -130,7 +131,12 @@ export default function SettingsScreen() {
   const accountFocusRef = useRef<React.ComponentRef<typeof Text>>(null);
   const lastAnnouncedAccountStatusRef = useRef<string | null>(null);
   const hasAnnouncedSessionCheckRef = useRef(false);
-  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const recoverySuccessEmailRef = useRef<string | null>(null);
+  const [authMessage, setAuthMessageState] = useState<string | null>(null);
+  const setAuthMessage = (message: string | null, recoveryEmail: string | null = null) => {
+    recoverySuccessEmailRef.current = message === null ? null : recoveryEmail;
+    setAuthMessageState(message);
+  };
   const [confirmationResendCooldownStatus, setConfirmationResendCooldownStatus] = useState<string | null>(null);
   const isSessionStatusSuccessMessage =
     (session !== null && authMessage === 'Du bist angemeldet.')
@@ -340,6 +346,7 @@ export default function SettingsScreen() {
 
     const normalizedEmail = email.trim();
     const submittedMode = authMode;
+    const submittedRecoveryEmailRevision = recoveryEmailRevisionRef.current;
     if (!normalizedEmail || (authMode !== 'forgot-password' && !password)) {
       reportAuthError(
         authMode === 'forgot-password'
@@ -359,12 +366,16 @@ export default function SettingsScreen() {
     setRegistrationConfirmationEmail(null);
     try {
       const result = await submitAccountAuth(supabase.auth, {
-        mode: authMode,
+        mode: submittedMode,
         email: normalizedEmail,
         password,
         emailConfirmationRedirectTo: getEmailConfirmationRedirectUrl(),
         requestPasswordReset,
       });
+      if (
+        submittedMode === 'forgot-password'
+        && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
+      ) return;
       if (submittedMode === 'sign-up' && sessionRef.current) {
         setAuthMessage('Du bist angemeldet.');
         setRegistrationConfirmationEmail(null);
@@ -373,7 +384,10 @@ export default function SettingsScreen() {
         return;
       }
       if (result.ok) {
-        setAuthMessage(result.message);
+        setAuthMessage(
+          result.message,
+          submittedMode === 'forgot-password' ? normalizedEmail : null,
+        );
         if (result.emailConfirmationRequired) {
           setRegistrationConfirmationEmail(normalizedEmail);
           try {
@@ -383,7 +397,7 @@ export default function SettingsScreen() {
               'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht gespeichert werden.',
             );
           }
-        } else if (authMode === 'sign-up') {
+        } else if (submittedMode === 'sign-up') {
           setRegistrationConfirmationEmail(null);
           try {
             await clearPendingAccountConfirmationEmail();
@@ -401,6 +415,10 @@ export default function SettingsScreen() {
         );
       }
     } catch (error) {
+      if (
+        submittedMode === 'forgot-password'
+        && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
+      ) return;
       reportAuthError(friendlyAuthError(
         error,
         submittedMode === 'sign-up'
@@ -754,13 +772,11 @@ export default function SettingsScreen() {
               <TextInput
                 accessibilityLabel="E-Mail-Adresse"
                 accessibilityHint={
-                  isRequestingRecoveryRef.current
-                    ? 'Die Adresse kann während der Linkanfrage nicht geändert werden.'
-                    : authMode === 'forgot-password'
-                      ? 'Gib die E-Mail-Adresse für den Wiederherstellungslink ein.'
-                      : 'Gib die E-Mail-Adresse für dein CupCal-Konto ein.'
+                  authMode === 'forgot-password'
+                    ? 'Gib die E-Mail-Adresse für den Wiederherstellungslink ein.'
+                    : 'Gib die E-Mail-Adresse für dein CupCal-Konto ein.'
                 }
-                editable={!isRequestingRecoveryRef.current}
+                editable
                 testID="auth-email-input"
                 autoCapitalize="none"
                 autoComplete="email"
@@ -773,8 +789,20 @@ export default function SettingsScreen() {
                 textContentType="emailAddress"
                 value={email}
                 onChangeText={(nextEmail) => {
-                  if (isRequestingRecoveryRef.current) return;
+                  if (
+                    authMode === 'forgot-password'
+                    && isRequestingRecoveryRef.current
+                  ) {
+                    recoveryEmailRevisionRef.current += 1;
+                  }
                   setEmail(nextEmail);
+                  if (
+                    authMode === 'forgot-password'
+                    && recoverySuccessEmailRef.current !== null
+                    && nextEmail.trim() !== recoverySuccessEmailRef.current
+                  ) {
+                    setAuthMessage(null);
+                  }
                   const failedRecoveryEmail = recoveryErrorEmailRef.current;
                   if (
                     authMode === 'forgot-password'
@@ -948,6 +976,7 @@ export default function SettingsScreen() {
                 testID="auth-mode-toggle"
                 disabled={isSubmittingAuth}
                 onPress={() => {
+                  if (isSubmittingAuthRef.current) return;
                   setAuthMode(authMode === 'forgot-password' || authMode === 'sign-up' ? 'sign-in' : 'sign-up');
                   setAuthError(null);
                   setAuthMessage(null);
