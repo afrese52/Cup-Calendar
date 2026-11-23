@@ -220,6 +220,15 @@ test('öffnet die Kontoeinstellungen mit Fokus auf der Anmeldeüberschrift', asy
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus'));
 });
 
+test('zeigt die Datenschutzerklärung und den öffentlichen Löschweg in den Einstellungen', async () => {
+  const view = await render(<SettingsScreen />);
+
+  expect(view.getByText('Datenschutzerklärung')).toBeTruthy();
+  expect(view.getByText('Verarbeitung, Speicherfristen und deine Rechte.')).toBeTruthy();
+  expect(view.getByText('Konto löschen')).toBeTruthy();
+  expect(view.getByText('Öffnet den Web-Löschweg und die Bestätigung per E-Mail.')).toBeTruthy();
+});
+
 test.each(['ios', 'android'] as const)(
   'fokussiert nach jedem Kontomoduswechsel die neue Überschrift auf %s',
   async (platform) => {
@@ -1572,7 +1581,11 @@ test('ermöglicht nach einem fehlgeschlagenen Wiederherstellungsversand einen ne
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
   expect(await view.findByTestId('auth-error-message')).toBeTruthy();
-  expect(view.getByTestId('auth-email-input').props.value).toBe('  test@example.invalid  ');
+  const emailInputAfterFailure = view.getByTestId('auth-email-input');
+  expect(emailInputAfterFailure.props.editable).toBe(true);
+  expect(emailInputAfterFailure.props.value).toBe('  test@example.invalid  ');
+  await fireEvent.changeText(emailInputAfterFailure, 'corrected@example.invalid');
+  expect(view.getByTestId('auth-email-input').props.value).toBe('corrected@example.invalid');
   expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
     disabled: false,
     busy: false,
@@ -1587,7 +1600,7 @@ test('ermöglicht nach einem fehlgeschlagenen Wiederherstellungsversand einen ne
   expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, 'test@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });
-  expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'test@example.invalid', {
+  expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'corrected@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });
 });
