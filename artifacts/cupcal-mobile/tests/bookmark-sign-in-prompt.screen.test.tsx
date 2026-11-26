@@ -1,7 +1,8 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, Alert, Dimensions, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Dimensions, Platform, StyleSheet } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 import { matchesEventFilter, sampleEvents, toLocalDateKey, type TournamentEvent } from '../data/events';
 import { EventCard } from '../components/EventCard';
 import CalendarScreen from '../app/(tabs)/index';
@@ -14,7 +15,9 @@ const mockContext: { current: Record<string, any> } = { current: {} };
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn() }));
 jest.mock('../services/calendarRegionPreference', () => ({
+  hasSeenLocationDisclosure: jest.fn(async () => true),
   loadCalendarRegionPreference: jest.fn(async () => null),
+  saveLocationDisclosureShown: jest.fn(async () => undefined),
   saveCalendarRegionPreference: jest.fn(async () => undefined),
 }));
 jest.mock('../services/deviceRegion', () => ({
@@ -81,7 +84,9 @@ const mockRouterPush = (jest.requireMock('expo-router') as {
   router: { push: jest.Mock };
 }).router.push;
 const mockRegionPreference = jest.requireMock('../services/calendarRegionPreference') as {
+  hasSeenLocationDisclosure: jest.Mock;
   loadCalendarRegionPreference: jest.Mock;
+  saveLocationDisclosureShown: jest.Mock;
   saveCalendarRegionPreference: jest.Mock;
 };
 const mockDeviceRegion = jest.requireMock('../services/deviceRegion') as {
@@ -148,6 +153,8 @@ beforeEach(() => {
   mockRouterPush.mockReset();
   mockToggleBookmark.mockReset().mockResolvedValue(undefined);
   mockRegionPreference.loadCalendarRegionPreference.mockReset().mockResolvedValue(null as never);
+  mockRegionPreference.hasSeenLocationDisclosure.mockReset().mockResolvedValue(true as never);
+  mockRegionPreference.saveLocationDisclosureShown.mockReset().mockResolvedValue(undefined as never);
   mockRegionPreference.saveCalendarRegionPreference.mockReset().mockResolvedValue(undefined as never);
   mockDeviceRegion.resolveDeviceRegion.mockReset().mockResolvedValue({
     status: 'permission-required',
@@ -176,6 +183,38 @@ test('zeigt im Kalender keinen Hinweis auf manuellen Import', async () => {
 
   expect(view.queryByText('MANUELLER IMPORT')).toBeNull();
   expect(view.getByText('CUPCAL')).toBeTruthy();
+});
+
+test('erklärt die Standortnutzung vor der ersten Abfrage und erlaubt den manuellen Weg', async () => {
+  mockRegionPreference.hasSeenLocationDisclosure.mockResolvedValue(false as never);
+
+  const view = await render(<CalendarScreen />);
+
+  expect(view.getByText('Region automatisch auswählen?')).toBeTruthy();
+  expect(view.getByText(/Koordinaten werden weder gespeichert noch übertragen/)).toBeTruthy();
+  expect(mockDeviceRegion.resolveDeviceRegion).not.toHaveBeenCalled();
+
+  await fireEvent.press(view.getByTestId('location-disclosure-manual'));
+
+  expect(mockDeviceRegion.resolveDeviceRegion).not.toHaveBeenCalled();
+  expect(mockRegionPreference.saveLocationDisclosureShown).toHaveBeenCalledTimes(1);
+  expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledWith({
+    region: 'Alle Regionen',
+    source: 'manual',
+  });
+  expect(view.getByTestId('calendar-filter-region-EU')).toBeTruthy();
+});
+
+test('fragt den Standort erst nach Zustimmung zur Erklärung ab', async () => {
+  mockRegionPreference.hasSeenLocationDisclosure.mockResolvedValue(false as never);
+
+  const view = await render(<CalendarScreen />);
+  expect(mockDeviceRegion.resolveDeviceRegion).not.toHaveBeenCalled();
+
+  await fireEvent.press(view.getByTestId('location-disclosure-continue'));
+
+  await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'));
+  expect(mockRegionPreference.saveLocationDisclosureShown).toHaveBeenCalledTimes(1);
 });
 
 test('zeigt den nativen Favoritenspeicherfehler im Kalender', async () => {
@@ -491,6 +530,81 @@ test('setzt die Gerätestandort-Region automatisch und lässt globale Turniere s
     region: 'NAE',
     source: 'manual',
   });
+});
+
+test('aktualisiert eine automatische Region nach der Rückkehr in die App', async () => {
+  mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
+    region: 'EU',
+    source: 'automatic',
+  } as never);
+  const readyRegion = (region: 'EU' | 'NAE') => ({
+    status: 'ready',
+    region,
+    permission: {
+      granted: true,
+      status: 'granted',
+      canAskAgain: true,
+      expires: 'never',
+    },
+  });
+  mockDeviceRegion.resolveDeviceRegion
+    .mockResolvedValueOnce(readyRegion('EU') as never)
+    .mockResolvedValueOnce(readyRegion('NAE') as never);
+  let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    (eventName, listener) => {
+      if (eventName === 'change') notifyAppStateChange = listener;
+      return { remove: jest.fn() };
+    },
+  );
+
+  try {
+    const view = await render(<CalendarScreen />);
+    await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      notifyAppStateChange?.('background');
+      notifyAppStateChange?.('active');
+    });
+
+    await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2));
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    expect(view.getByText('Automatisch ermittelt · NAE')).toBeTruthy();
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+  } finally {
+    addAppStateListener.mockRestore();
+  }
+});
+
+test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', async () => {
+  mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
+    region: 'EU',
+    source: 'manual',
+  } as never);
+  let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    (eventName, listener) => {
+      if (eventName === 'change') notifyAppStateChange = listener;
+      return { remove: jest.fn() };
+    },
+  );
+
+  try {
+    const view = await render(<CalendarScreen />);
+    await waitFor(() => expect(notifyAppStateChange).toBeDefined());
+    await act(async () => {
+      notifyAppStateChange?.('background');
+      notifyAppStateChange?.('active');
+    });
+
+    expect(mockDeviceRegion.resolveDeviceRegion).not.toHaveBeenCalled();
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    expect(view.getByText('Manuell ausgewählt · EU')).toBeTruthy();
+    expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
+      .toBe(true);
+  } finally {
+    addAppStateListener.mockRestore();
+  }
 });
 
 test('lässt die Regionsauswahl bei fehlender Standortfreigabe manuell nutzbar', async () => {
