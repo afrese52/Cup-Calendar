@@ -150,6 +150,46 @@ test('tauscht den E-Mail-Bestätigungscode samt Flow-ID ein und zeigt CupCal-Erf
   expect(view.getByTestId('email-confirmation-return-button')).toBeTruthy();
 });
 
+test('verarbeitet denselben Bestätigungslink nach einem anderen Link nicht erneut', async () => {
+  const firstLink =
+    'cupcal-android://auth/confirm?code=repeat-confirmation-code&flow_id=repeat-confirmation-flow';
+  mockInitialUrl.current = firstLink;
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?error=access_denied&error_code=otp_expired',
+    });
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  });
+
+  await act(async () => {
+    mockUrlListener.current?.({ url: firstLink });
+    mockUrlListener.current?.({ url: firstLink });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+    expect(view.queryByText('Bestätigt')).toBeNull();
+    expect(view.queryByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeNull();
+  });
+});
+
 test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspeicher ohne Login-Erfolg', async () => {
   mockInitialUrl.current =
     'https://cupcal.example/auth/confirm?code=email-confirmation-code&flow_id=confirmation-flow-id';
@@ -650,6 +690,33 @@ test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async (
     supabase.auth.signOut.mock.invocationCallOrder[0],
   );
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+test('startet nach dem Schließen während des Codeaustauschs keine Kontolöschung', async () => {
+  const exchange = deferred<any>();
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
+  supabase.auth.exchangeCodeForSession.mockReturnValue(exchange.promise);
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith('one-time-code', undefined);
+  });
+
+  await act(async () => view.unmount());
+  await act(async () => {
+    exchange.resolve({
+      data: { session: { user: { id: 'account-id' } } },
+      error: null,
+    });
+    await exchange.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mockDeletionConfirm).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
 });
 
 test('meldet sich auch ab, wenn lokale Favoriten nach erfolgreicher Löschung nicht bereinigt werden können', async () => {
