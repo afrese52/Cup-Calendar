@@ -1,33 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { ArrowDown, ArrowRight, Bookmark, CalendarDays, Check, Clock3, Download, Filter, WifiOff } from 'lucide-react';
-import { trackEvent } from './lib/analytics';
-import { confirmedStoreLinks, normalizeWebsitePath, seoTopicPages } from './content/seo-pages';
+import { getAvailabilityCtaPlacement, trackAvailabilityCtaClick, trackEvent } from './lib/analytics';
+import { confirmedStoreLinks, getOfficialStoreUrl, normalizeWebsitePath, seoTopicPages } from './content/seo-pages';
 import { deletionConfirmationPage, legalPages } from './content/legal-pages';
 import { SeoTopicPageView } from './pages/seo-topic-page';
 import { LegalPageView } from './pages/legal-pages';
 
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
 const appLogo = `${import.meta.env.BASE_URL}cupcal-app-logo.webp`;
-
-function getOfficialStoreUrl(url: string | null, platform: 'android' | 'ios') {
-  if (!url) return null;
-
-  const parsedUrl = new URL(url);
-  const isOfficialListing = platform === 'android'
-    ? parsedUrl.protocol === 'https:'
-      && parsedUrl.hostname === 'play.google.com'
-      && parsedUrl.pathname === '/store/apps/details'
-      && Boolean(parsedUrl.searchParams.get('id'))
-    : parsedUrl.protocol === 'https:'
-      && parsedUrl.hostname === 'apps.apple.com'
-      && /\/app\/[^/]+\/id\d+\/?$/.test(parsedUrl.pathname);
-
-  if (!isOfficialListing) {
-    throw new Error(`Die bestätigte ${platform}-Store-URL ist keine gültige offizielle Store-Seite.`);
-  }
-
-  return parsedUrl.href;
-}
 
 const androidStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.android, 'android');
 const iosStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.ios, 'ios');
@@ -79,7 +59,12 @@ function App({ pathname }: AppProps = {}) {
           if (!section || viewedSections.current.has(section)) continue;
 
           viewedSections.current.add(section);
-          trackEvent('content_section_view', { section, page: currentPath });
+          const ctaPlacement = section === 'availability' ? getAvailabilityCtaPlacement() : undefined;
+          trackEvent('content_section_view', {
+            section,
+            page: currentPath,
+            ...(ctaPlacement ? { cta_placement: ctaPlacement } : {}),
+          });
           observer.unobserve(entry.target);
         }
       },
@@ -90,7 +75,15 @@ function App({ pathname }: AppProps = {}) {
     return () => observer.disconnect();
   }, [currentPath]);
 
-  if (topicPage) return <SeoTopicPageView page={topicPage} androidStoreUrl={androidStoreUrl} />;
+  if (topicPage) {
+    return (
+      <SeoTopicPageView
+        page={topicPage}
+        androidStoreUrl={androidStoreUrl}
+        iosStoreUrl={iosStoreUrl}
+      />
+    );
+  }
   if (legalPage) return <LegalPageView page={legalPage} />;
 
   return (
@@ -118,7 +111,7 @@ function App({ pathname }: AppProps = {}) {
           target={androidStoreUrl ? '_blank' : undefined}
           rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
           data-testid="button-download-status"
-          onClick={() => trackEvent('availability_cta_click', { placement: 'header' })}
+          onClick={() => trackAvailabilityCtaClick('header')}
         >
           <span>{androidStoreUrl ? 'Android herunterladen' : 'App-Status'}</span><ArrowRight aria-hidden="true" />
         </a>
@@ -149,7 +142,7 @@ function App({ pathname }: AppProps = {}) {
                 target={androidStoreUrl ? '_blank' : undefined}
                 rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
                 data-testid="button-availability"
-                onClick={() => trackEvent('availability_cta_click', { placement: 'hero' })}
+                onClick={() => trackAvailabilityCtaClick('hero')}
               >
                 <Download aria-hidden="true" /> {androidStoreUrl ? 'Android herunterladen' : 'Download-Status'}
               </a>
@@ -241,7 +234,11 @@ function App({ pathname }: AppProps = {}) {
             <p>
               {androidStoreUrl
                 ? 'CupCal ist jetzt offiziell bei Google Play verfügbar. Für iOS steht noch kein Veröffentlichungstermin fest.'
-                : 'CupCal ist noch nicht in den Stores verfügbar. Die Android-Veröffentlichung ist für den 30. November 2026 geplant; für iOS steht noch kein Termin fest. Offizielle Download-Links werden erst nach Betreiberfreigabe ergänzt.'}
+                : 'CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den 30. November 2026 geplant.'}
+              {' '}
+              {iosStoreUrl
+                ? 'CupCal ist jetzt im Apple App Store verfügbar.'
+                : 'Im Apple App Store ist CupCal noch nicht verfügbar; ein Veröffentlichungstermin steht noch nicht fest.'}
             </p>
           </article>
         </div>
@@ -318,7 +315,7 @@ function App({ pathname }: AppProps = {}) {
             className="button-dark"
             href="#verfuegbarkeit"
             data-testid="link-offline-info"
-            onClick={() => trackEvent('availability_cta_click', { placement: 'offline_band' })}
+            onClick={() => trackAvailabilityCtaClick('offline_band')}
           >
             CupCal kennenlernen <ArrowRight aria-hidden="true" />
           </a>
