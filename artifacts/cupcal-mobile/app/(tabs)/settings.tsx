@@ -117,10 +117,12 @@ export default function SettingsScreen() {
   const previousAuthModeRef = useRef(authMode);
   const previousRequestedAuthModeRef = useRef(requestedAuthMode);
   const [email, setEmail] = useState('');
+  const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [submittingAction, setSubmittingAction] = useState<AuthAction | null>(null);
   const isSubmittingAuthRef = useRef(false);
+  const isSigningOutRef = useRef(false);
   const isRequestingRecoveryRef = useRef(false);
   const recoveryEmailRevisionRef = useRef(0);
   const isResendingConfirmationRef = useRef(false);
@@ -384,6 +386,7 @@ export default function SettingsScreen() {
 
     isSubmittingAuthRef.current = true;
     isRequestingRecoveryRef.current = submittedMode === 'forgot-password';
+    setRegistrationRequestEmail(submittedMode === 'sign-up' ? normalizedEmail : null);
     setSubmittingAction('submit');
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
@@ -456,6 +459,7 @@ export default function SettingsScreen() {
     } finally {
       isSubmittingAuthRef.current = false;
       isRequestingRecoveryRef.current = false;
+      setRegistrationRequestEmail(null);
       setSubmittingAction(null);
     }
   };
@@ -509,8 +513,9 @@ export default function SettingsScreen() {
   };
 
   const signOut = async () => {
-    if (!supabase) return;
+    if (!supabase || isSigningOutRef.current) return;
 
+    isSigningOutRef.current = true;
     setSubmittingAction('sign-out');
     setAuthError(null);
     setAuthMessage(null);
@@ -526,6 +531,7 @@ export default function SettingsScreen() {
         reportAuthError(result.error);
       }
     } finally {
+      isSigningOutRef.current = false;
       setSubmittingAction(null);
     }
   };
@@ -881,6 +887,16 @@ export default function SettingsScreen() {
                   style={[styles.accountSubtitle, { color: colors.mutedForeground }]}
                 >
                   {PASSWORD_LENGTH_POLICY_MESSAGE}
+                </Text>
+              ) : null}
+              {registrationRequestEmail ? (
+                <Text
+                  accessibilityRole="text"
+                  accessibilityLiveRegion="polite"
+                  testID="registration-request-recipient"
+                  style={[styles.accountSubtitle, { color: colors.mutedForeground }]}
+                >
+                  Die Registrierung wird für {registrationRequestEmail} angefordert.
                 </Text>
               ) : null}
               {authError ? (

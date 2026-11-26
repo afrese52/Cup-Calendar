@@ -708,6 +708,39 @@ test('sperrt den Moduswechsel bis die verzögerte Registrierungsantwort eintriff
   expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Konto erstellen');
 });
 
+test('behält die Registrierungsadresse sichtbar, wenn das E-Mail-Feld während der Anfrage geändert wird', async () => {
+  let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
+  auth.signUp.mockImplementation(
+    () => new Promise((resolve) => { finishSignUp = resolve; }),
+  );
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await waitFor(() => expect(finishSignUp).toBeDefined());
+  expect(view.getByText('Die Registrierung wird für test@example.invalid angefordert.')).toBeTruthy();
+
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'changed@example.invalid');
+  expect(view.getByTestId('auth-email-input').props.value).toBe('changed@example.invalid');
+  expect(view.getByText('Die Registrierung wird für test@example.invalid angefordert.')).toBeTruthy();
+
+  await act(async () => finishSignUp({ data: { session: null }, error: null }));
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.queryByTestId('registration-request-recipient')).toBeNull();
+  expect(view.getByText('Der Bestätigungslink wird an test@example.invalid gesendet.')).toBeTruthy();
+  expect(view.queryByText('Der Bestätigungslink wird an changed@example.invalid gesendet.')).toBeNull();
+
+  await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
+  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+    'test@example.invalid',
+    'cupcal-test://auth/confirm',
+  );
+});
+
 test('verschiebt den Screenreader-Fokus während einer laufenden Registrierung nicht', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
@@ -1844,6 +1877,60 @@ test('zeigt den Ladezustand und sperrt die Schaltflächen während der Linkanfra
   });
 });
 
+test('sperrt den Moduswechsel bis die verzögerte Passwortlink-Antwort eintrifft', async () => {
+  let finishReset!: (result: { error: null }) => void;
+  auth.resetPasswordForEmail.mockImplementation(
+    () => new Promise((resolve) => { finishReset = resolve; }),
+  );
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+
+  const submitButton = view.getByTestId('auth-submit-button');
+  const modeToggle = view.getByTestId('auth-mode-toggle');
+  const submitClick = submitButton.props.onClick as (event: {
+    currentTarget: unknown;
+    target: unknown;
+    nativeEvent: object;
+    stopPropagation: () => void;
+  }) => void;
+  const toggleClick = modeToggle.props.onClick as (event: {
+    currentTarget: unknown;
+    target: unknown;
+    nativeEvent: object;
+    stopPropagation: () => void;
+  }) => void;
+  const clickEvent = (target: unknown) => ({
+    currentTarget: target,
+    target,
+    nativeEvent: {},
+    stopPropagation: jest.fn(),
+  });
+  await act(async () => {
+    submitClick(clickEvent(submitButton));
+    toggleClick(clickEvent(modeToggle));
+  });
+
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+  expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+  expect(view.getByTestId('auth-mode-toggle').props.accessibilityState).toMatchObject({
+    disabled: true,
+  });
+  expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe(
+    'Passwortlink wird angefordert',
+  );
+  expect(view.queryByTestId('auth-success-message')).toBeNull();
+
+  await act(async () => finishReset({ error: null }));
+
+  expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+  expect(view.getByTestId('auth-mode-toggle').props.accessibilityLabel)
+    .toBe('Zurück zur Anmeldung');
+  expect(view.getByTestId('auth-success-message').props.children).toBe(
+    'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
+  );
+});
+
 test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgreichem Versand ein', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
@@ -2310,13 +2397,54 @@ test.each(['ios', 'android'] as const)(
 
 test('zeigt einen Abmeldefehler sichtbar an', async () => {
   auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
-  auth.signOut.mockResolvedValue({ error: new Error('Abmeldung fehlgeschlagen') });
+  auth.signOut
+    .mockResolvedValueOnce({ error: new Error('Abmeldung fehlgeschlagen') })
+    .mockImplementationOnce(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+      return { error: null };
+    });
   const view = await render(<SettingsScreen />);
   expect(await view.findByText('test@example.invalid')).toBeTruthy();
 
   await fireEvent.press(view.getByTestId('sign-out-button'));
 
   expect(await view.findByText('Abmeldung fehlgeschlagen')).toBeTruthy();
+  await fireEvent.press(view.getByTestId('sign-out-button'));
+
+  await waitFor(() => {
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+  });
+  expect(auth.signOut).toHaveBeenCalledTimes(2);
+});
+
+test('startet bei synchronen Abmeldeklicks nur eine Anfrage', async () => {
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  let finishSignOut!: (result: { error: Error | null }) => void;
+  auth.signOut.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSignOut = resolve;
+    }),
+  );
+  const view = await render(<SettingsScreen />);
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+
+  const signOutButton = view.getByTestId('sign-out-button');
+  const target = {};
+  await act(async () => {
+    const click = signOutButton.props.onClick as (event: {
+      currentTarget: object;
+      target: object;
+    }) => void;
+    click({ currentTarget: target, target });
+    click({ currentTarget: target, target });
+    click({ currentTarget: target, target });
+  });
+
+  expect(auth.signOut).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    finishSignOut({ error: null });
+  });
 });
 
 test('fragt vor dem Versand des Kontolöschungslinks ausdrücklich nach', async () => {
@@ -2496,6 +2624,81 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem Fehler den erneuten Versuch', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  let finishFirstDeletionRequest!: (result: {
+    confirmationToken: string;
+    expiresAt: string;
+  }) => void;
+  const mockedApi = jest.requireMock('@workspace/api-client-react') as {
+    __requestAccountDeletion: jest.Mock;
+  };
+  mockedApi.__requestAccountDeletion
+    .mockImplementationOnce(
+      () => new Promise((resolve) => {
+        finishFirstDeletionRequest = resolve;
+      }),
+    )
+    .mockImplementationOnce(async () => ({
+      confirmationToken: 'retry.confirmation.token',
+      expiresAt: '2026-11-12T12:30:00.000Z',
+    }));
+  auth.signInWithOtp
+    .mockResolvedValueOnce({ error: new Error('Mailversand nicht verfügbar') })
+    .mockResolvedValueOnce({ error: null });
+
+  try {
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+    const view = await render(<SettingsScreen />);
+    expect(await view.findByText('test@example.invalid')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('delete-account-button'));
+
+    const confirmButton = view.getByTestId('delete-account-confirm-button');
+    await act(async () => {
+      confirmButton.props.onClick();
+      confirmButton.props.onClick();
+    });
+
+    expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+
+    await act(async () => {
+      finishFirstDeletionRequest({
+        confirmationToken: 'failed.confirmation.token',
+        expiresAt: '2026-11-12T12:30:00.000Z',
+      });
+    });
+
+    expect((await view.findByTestId('auth-error-message')).props.children)
+      .toContain('Mailversand nicht verfügbar');
+    expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+
+    await fireEvent.press(view.getByTestId('delete-account-confirm-button'));
+
+    expect(await view.findByText(/Bestätigungslink an test@example\.invalid gesendet/)).toBeTruthy();
+    expect(view.queryByTestId('delete-account-confirmation-title')).toBeNull();
+    expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(2);
+    expect(auth.signInWithOtp).toHaveBeenCalledTimes(2);
+    expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+      email: 'test@example.invalid',
+      options: {
+        emailRedirectTo:
+          'cupcal-test://auth/confirm?flow=cupcal-account-deletion&deletion_token=retry.confirmation.token',
+        shouldCreateUser: false,
+      },
+    });
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
 
 test('stellt die Bestätigungsadresse nach einem App-Neustart wieder her und entfernt sie nach Anmeldung', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
