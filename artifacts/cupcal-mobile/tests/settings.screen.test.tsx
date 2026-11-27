@@ -1405,24 +1405,36 @@ test('entfernt eine erfolgreiche Wiederherstellungsmeldung beim Zurückwechseln 
   });
 });
 
-test('zeigt nach Verlassen der Linkanfrage keine verspätete Wiederherstellungsfehlermeldung', async () => {
-  let finishReset!: (result: { error: Error }) => void;
-  auth.resetPasswordForEmail.mockImplementation(
-    () => new Promise((resolve) => { finishReset = resolve; }),
-  );
-  mockRouteParams.authMode = 'forgot-password';
-  const view = await openSettings();
-  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
-  await fireEvent.press(view.getByTestId('auth-submit-button'));
+test.each([
+  ['Fehler', { error: new Error('Email rate limit exceeded') }],
+  ['Erfolg', { error: null }],
+] as const)(
+  'verwirft eine verspätete Wiederherstellungsantwort (%s) nach Wechsel des Routenmodus',
+  async (_resultType, result) => {
+    let finishReset!: (result: { error: Error | null }) => void;
+    auth.resetPasswordForEmail.mockImplementation(
+      () => new Promise((resolve) => { finishReset = resolve; }),
+    );
+    mockRouteParams.authMode = 'forgot-password';
+    const view = await openSettings();
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  mockRouteParams.authMode = undefined;
-  await view.rerender(<SettingsScreen />);
-  await waitFor(() => expect(view.getByText('Bei CupCal anmelden')).toBeTruthy());
-  await act(async () => finishReset({ error: new Error('Email rate limit exceeded') }));
+    mockRouteParams.authMode = undefined;
+    await view.rerender(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(view.queryByTestId('auth-success-message')).toBeNull();
+    });
 
-  expect(view.queryByTestId('auth-error-message')).toBeNull();
-  expect(view.queryByTestId('auth-success-message')).toBeNull();
-});
+    await act(async () => finishReset(result));
+
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+  },
+);
 
 test('zeigt im direkt geöffneten Wiederherstellungsmodus den Fehler einer neuen Linkanfrage verständlich an', async () => {
   mockRouteParams.authMode = 'forgot-password';
@@ -1732,6 +1744,44 @@ test('verwirft einen verspäteten Wiederherstellungsfehler nach Änderung der E-
   expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'changed@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });
+});
+
+test('verwirft einen verspäteten Wiederherstellungserfolg nach Änderung der E-Mail und erlaubt einen neuen Versuch', async () => {
+  let finishReset!: (result: { error: null }) => void;
+  auth.resetPasswordForEmail
+    .mockImplementationOnce(
+      () => new Promise((resolve) => { finishReset = resolve; }),
+    )
+    .mockResolvedValueOnce({ error: null });
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'original@example.invalid');
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const emailInput = view.getByTestId('auth-email-input');
+  await fireEvent.changeText(emailInput, 'corrected@example.invalid');
+  expect(view.getByTestId('auth-email-input').props.value).toBe('corrected@example.invalid');
+
+  await act(async () => finishReset({ error: null }));
+
+  expect(view.queryByTestId('auth-success-message')).toBeNull();
+  expect(view.getByTestId('auth-email-input').props.value).toBe('corrected@example.invalid');
+  expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+    disabled: false,
+    busy: false,
+  });
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, 'original@example.invalid', {
+    redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+  });
+  expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'corrected@example.invalid', {
+    redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+  });
+  expect(view.getAllByTestId('auth-success-message')).toHaveLength(1);
 });
 
 test('ermöglicht nach einem fehlgeschlagenen Wiederherstellungsversand einen neuen Versuch', async () => {

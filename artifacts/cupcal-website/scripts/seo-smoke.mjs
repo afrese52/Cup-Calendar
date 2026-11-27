@@ -7,6 +7,8 @@ import { createStaticServer } from '../server/serve.js';
 import {
   confirmedStoreLinks,
   homePageDescription,
+  SEO_DESCRIPTION_MAX_LENGTH,
+  SEO_DESCRIPTION_MIN_LENGTH,
   seoTopicPages,
   SITE_ORIGIN,
 } from '../src/content/seo-pages.ts';
@@ -54,6 +56,22 @@ function extractTitle(html) {
 
 function extractMetaDescription(html) {
   const tag = html.match(/<meta\b(?=[^>]*\bname=["']description["'])[^>]*>/i)?.[0];
+  return tag ? decodeHtml(readAttribute(tag, 'content') ?? '') : '';
+}
+
+function assertMetaDescription(description, pathname) {
+  assert.ok(description, `${pathname} hat keine Meta-Beschreibung.`);
+  assert.ok(
+    description.length >= SEO_DESCRIPTION_MIN_LENGTH
+      && description.length <= SEO_DESCRIPTION_MAX_LENGTH,
+    `${pathname} hat eine Meta-Beschreibung mit ${description.length} Zeichen; erlaubt sind ${SEO_DESCRIPTION_MIN_LENGTH} bis ${SEO_DESCRIPTION_MAX_LENGTH} Zeichen.`,
+  );
+}
+
+function extractMetaContentByAttribute(html, attribute, value) {
+  const tag = [...html.matchAll(/<meta\b[^>]*>/gi)]
+    .map((match) => match[0])
+    .find((candidate) => readAttribute(candidate, attribute)?.toLowerCase() === value);
   return tag ? decodeHtml(readAttribute(tag, 'content') ?? '') : '';
 }
 
@@ -252,6 +270,7 @@ async function runSmokeTest() {
     );
     assertContentType(homepageResponse, 'text/html', 'Die Startseite');
     const homepageHtml = await homepageResponse.text();
+    assertMetaDescription(extractMetaDescription(homepageHtml), '/');
     assert.equal(extractCanonical(homepageHtml), homepageUrl, 'Die Canonical-URL der Startseite muss der Domainwurzel entsprechen.');
     if (remoteUrl) {
       assertPublishedReleaseStatus(homepageHtml, 'Die Startseite', {
@@ -340,9 +359,19 @@ async function runSmokeTest() {
       observedTitles.add(title);
 
       const description = extractMetaDescription(html);
-      assert.ok(description, `${sitemapPageUrl.pathname} hat keine Meta-Beschreibung.`);
+      assertMetaDescription(description, sitemapPageUrl.pathname);
       assert.ok(!observedDescriptions.has(description), `Doppelte Meta-Beschreibung: ${sitemapPageUrl.pathname}`);
       observedDescriptions.add(description);
+      assert.equal(
+        extractMetaContentByAttribute(html, 'property', 'og:description'),
+        description,
+        `Open-Graph-Beschreibung weicht auf ${sitemapPageUrl.pathname} von der Meta-Beschreibung ab.`,
+      );
+      assert.equal(
+        extractMetaContentByAttribute(html, 'name', 'twitter:description'),
+        description,
+        `Twitter-Beschreibung weicht auf ${sitemapPageUrl.pathname} von der Meta-Beschreibung ab.`,
+      );
       assert.doesNotMatch(
         extractRobotsDirectives(html).join(' '),
         /\b(?:noindex|none)\b/i,
@@ -465,8 +494,11 @@ async function runSmokeTest() {
             'Google Fonts',
             'Deutschland',
             'Replit',
-            'nicht bekannt',
-            'nicht bestätigt',
+            '27. November 2026',
+            'i.replit.com/script.js',
+            'Autoscale-Bereitstellung',
+            'geografische Region',
+            'window.umami',
           ]) {
             assert.ok(
               renderedText.includes(requiredText),

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
-    "build": "vite build --config vite.config.ts && NODE_ENV=production node scripts/prerender.mjs && pnpm run test:seo-store-links && node --test scripts/store-availability-validation.test.mjs && node scripts/seo-smoke.mjs",
+    "build": "vite build --config vite.config.ts && NODE_ENV=production node scripts/prerender.mjs && pnpm run test:mobile-layout && pnpm run test:seo-store-links && node --test scripts/store-availability-validation.test.mjs && node scripts/seo-smoke.mjs",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "serve:production": "node server/serve.js",
     "test:analytics": "node --test src/App.analytics.test.mjs",
@@ -18,6 +18,7 @@
     "test:mobile-layout": "node scripts/check-mobile-layout.mjs",
     "test:cross-browser-layout": "node scripts/check-cross-browser-layout.mjs",
     "test:font-fallback": "node scripts/check-mobile-layout.mjs --block-web-fonts && node scripts/check-mobile-cls.mjs --block-web-fonts",
+    "test:font-comparison": "PORT=${PORT:-3000} BASE_PATH=${BASE_PATH:-/} pnpm run build && node scripts/check-mobile-layout.mjs --compare-fonts",
     "test:large-text": "node scripts/check-mobile-layout.mjs",
     "test:cls": "node scripts/check-mobile-cls.mjs",
     "test:mobile-performance": "node scripts/check-mobile-performance.mjs",
