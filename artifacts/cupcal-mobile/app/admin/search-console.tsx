@@ -69,9 +69,17 @@ const ROBOTS_TXT_STATE_LABELS: Record<string, string> = {
   ROBOTS_TXT_STATE_UNSPECIFIED: 'Google meldet keinen Robotsstatus',
 };
 
+const INDEXING_STATE_LABELS: Record<string, string> = {
+  INDEXING_ALLOWED: 'Indexierung erlaubt',
+  BLOCKED_BY_META_TAG: 'Durch noindex-Meta-Angabe blockiert',
+  BLOCKED_BY_HTTP_HEADER: 'Durch noindex-HTTP-Header blockiert',
+  BLOCKED_BY_ROBOTS_TXT: 'Durch robots.txt blockiert',
+  INDEXING_STATE_UNSPECIFIED: 'Google meldet keinen Indexierungsstatus',
+};
+
 function formatInspectionState(value: string | null, labels: Record<string, string>) {
   const normalizedValue = value?.trim();
-  if (!normalizedValue) return 'Nicht verfügbar';
+  if (!normalizedValue) return 'Nicht verfügbar (Google hat keinen Wert geliefert)';
   return labels[normalizedValue] ?? normalizedValue
     .toLowerCase()
     .replaceAll('_', ' ')
@@ -386,6 +394,9 @@ export default function SearchConsoleScreen() {
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>INDEXIERUNG</Text>
             <Text style={[styles.resultValue, { color: result.indexing.verdict === 'PASS' ? colors.success : colors.foreground }]}>
               {result.indexing.coverageState ?? result.indexing.verdict ?? 'Kein Indexierungsstatus verfügbar'}
+            </Text>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              Indexierung: {formatInspectionState(result.indexing.indexingState, INDEXING_STATE_LABELS)}
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               Google-Abruf: {formatInspectionState(result.indexing.pageFetchState, PAGE_FETCH_STATE_LABELS)}

@@ -97,6 +97,7 @@ async function renderCanonicalReport(
   googleCanonical: string | null,
   pageFetchState: string | null = null,
   robotsTxtState: string | null = null,
+  indexingState: string | null = 'INDEXING_ALLOWED',
 ) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -112,7 +113,7 @@ async function renderCanonicalReport(
           verdict: 'PASS',
           coverageState: 'Indexiert',
           robotsTxtState,
-          indexingState: 'INDEXING_ALLOWED',
+          indexingState,
           lastCrawlTime: null,
           pageFetchState,
           googleCanonical,
@@ -214,6 +215,7 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   await fireEvent.press(view.getByText('Suchdaten abrufen'));
 
   expect(await view.findByText('Eingereicht und indexiert')).toBeTruthy();
+  expect(await view.findByText('Indexierung: Indexierung erlaubt')).toBeTruthy();
   expect(await view.findByText('Google-Abruf: Abruf erfolgreich')).toBeTruthy();
   expect(await view.findByText('Robots.txt: Abruf durch robots.txt erlaubt')).toBeTruthy();
   expect(view.getByText('Website-Canonical')).toBeTruthy();
@@ -370,6 +372,18 @@ test('erklärt blockierte Abrufe und Robots-Freigaben verständlich', async () =
   expect(await view.findByText('Robots.txt: Durch robots.txt nicht erlaubt')).toBeTruthy();
 });
 
+test('erklärt eine durch noindex blockierte Indexierung', async () => {
+  const view = await renderCanonicalReport(
+    null,
+    null,
+    'SUCCESSFUL',
+    'ALLOWED',
+    'BLOCKED_BY_META_TAG',
+  );
+
+  expect(await view.findByText('Indexierung: Durch noindex-Meta-Angabe blockiert')).toBeTruthy();
+});
+
 test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', async () => {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -385,7 +399,7 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
           verdict: 'PASS',
           coverageState: 'Indexiert',
           robotsTxtState: null,
-          indexingState: 'INDEXING_ALLOWED',
+          indexingState: null,
           lastCrawlTime: null,
           pageFetchState: null,
           googleCanonical: null,
@@ -408,9 +422,15 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
     'Für diese Seite wurden in beiden Zeiträumen keine sichtbaren Suchbegriffe gemeldet.',
   )).toBeTruthy();
   expect(await view.findByText('Vergleich nicht möglich: Canonical-Adresse fehlt')).toBeTruthy();
-  expect(await view.findByText('Google-Abruf: Nicht verfügbar')).toBeTruthy();
-  expect(await view.findByText('Robots.txt: Nicht verfügbar')).toBeTruthy();
-  expect(view.getAllByText('Nicht verfügbar')).toHaveLength(2);
+  expect(await view.findByText(
+    'Indexierung: Nicht verfügbar (Google hat keinen Wert geliefert)',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Google-Abruf: Nicht verfügbar (Google hat keinen Wert geliefert)',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Robots.txt: Nicht verfügbar (Google hat keinen Wert geliefert)',
+  )).toBeTruthy();
   expect(view.getByText(/Google blendet seltene oder anonymisierte Suchanfragen/)).toBeTruthy();
   expect(view.getByText(
     'Google hat für diese Seite im gewählten Zeitraum keine Länderwerte geliefert.',
