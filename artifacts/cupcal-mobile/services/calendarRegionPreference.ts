@@ -18,8 +18,10 @@ function isCalendarRegionFilter(value: unknown): value is CalendarRegionFilter {
   );
 }
 
-export async function loadCalendarRegionPreference(): Promise<CalendarRegionPreference | null> {
-  const raw = await storage.getItem(REGION_PREFERENCE_KEY);
+export async function loadCalendarRegionPreference(
+  storageApi: Pick<typeof storage, 'getItem'> = storage,
+): Promise<CalendarRegionPreference | null> {
+  const raw = await storageApi.getItem(REGION_PREFERENCE_KEY);
   if (!raw) return null;
 
   try {

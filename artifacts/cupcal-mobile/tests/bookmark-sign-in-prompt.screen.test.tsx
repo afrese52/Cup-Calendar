@@ -691,6 +691,44 @@ test('lässt die Regionsauswahl bei fehlender Standortfreigabe manuell nutzbar',
   );
 });
 
+test.each(['ios', 'android'] as const)(
+  'zeigt bei ausgeschalteten Standortdiensten auf %s den Hinweis und speichert die manuelle Region',
+  async (platform) => {
+    setPlatformOS(platform);
+    let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+    mockRegionPreference.loadCalendarRegionPreference.mockImplementation(async () =>
+      savedPreference as never,
+    );
+    mockRegionPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+      savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+    });
+    mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
+      status: 'services-disabled',
+      permission: {
+        granted: false,
+        status: 'undetermined',
+        canAskAgain: true,
+        expires: 'never',
+      },
+    } as never);
+
+    const firstOpen = await render(<CalendarScreen />);
+    await waitFor(() => expect(firstOpen.getByTestId('calendar-filter')).toBeTruthy());
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
+    await waitFor(() =>
+      expect(
+        firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/),
+      ).toBeTruthy(),
+    );
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
+
+    expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' });
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    firstOpen.unmount();
+  },
+);
+
 test('zeigt globale Termine in regionalen Ansichten, filtert GLOBAL aber gezielt', () => {
   const euEvent = { ...event, region: 'EU' as const };
   const naeEvent = { ...event, region: 'NAE' as const };

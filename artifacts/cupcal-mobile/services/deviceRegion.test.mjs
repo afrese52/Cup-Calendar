@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { saveCalendarRegionPreference } from './calendarRegionPreference.ts';
+import {
+  loadCalendarRegionPreference,
+  saveCalendarRegionPreference,
+} from './calendarRegionPreference.ts';
 import { resolveDeviceRegion } from './deviceRegion.ts';
 
 function permission(status, canAskAgain) {
@@ -116,6 +119,28 @@ test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart',
   assert.deepEqual(Object.keys(persisted).sort(), ['region', 'source']);
 });
 
+test('lädt eine manuelle Region nach erneutem Öffnen wieder', async () => {
+  const storedValues = new Map();
+  const storageApi = {
+    async getItem(key) {
+      return storedValues.get(key) ?? null;
+    },
+    async setItem(key, value) {
+      storedValues.set(key, value);
+    },
+  };
+
+  await saveCalendarRegionPreference(
+    { region: 'NAE', source: 'manual' },
+    storageApi,
+  );
+
+  assert.deepEqual(await loadCalendarRegionPreference(storageApi), {
+    region: 'NAE',
+    source: 'manual',
+  });
+});
+
 test('fragt nach einer zuvor abgelehnten Freigabe nicht automatisch erneut', async () => {
   const { api, calls } = makeLocationApi({
     currentPermission: permission('denied', true),
@@ -179,4 +204,34 @@ test('meldet deaktivierte Standortdienste ohne Koordinaten weiterzuverarbeiten',
 
   assert.equal(result.status, 'services-disabled');
   assert.equal(result.region, undefined);
+});
+
+test('fragt bei ausgeschalteten Standortdiensten nicht nach Berechtigung', async () => {
+  const { api, calls } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+    servicesEnabled: false,
+  });
+
+  const result = await resolveDeviceRegion('initial', api);
+
+  assert.equal(result.status, 'services-disabled');
+  assert.equal(calls.requests, 0);
+  assert.equal(calls.positionOptions, null);
+});
+
+test('ermittelt keine Region, wenn Standortdienste während der Freigabe ausgeschaltet werden', async () => {
+  const { api, calls } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+  });
+  let checks = 0;
+  api.hasServicesEnabledAsync = async () => {
+    checks += 1;
+    return checks === 1;
+  };
+
+  const result = await resolveDeviceRegion('initial', api);
+
+  assert.equal(result.status, 'services-disabled');
+  assert.equal(calls.requests, 1);
+  assert.equal(calls.positionOptions, null);
 });

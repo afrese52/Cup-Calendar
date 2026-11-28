@@ -158,7 +158,9 @@ export default function CalendarScreen() {
             : 'Standortzugriff ist gesperrt. Tippe auf „Einstellungen“, um CupCal den Zugriff zu erlauben, oder wähle die Region manuell.',
         );
       } else if (result.status === 'services-disabled') {
-        setRegionMessage('Standortdienste sind ausgeschaltet. Du kannst die Region manuell wählen.');
+        setRegionMessage(
+          'Die Standortdienste dieses Geräts sind ausgeschaltet. Die Region kann nicht automatisch ermittelt werden. Wähle unten eine Region manuell aus.',
+        );
       }
     } catch {
       if (mounted.current && version === requestVersion.current) {
