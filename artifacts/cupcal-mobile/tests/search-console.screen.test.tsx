@@ -11,14 +11,27 @@ const mockFetch = jest.fn<typeof fetch>();
 const originalDomain = process.env.EXPO_PUBLIC_DOMAIN;
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
-jest.mock('expo-file-system', () => ({
-  File: jest.fn().mockImplementation(() => ({
-    uri: 'file:///cache/cupcal-suchbegriffe.csv',
-    create: jest.fn(),
-    write: jest.fn(),
-  })),
-  Paths: { cache: {} },
-}));
+jest.mock('expo-file-system', () => {
+  const files = new Map<string, string>();
+  const File = jest.fn().mockImplementation((_directory, filename) => {
+    const uri = `file:///cache/${String(filename)}`;
+    return {
+      uri,
+      create: jest.fn((options: { overwrite?: boolean } = {}) => {
+        if (files.has(uri) && !options.overwrite) {
+          throw new Error('File already exists');
+        }
+        files.set(uri, '');
+      }),
+      write: jest.fn((contents: string) => files.set(uri, contents)),
+      get content() {
+        return files.get(uri);
+      },
+    };
+  });
+  Object.assign(File, { resetFiles: () => files.clear() });
+  return { File, Paths: { cache: {} } };
+});
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
@@ -51,7 +64,11 @@ beforeEach(() => {
   globalThis.fetch = mockFetch as unknown as typeof fetch;
   mockFetch.mockReset();
   jest.mocked(Sharing.shareAsync).mockClear();
-  (jest.requireMock('expo-file-system') as { File: jest.Mock }).File.mockClear();
+  const MockFile = (jest.requireMock('expo-file-system') as {
+    File: jest.Mock & { resetFiles: () => void };
+  }).File;
+  MockFile.mockClear();
+  MockFile.resetFiles();
 });
 
 afterEach(() => {
@@ -233,7 +250,7 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
   await waitFor(() => {
     expect(Sharing.shareAsync).toHaveBeenCalledWith(
-      'file:///cache/cupcal-suchbegriffe.csv',
+      expect.stringMatching(/^file:\/\/\/cache\/cupcal-suchbegriffe-.*\.csv$/),
       expect.objectContaining({ mimeType: 'text/csv' }),
     );
   });
@@ -254,6 +271,83 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(
     'Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus.',
   ));
+});
+
+test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei zu überschreiben', async () => {
+  const firstUrl = 'https://cupcal.af-software.app/turnierkalender-app/';
+  const secondUrl = 'https://cupcal.af-software.app/anderer-turnierkalender/';
+  const reportFor = (url: string, query: string) => ({
+    property: 'https://cupcal.af-software.app/',
+    data: [{
+      url,
+      indexing: {
+        verdict: 'PASS',
+        coverageState: 'Indexiert',
+        robotsTxtState: null,
+        indexingState: 'INDEXING_ALLOWED',
+        lastCrawlTime: null,
+        pageFetchState: 'SUCCESSFUL',
+        googleCanonical: url,
+        userCanonical: url,
+        canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+      },
+      performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+      countries: [],
+      devices: [],
+      queries: [{ query, clicks: 1, impressions: 2, ctr: 0.5, position: 3 }],
+      queryComparisons: [{
+        query,
+        currentClicks: 1,
+        currentImpressions: 2,
+        currentPosition: 3,
+        comparisonClicks: null,
+        comparisonImpressions: null,
+        comparisonPosition: null,
+        status: 'new',
+      }],
+    }],
+  });
+
+  mockFetch
+    .mockResolvedValueOnce(Response.json({
+      configured: true,
+      property: 'https://cupcal.af-software.app/',
+      serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+    }))
+    .mockResolvedValueOnce(Response.json(reportFor(firstUrl, 'erster Bericht')))
+    .mockResolvedValueOnce(Response.json(reportFor(secondUrl, 'zweiter Bericht')));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  await fireEvent.changeText(view.getByLabelText('Seiten-URLs'), firstUrl);
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+  await view.findByText('erster Bericht');
+  await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & { mock: { results: Array<{ value: { uri: string; content: string } }> } };
+  };
+  const firstFile = mockFileModule.File.mock.results[0]?.value;
+  expect(firstFile).toBeDefined();
+  const firstContents = firstFile!.content;
+  expect(firstContents).toContain(firstUrl);
+  expect(firstContents).toContain('erster Bericht');
+
+  await fireEvent.changeText(view.getByLabelText('Seiten-URLs'), secondUrl);
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+  await view.findByText('zweiter Bericht');
+  await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+
+  const secondFile = mockFileModule.File.mock.results[1]?.value;
+  expect(secondFile).toBeDefined();
+  expect(secondFile!.uri).not.toBe(firstFile!.uri);
+  expect(firstFile!.content).toBe(firstContents);
+  expect(secondFile!.content).toContain(secondUrl);
+  expect(secondFile!.content).toContain('zweiter Bericht');
+  expect(jest.mocked(Sharing.shareAsync).mock.calls[0]?.[0]).toBe(firstFile!.uri);
+  expect(jest.mocked(Sharing.shareAsync).mock.calls[1]?.[0]).toBe(secondFile!.uri);
 });
 
 test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
