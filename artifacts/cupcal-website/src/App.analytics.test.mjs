@@ -246,6 +246,36 @@ test('Themenseitenbesuche ordnen den tatsächlichen Einstieg der Startseite zu',
   }
 });
 
+test('Themenseitenbesuche ordnen Navigation und verwandte Artikel dem Ziel zu', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  assert.ok(seoTopicPages.length > 1, 'Mindestens zwei Themenseiten müssen vorhanden sein');
+
+  for (const sourcePage of seoTopicPages) {
+    for (const destinationPage of seoTopicPages.filter((page) => page.slug !== sourcePage.slug)) {
+      for (const { testId, placement } of [
+        { testId: `link-topic-nav-${destinationPage.slug}`, placement: 'topic_nav' },
+        { testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' },
+      ]) {
+        dom.window.sessionStorage.clear();
+        trackedEvents.length = 0;
+        await renderApp(sourcePage.path);
+
+        const link = dom.window.document.querySelector(`[data-testid="${testId}"]`);
+        assert.ok(link, `Der Einstieg ${placement} muss auf ${sourcePage.path} vorhanden sein`);
+        link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+        await act(async () => link.click());
+        await renderApp(destinationPage.path, false);
+
+        assert.deepEqual(
+          trackedEvents.filter(([name]) => name === 'topic_page_entry'),
+          [['topic_page_entry', { destination: destinationPage.slug, placement }]],
+          `Der Besuch auf ${destinationPage.path} muss dem Einstieg ${placement} zugeordnet werden`,
+        );
+      }
+    }
+  }
+});
+
 test('Direkte und nicht passende Themenseitenbesuche erhalten keine Einstiegszuordnung', async () => {
   const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
   assert.ok(seoTopicPages.length > 1, 'Mindestens zwei Themenseiten müssen vorhanden sein');

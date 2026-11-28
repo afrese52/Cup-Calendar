@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarDays, Clock3, Download, Filter } from 'lucide-react';
-import { trackEvent } from '../lib/analytics';
+import { trackEvent, trackTopicNavigationClick } from '../lib/analytics';
 import { seoTopicPages, type SeoTopicPage } from '../content/seo-pages';
 
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
@@ -43,10 +43,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
               key={topic.slug}
               aria-current={topic.slug === page.slug ? 'page' : undefined}
               data-testid={`link-topic-nav-${topic.slug}`}
-              onClick={() => trackEvent('site_navigation_click', {
-                destination: topic.slug,
-                placement: 'topic_nav',
-              })}
+              onClick={() => trackTopicNavigationClick(topic.slug, 'topic_nav')}
             >
               {topic.eyebrow}
             </a>
@@ -158,10 +155,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
               key={topic.slug}
               data-testid={`link-related-${topic.slug}`}
               aria-label={`${topic.eyebrow}: ${topic.h1}`}
-              onClick={() => trackEvent('site_navigation_click', {
-                destination: topic.slug,
-                placement: 'related_topic',
-              })}
+              onClick={() => trackTopicNavigationClick(topic.slug, 'related_topic')}
             >
               <span className="topic-card-label">{topic.eyebrow}</span>
               <strong>{topic.h1}</strong>
