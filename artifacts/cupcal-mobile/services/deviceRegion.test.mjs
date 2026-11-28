@@ -95,6 +95,70 @@ test('überträgt bei automatischer Regionsbestimmung keine Standortkoordinaten'
   }
 });
 
+test('gibt bei automatischer Regionsbestimmung keine Standortkoordinaten in Fehler- oder Diagnoseausgaben aus', async () => {
+  const coordinates = { latitude: 47.126543, longitude: 8.987654 };
+  const { api } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+    coordinates,
+  });
+  const reportedOutput = [];
+  const consoleMethods = [
+    'debug',
+    'error',
+    'info',
+    'log',
+    'trace',
+    'warn',
+  ];
+  const originalConsoleMethods = new Map(
+    consoleMethods.map((method) => [method, console[method]]),
+  );
+  const originalEmitWarning = process.emitWarning;
+  const serializeOutput = (args) =>
+    args
+      .map((value) => {
+        if (typeof value === 'string') return value;
+        return JSON.stringify(value, (_key, nested) =>
+          nested instanceof Error
+            ? { name: nested.name, message: nested.message, stack: nested.stack }
+            : nested,
+        ) ?? String(value);
+      })
+      .join(' ');
+
+  for (const method of consoleMethods) {
+    console[method] = (...args) => reportedOutput.push(serializeOutput(args));
+  }
+  process.emitWarning = (...args) => {
+    reportedOutput.push(serializeOutput(args));
+    return process;
+  };
+
+  try {
+    const result = await resolveDeviceRegion('initial', api);
+
+    assert.equal(result.status, 'ready');
+    assert.equal(result.region, 'EU');
+
+    const capturedOutput = reportedOutput.join('\n');
+    assert.equal(
+      capturedOutput.includes(String(coordinates.latitude)),
+      false,
+      'Breitengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+    assert.equal(
+      capturedOutput.includes(String(coordinates.longitude)),
+      false,
+      'Längengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+  } finally {
+    for (const [method, original] of originalConsoleMethods) {
+      console[method] = original;
+    }
+    process.emitWarning = originalEmitWarning;
+  }
+});
+
 test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart', async () => {
   const writes = [];
   const storageApi = {
