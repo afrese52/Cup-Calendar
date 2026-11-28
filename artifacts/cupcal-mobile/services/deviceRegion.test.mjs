@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { saveCalendarRegionPreference } from './calendarRegionPreference.ts';
+import {
+  loadCalendarRegionPreference,
+  saveCalendarRegionPreference,
+} from './calendarRegionPreference.ts';
 import { resolveDeviceRegion } from './deviceRegion.ts';
 
 function permission(status, canAskAgain) {
@@ -92,6 +95,70 @@ test('überträgt bei automatischer Regionsbestimmung keine Standortkoordinaten'
   }
 });
 
+test('gibt bei automatischer Regionsbestimmung keine Standortkoordinaten in Fehler- oder Diagnoseausgaben aus', async () => {
+  const coordinates = { latitude: 47.126543, longitude: 8.987654 };
+  const { api } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+    coordinates,
+  });
+  const reportedOutput = [];
+  const consoleMethods = [
+    'debug',
+    'error',
+    'info',
+    'log',
+    'trace',
+    'warn',
+  ];
+  const originalConsoleMethods = new Map(
+    consoleMethods.map((method) => [method, console[method]]),
+  );
+  const originalEmitWarning = process.emitWarning;
+  const serializeOutput = (args) =>
+    args
+      .map((value) => {
+        if (typeof value === 'string') return value;
+        return JSON.stringify(value, (_key, nested) =>
+          nested instanceof Error
+            ? { name: nested.name, message: nested.message, stack: nested.stack }
+            : nested,
+        ) ?? String(value);
+      })
+      .join(' ');
+
+  for (const method of consoleMethods) {
+    console[method] = (...args) => reportedOutput.push(serializeOutput(args));
+  }
+  process.emitWarning = (...args) => {
+    reportedOutput.push(serializeOutput(args));
+    return process;
+  };
+
+  try {
+    const result = await resolveDeviceRegion('initial', api);
+
+    assert.equal(result.status, 'ready');
+    assert.equal(result.region, 'EU');
+
+    const capturedOutput = reportedOutput.join('\n');
+    assert.equal(
+      capturedOutput.includes(String(coordinates.latitude)),
+      false,
+      'Breitengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+    assert.equal(
+      capturedOutput.includes(String(coordinates.longitude)),
+      false,
+      'Längengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+  } finally {
+    for (const [method, original] of originalConsoleMethods) {
+      console[method] = original;
+    }
+    process.emitWarning = originalEmitWarning;
+  }
+});
+
 test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart', async () => {
   const writes = [];
   const storageApi = {
@@ -114,6 +181,28 @@ test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart',
   const persisted = JSON.parse(writes[0].value);
   assert.deepEqual(persisted, { region: 'EU', source: 'automatic' });
   assert.deepEqual(Object.keys(persisted).sort(), ['region', 'source']);
+});
+
+test('lädt eine manuelle Region nach erneutem Öffnen wieder', async () => {
+  const storedValues = new Map();
+  const storageApi = {
+    async getItem(key) {
+      return storedValues.get(key) ?? null;
+    },
+    async setItem(key, value) {
+      storedValues.set(key, value);
+    },
+  };
+
+  await saveCalendarRegionPreference(
+    { region: 'NAE', source: 'manual' },
+    storageApi,
+  );
+
+  assert.deepEqual(await loadCalendarRegionPreference(storageApi), {
+    region: 'NAE',
+    source: 'manual',
+  });
 });
 
 test('fragt nach einer zuvor abgelehnten Freigabe nicht automatisch erneut', async () => {
@@ -149,6 +238,29 @@ test('fordert bei dauerhaft abgelehnter Freigabe zum Öffnen der Einstellungen a
   assert.equal(calls.requests, 0);
 });
 
+test('fragt nach einer Ablehnung ohne weitere Systemfreigabe nicht nochmals an', async () => {
+  let currentPermission = permission('denied', true);
+  let requests = 0;
+  const api = {
+    Accuracy: { Low: 2 },
+    getForegroundPermissionsAsync: async () => currentPermission,
+    requestForegroundPermissionsAsync: async () => {
+      requests += 1;
+      currentPermission = permission('denied', false);
+      return currentPermission;
+    },
+    hasServicesEnabledAsync: async () => true,
+    getCurrentPositionAsync: async () => ({ coords: { latitude: 52.52, longitude: 13.405 } }),
+  };
+
+  const firstAttempt = await resolveDeviceRegion('explicit', api);
+  const secondAttempt = await resolveDeviceRegion('explicit', api);
+
+  assert.equal(firstAttempt.status, 'settings-required');
+  assert.equal(secondAttempt.status, 'settings-required');
+  assert.equal(requests, 1);
+});
+
 test('meldet deaktivierte Standortdienste ohne Koordinaten weiterzuverarbeiten', async () => {
   const { api } = makeLocationApi({ servicesEnabled: false });
 
@@ -156,4 +268,34 @@ test('meldet deaktivierte Standortdienste ohne Koordinaten weiterzuverarbeiten',
 
   assert.equal(result.status, 'services-disabled');
   assert.equal(result.region, undefined);
+});
+
+test('fragt bei ausgeschalteten Standortdiensten nicht nach Berechtigung', async () => {
+  const { api, calls } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+    servicesEnabled: false,
+  });
+
+  const result = await resolveDeviceRegion('initial', api);
+
+  assert.equal(result.status, 'services-disabled');
+  assert.equal(calls.requests, 0);
+  assert.equal(calls.positionOptions, null);
+});
+
+test('ermittelt keine Region, wenn Standortdienste während der Freigabe ausgeschaltet werden', async () => {
+  const { api, calls } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+  });
+  let checks = 0;
+  api.hasServicesEnabledAsync = async () => {
+    checks += 1;
+    return checks === 1;
+  };
+
+  const result = await resolveDeviceRegion('initial', api);
+
+  assert.equal(result.status, 'services-disabled');
+  assert.equal(calls.requests, 1);
+  assert.equal(calls.positionOptions, null);
 });

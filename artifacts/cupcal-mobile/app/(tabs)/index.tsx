@@ -119,6 +119,8 @@ export default function CalendarScreen() {
   const mounted = useRef(false);
   const regionSourceRef = useRef(regionSource);
   regionSourceRef.current = regionSource;
+  const regionStatusRef = useRef(regionStatus);
+  regionStatusRef.current = regionStatus;
 
   const detectRegion = useCallback(async (request: 'initial' | 'explicit') => {
     const version = ++requestVersion.current;
@@ -146,11 +148,19 @@ export default function CalendarScreen() {
           }
         }
       } else if (result.status === 'permission-required') {
-        setRegionMessage('Standortfreigabe fehlt. Du kannst die Region unten manuell wählen.');
+        setRegionMessage(
+          'Standortfreigabe wurde abgelehnt. Tippe auf „Automatisch“, um erneut zu fragen, oder wähle die Region manuell.',
+        );
       } else if (result.status === 'settings-required') {
-        setRegionMessage('Standortfreigabe in den Geräteeinstellungen erlauben oder Region manuell wählen.');
+        setRegionMessage(
+          Platform.OS === 'web'
+            ? 'Standortzugriff ist nicht verfügbar. Du kannst die Region manuell wählen.'
+            : 'Standortzugriff ist gesperrt. Tippe auf „Einstellungen“, um CupCal den Zugriff zu erlauben, oder wähle die Region manuell.',
+        );
       } else if (result.status === 'services-disabled') {
-        setRegionMessage('Standortdienste sind ausgeschaltet. Du kannst die Region manuell wählen.');
+        setRegionMessage(
+          'Die Standortdienste dieses Geräts sind ausgeschaltet. Die Region kann nicht automatisch ermittelt werden. Wähle unten eine Region manuell aus.',
+        );
       }
     } catch {
       if (mounted.current && version === requestVersion.current) {
@@ -228,7 +238,11 @@ export default function CalendarScreen() {
         previousAppState !== 'active' && nextAppState === 'active';
       previousAppState = nextAppState;
 
-      if (returnedToForeground && regionSourceRef.current === 'automatic') {
+      if (
+        returnedToForeground &&
+        (regionSourceRef.current === 'automatic' ||
+          regionStatusRef.current === 'settings-required')
+      ) {
         void detectRegion('initial');
       }
     });

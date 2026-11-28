@@ -23,25 +23,35 @@ export async function resolveDeviceRegion(
   locationApi?: LocationApi,
 ): Promise<DeviceRegionResult> {
   const location = locationApi ?? (await import('expo-location'));
-  let permission = await location.getForegroundPermissionsAsync();
+  const permission = await location.getForegroundPermissionsAsync();
+
+  // Detect disabled device-wide location services before requesting permission.
+  // This keeps the manual region picker available without prompting users for a
+  // permission that cannot be used until they re-enable the system service.
+  if (!(await location.hasServicesEnabledAsync())) {
+    return { status: 'services-disabled', permission };
+  }
 
   const shouldAsk =
     !permission.granted &&
     permission.canAskAgain &&
     (request === 'explicit' || permission.status === 'undetermined');
+  let resolvedPermission = permission;
   if (shouldAsk) {
-    permission = await location.requestForegroundPermissionsAsync();
+    resolvedPermission = await location.requestForegroundPermissionsAsync();
   }
 
-  if (!permission.granted) {
+  if (!resolvedPermission.granted) {
     return {
-      status: permission.canAskAgain ? 'permission-required' : 'settings-required',
-      permission,
+      status: resolvedPermission.canAskAgain ? 'permission-required' : 'settings-required',
+      permission: resolvedPermission,
     };
   }
 
+  // Recheck after a permission prompt in case the user disabled location
+  // services while the native dialog was open.
   if (!(await location.hasServicesEnabledAsync())) {
-    return { status: 'services-disabled', permission };
+    return { status: 'services-disabled', permission: resolvedPermission };
   }
 
   const position = await location.getCurrentPositionAsync({
@@ -53,6 +63,6 @@ export async function resolveDeviceRegion(
   );
 
   return region
-    ? { status: 'ready', permission, region }
-    : { status: 'services-disabled', permission };
+    ? { status: 'ready', permission: resolvedPermission, region }
+    : { status: 'services-disabled', permission: resolvedPermission };
 }

@@ -83,6 +83,25 @@ test("exportiert beide Zeiträume mit Position und verständlichen Hinweisen", (
   assert.ok(csv.includes("Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus."));
 });
 
+test("erhält ä, ö, ü und ß im Suchbegriff samt CSV-Formatierung", () => {
+  const query = 'Bär, zwölf, grün, süß; "Finale"';
+  const csv = buildSearchConsoleCsv([reportItem([{
+    query,
+    currentClicks: 1,
+    currentImpressions: 2,
+    currentPosition: 3,
+    comparisonClicks: null,
+    comparisonImpressions: null,
+    comparisonPosition: null,
+    status: "new",
+  }])], periods);
+
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes(`;"${query.replaceAll('"', '""')}"`));
+  const queryRow = parseGermanCsv(csv).find((row) => row[2] === query);
+  assert.ok(queryRow, "alle Umlaute und ß bleiben im importierten Suchbegriff erhalten");
+});
+
 test("exportiert übereinstimmende und abweichende Canonical-Adressen", () => {
   const matchingCanonical = "https://cupcal.af-software.app/";
   const mismatchedReport = reportItem(
