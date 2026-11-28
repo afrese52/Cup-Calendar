@@ -140,3 +140,17 @@ mtime_ms = 1795771166073
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/17c2fe78-e605-4fd3-bbc8-694b9bdc1a03/58293155-517a-469b-87f6-56360f9ba351"
 storage_version_token = "1795771195421119"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "pUTEmrwIuDQDb-_73JONg"
+uri = "file://generated-artifacts/cupcal-search-console-import-check.csv"
+type = "table"
+title = "CSV-Testdatei für Excel und Google Tabellen"
+description = "Enthält deutsche Umlaute, Anführungszeichen, Canonical-Adressen und alle drei Statusfälle für den echten Importtest."
+logical_id = "ca149d8d-0065-460b-8a21-8f72988e9701"
+content_hash = "sha256:bf1ab95794e03fe1e30d49239358409f77d4e502b6efa92f475912e26227e30c"
+size = 2767
+mtime_ms = 1795906386381
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/ca149d8d-0065-460b-8a21-8f72988e9701/bcde3183-e96b-4d50-a3b1-20cf0e6fab46"
+storage_version_token = "1795906780249690"
+content_type = "text/csv"
