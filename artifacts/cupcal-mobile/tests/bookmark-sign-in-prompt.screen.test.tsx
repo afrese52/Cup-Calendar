@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, Alert, AppState, Dimensions, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Dimensions, Linking, Platform, StyleSheet } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import { matchesEventFilter, sampleEvents, toLocalDateKey, type TournamentEvent } from '../data/events';
 import { EventCard } from '../components/EventCard';
@@ -576,6 +576,72 @@ test('aktualisiert eine automatische Region nach der Rückkehr in die App', asyn
   }
 });
 
+test.each(['android', 'ios'] as const)(
+  'führt nach der Freigabe in den Geräteeinstellungen den Standortcheck auf %s fort',
+  async (platform) => {
+    setPlatformOS(platform);
+    const readyRegion = {
+      status: 'ready',
+      region: 'EU',
+      permission: {
+        granted: true,
+        status: 'granted',
+        canAskAgain: true,
+        expires: 'never',
+      },
+    };
+    mockDeviceRegion.resolveDeviceRegion
+      .mockResolvedValueOnce({
+        status: 'settings-required',
+        permission: {
+          granted: false,
+          status: 'denied',
+          canAskAgain: false,
+          expires: 'never',
+        },
+      } as never)
+      .mockResolvedValueOnce(readyRegion as never);
+    const openSettings = jest
+      .spyOn(Linking, 'openSettings')
+      .mockResolvedValue(undefined);
+    let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      (eventName, listener) => {
+        if (eventName === 'change') notifyAppStateChange = listener;
+        return { remove: jest.fn() };
+      },
+    );
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+      await waitFor(() => expect(view.getByText(/Tippe auf „Einstellungen“/)).toBeTruthy());
+      expect(view.getByTestId('calendar-region-detect').props.accessibilityLabel).toBe(
+        'Standortzugriff in den Einstellungen öffnen',
+      );
+
+      await fireEvent.press(view.getByTestId('calendar-region-detect'));
+      expect(openSettings).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        notifyAppStateChange?.('background');
+        notifyAppStateChange?.('active');
+      });
+
+      await waitFor(() =>
+        expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+      );
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2);
+      expect(view.getByTestId('calendar-region-detect').props.accessibilityLabel).toBe(
+        'Region automatisch ermitteln',
+      );
+    } finally {
+      openSettings.mockRestore();
+      addAppStateListener.mockRestore();
+    }
+  },
+);
+
 test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', async () => {
   mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
     region: 'EU',
@@ -617,7 +683,7 @@ test('lässt die Regionsauswahl bei fehlender Standortfreigabe manuell nutzbar',
   const view = await render(<CalendarScreen />);
   await fireEvent.press(view.getByTestId('month-calendar-toggle'));
   await fireEvent.press(view.getByTestId('calendar-filter'));
-  await waitFor(() => expect(view.getByText(/Standortfreigabe fehlt/)).toBeTruthy());
+  await waitFor(() => expect(view.getByText(/Standortfreigabe wurde abgelehnt/)).toBeTruthy());
   await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
 
   expect(view.getByTestId('month-calendar-events').props.accessibilityLabel).toBe(

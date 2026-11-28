@@ -149,6 +149,29 @@ test('fordert bei dauerhaft abgelehnter Freigabe zum Öffnen der Einstellungen a
   assert.equal(calls.requests, 0);
 });
 
+test('fragt nach einer Ablehnung ohne weitere Systemfreigabe nicht nochmals an', async () => {
+  let currentPermission = permission('denied', true);
+  let requests = 0;
+  const api = {
+    Accuracy: { Low: 2 },
+    getForegroundPermissionsAsync: async () => currentPermission,
+    requestForegroundPermissionsAsync: async () => {
+      requests += 1;
+      currentPermission = permission('denied', false);
+      return currentPermission;
+    },
+    hasServicesEnabledAsync: async () => true,
+    getCurrentPositionAsync: async () => ({ coords: { latitude: 52.52, longitude: 13.405 } }),
+  };
+
+  const firstAttempt = await resolveDeviceRegion('explicit', api);
+  const secondAttempt = await resolveDeviceRegion('explicit', api);
+
+  assert.equal(firstAttempt.status, 'settings-required');
+  assert.equal(secondAttempt.status, 'settings-required');
+  assert.equal(requests, 1);
+});
+
 test('meldet deaktivierte Standortdienste ohne Koordinaten weiterzuverarbeiten', async () => {
   const { api } = makeLocationApi({ servicesEnabled: false });
 
