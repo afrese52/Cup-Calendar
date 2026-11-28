@@ -9,12 +9,57 @@ const periods = {
   comparisonEndDate: "2026-10-24",
 };
 
-function reportItem(queryComparisons, userCanonical = null, googleCanonical = null) {
+function reportItem(
+  queryComparisons,
+  userCanonical = null,
+  googleCanonical = null,
+  url = "https://cupcal.af-software.app/turnierkalender-app/",
+) {
   return {
-    url: "https://cupcal.af-software.app/turnierkalender-app/",
+    url,
     indexing: { userCanonical, googleCanonical },
     queryComparisons,
   };
+}
+
+function parseGermanCsv(csv) {
+  const text = csv.replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (inQuotes) {
+      if (character === '"' && text[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else if (character === '"') {
+        inQuotes = false;
+      } else {
+        cell += character;
+      }
+    } else if (character === '"' && cell.length === 0) {
+      inQuotes = true;
+    } else if (character === ";") {
+      row.push(cell);
+      cell = "";
+    } else if (character === "\r" && text[index + 1] === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      index += 1;
+    } else {
+      cell += character;
+    }
+  }
+
+  assert.equal(inQuotes, false, "CSV endet innerhalb eines zitierten Feldes");
+  assert.equal(cell, "", "CSV endet ohne abschließenden Zeilenumbruch");
+  assert.deepEqual(row, [], "CSV endet mit einer unvollständigen Zeile");
+  return rows;
 }
 
 test("exportiert beide Zeiträume mit Position und verständlichen Hinweisen", () => {
@@ -66,6 +111,54 @@ test("kennzeichnet fehlende Canonical-Adressen im CSV ausdrücklich", () => {
     '"Nicht verfügbar";"https://cupcal.af-software.app/";"Unvollständig"',
   ));
   assert.ok(csv.includes('"Nicht verfügbar";"Nicht verfügbar";"Unvollständig"'));
+});
+
+test("Tabellenimport trennt Canonicals, Sonderzeichen und lange URLs korrekt", () => {
+  const matchingCanonical = "https://cupcal.af-software.app/turniere/";
+  const longPageUrl = `https://cupcal.af-software.app/${"kalender/".repeat(22)}turnierkalender-für-europäische-meisterschaften/`;
+  const csv = buildSearchConsoleCsv([
+    reportItem([{
+      query: 'Fußball für München; "Finale" – nächstes Jahr',
+      currentClicks: 7,
+      currentImpressions: 41,
+      currentPosition: 3.5,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "both",
+    }], matchingCanonical, matchingCanonical, longPageUrl),
+    reportItem([], "https://www.cupcal.af-software.app/turniere/", matchingCanonical),
+    reportItem([], null, matchingCanonical),
+    reportItem([], null, null),
+  ], periods);
+
+  const [headers, ...rows] = parseGermanCsv(csv);
+  assert.equal(headers.length, 9);
+  assert.deepEqual(headers.slice(6), [
+    "Website-Canonical",
+    "Google-Canonical",
+    "Canonical-Status",
+  ]);
+  assert.ok(rows.every((row) => row.length === 9), "jede importierte Zeile hat neun Spalten");
+
+  const queryRow = rows.find((row) => row[2] === 'Fußball für München; "Finale" – nächstes Jahr');
+  assert.ok(queryRow, "Umlaute, Semikolon und Anführungszeichen bleiben lesbar");
+  assert.equal(queryRow.length, 9);
+  assert.equal(queryRow[0], longPageUrl);
+  assert.equal(queryRow[6], matchingCanonical);
+  assert.equal(queryRow[7], matchingCanonical);
+  assert.equal(queryRow[8], "Übereinstimmend");
+
+  const canonicalRows = rows.filter((row) => row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
+  assert.ok(canonicalRows.some((row) => row[6] === "https://www.cupcal.af-software.app/turniere/"
+    && row[7] === matchingCanonical
+    && row[8] === "Abweichend"));
+  assert.ok(canonicalRows.some((row) => row[6] === "Nicht verfügbar"
+    && row[7] === matchingCanonical
+    && row[8] === "Unvollständig"));
+  assert.ok(canonicalRows.some((row) => row[6] === "Nicht verfügbar"
+    && row[7] === "Nicht verfügbar"
+    && row[8] === "Unvollständig"));
 });
 
 test("kennzeichnet leere Zeiträume und schützt Suchbegriffe vor Tabellenformeln", () => {
