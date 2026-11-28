@@ -246,6 +246,99 @@ test('Themenseitenbesuche ordnen den tatsächlichen Einstieg der Startseite zu',
   }
 });
 
+test('Abgelaufene Einstiegszuordnungen werden nicht als Besuch gezählt', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const page = seoTopicPages[0];
+
+  dom.window.sessionStorage.clear();
+  dom.window.sessionStorage.setItem(
+    'cupcal:topic-entry-attribution',
+    JSON.stringify({
+      destination: page.slug,
+      placement: 'footer',
+      clickedAt: Date.now() - 5 * 60 * 1000 - 1,
+    }),
+  );
+  trackedEvents.length = 0;
+
+  await renderApp(page.path);
+
+  assert.equal(trackedEvents.some(([name]) => name === 'topic_page_entry'), false);
+  assert.equal(dom.window.sessionStorage.length, 0, 'Die abgelaufene Zuordnung muss verworfen werden');
+});
+
+test('Blockierter Sitzungsspeicher erhält Navigation und Klickmessung', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const page = seoTopicPages[0];
+  await renderApp('/');
+  const linkSelector = `[data-testid="link-topic-${page.slug}"]`;
+  const link = dom.window.document.querySelector(linkSelector);
+  const originalSetItem = Object.getOwnPropertyDescriptor(dom.window.Storage.prototype, 'setItem');
+  let navigationWasPreventedByAnalytics;
+
+  assert.ok(link, `Der Link zu ${page.path} muss auf der Startseite vorhanden sein`);
+  dom.window.sessionStorage.clear();
+  trackedEvents.length = 0;
+  dom.window.document.addEventListener('click', (event) => {
+    navigationWasPreventedByAnalytics = event.defaultPrevented;
+    event.preventDefault();
+  }, { once: true });
+  Object.defineProperty(dom.window.Storage.prototype, 'setItem', {
+    configurable: true,
+    value() {
+      throw new Error('Sitzungsspeicher ist blockiert');
+    },
+  });
+
+  try {
+    await act(async () => link.click());
+  } finally {
+    Object.defineProperty(dom.window.Storage.prototype, 'setItem', originalSetItem);
+  }
+
+  assert.equal(
+    navigationWasPreventedByAnalytics,
+    false,
+    'Der Analytics-Fehler darf die Navigation nicht abbrechen',
+  );
+  assert.equal(link.getAttribute('href'), page.path);
+  assert.deepEqual(trackedEvents, [
+    ['site_navigation_click', { destination: page.slug, placement: 'home_topic_directory' }],
+  ]);
+});
+
+test('Blockierter Sitzungsspeicher beim Seitenaufruf unterbricht die Seitenerfassung nicht', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const page = seoTopicPages[0];
+  const originalGetItem = Object.getOwnPropertyDescriptor(dom.window.Storage.prototype, 'getItem');
+
+  await renderApp('/');
+  dom.window.sessionStorage.clear();
+  trackedEvents.length = 0;
+  Object.defineProperty(dom.window.Storage.prototype, 'getItem', {
+    configurable: true,
+    value() {
+      throw new Error('Sitzungsspeicher ist blockiert');
+    },
+  });
+
+  try {
+    await renderApp(page.path);
+  } finally {
+    Object.defineProperty(dom.window.Storage.prototype, 'getItem', originalGetItem);
+  }
+
+  assert.equal(trackedEvents.some(([name]) => name === 'topic_page_entry'), false);
+  assert.deepEqual(
+    trackedEvents.filter(([name]) => name === 'content_section_view'),
+    [
+      ['content_section_view', { section: 'topic_article', page: page.path }],
+      ['content_section_view', { section: 'related_topics', page: page.path }],
+    ],
+    'Die normalen Seitenereignisse müssen trotz Speicherfehler erfasst werden',
+  );
+});
+
 test('Themenseitenbesuche ordnen Navigation und verwandte Artikel dem Ziel zu', async () => {
   const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
   assert.ok(seoTopicPages.length > 1, 'Mindestens zwei Themenseiten müssen vorhanden sein');
