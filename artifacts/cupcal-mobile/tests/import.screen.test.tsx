@@ -325,6 +325,56 @@ test('bricht bei fehlgeschlagener Vorschau vor der Bestätigung ab und erlaubt e
   expect(mockGetDocumentAsync).toHaveBeenCalledTimes(2);
 });
 
+test('behält die Datei nach einem fehlgeschlagenen Bestätigungscheck und verlangt eine erneute Vorschau', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport
+    .mockResolvedValueOnce({ ...preview, importableCount: 1 })
+    .mockRejectedValueOnce(new Error('temporärer Vorschaufehler'))
+    .mockResolvedValue({ ...preview, importableCount: 1 });
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+
+  expect(await screen.findByText(
+    'Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+  )).toBeTruthy();
+  expect(screen.queryByTestId('confirm-import-button')).toBeNull();
+  expect(screen.getByText('plan.mht')).toBeTruthy();
+  expect(mockPreviewImport).toHaveBeenCalledTimes(2);
+  expect(mockImportSchedule).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  await waitFor(() => expect(mockPreviewImport).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(
+    'Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+  )).toBeNull();
+  expect(screen.getByText('plan.mht')).toBeTruthy();
+  expect(mockGetDocumentAsync).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+  expect(mockImportSchedule).not.toHaveBeenCalled();
+  const buttons = alertSpy.mock.calls[0]?.[2];
+  buttons?.find((button) => button.text === 'Importieren')?.onPress?.();
+
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(1));
+  expect(mockPreviewImport).toHaveBeenCalledTimes(5);
+  alertSpy.mockRestore();
+});
+
 test('zeigt Titel, Eventkennung und Prüfgrund für nicht importierte Karten', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   mockPreviewImport.mockResolvedValue({

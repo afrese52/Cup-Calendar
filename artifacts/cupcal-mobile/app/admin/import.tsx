@@ -426,6 +426,7 @@ export default function AdminImportScreen() {
       setEndDateText(formatDateInput(currentPreview.endDate));
       showImportConfirmation(currentPreview);
     } catch {
+      setPreview(null);
       setError('Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.');
     }
   }
