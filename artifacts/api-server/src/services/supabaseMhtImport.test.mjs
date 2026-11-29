@@ -73,6 +73,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
     await build({
       stdin: {
         contents: `
+          const logs = [];
           import express from "express";
           import { createAdminImportRouter } from "./routes/adminImport.ts";
           import { parseMhtSchedule } from "../scripts/dry-run-mht-import.mjs";
@@ -80,7 +81,10 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
           const app = express();
           app.use(express.json());
           app.use((req, _res, next) => {
-            req.log = { error() {}, warn() {} };
+            req.log = {
+              error(...args) { logs.push(args); },
+              warn(...args) { logs.push(args); },
+            };
             next();
           });
           app.use("/api", createAdminImportRouter({
@@ -101,6 +105,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
               return schedule;
             },
           }));
+          app.locals.testLogs = logs;
           export default app;
         `,
         resolveDir: path.dirname(fileURLToPath(new URL("../app.ts", import.meta.url))),
@@ -116,7 +121,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
       },
     });
     const { default: app } = await import(pathToFileURL(bundlePath).href);
-    return { app, tempDir };
+    return { app, tempDir, logs: app.locals.testLogs };
   } catch (error) {
     await rm(tempDir, { recursive: true, force: true });
     throw error;
@@ -1094,6 +1099,7 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
   });
   let apiServer;
   let tempDir;
+  let logs = [];
 
   try {
     const fakeSupabaseUrl = await listen(fakeSupabase);
@@ -1102,8 +1108,9 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
     process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
     process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
 
-    const loaded = await loadApiApp();
+    const loaded = await loadAdminImportApiApp();
     tempDir = loaded.tempDir;
+    logs = loaded.logs;
     apiServer = loaded.app.listen(0, "127.0.0.1");
     await new Promise((resolve, reject) => {
       apiServer.once("error", reject);
@@ -1129,6 +1136,12 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
       error: "Vorhandene Termine können gerade nicht geprüft werden.",
     });
     assert.doesNotMatch(JSON.stringify(result), /private provider failure detail|internal database host/);
+    const serializedLogs = JSON.stringify(logs);
+    assert.match(serializedLogs, /Could not inspect existing events for MHT import/);
+    assert.doesNotMatch(
+      serializedLogs,
+      /private provider failure detail|internal database host|query information|postgres:\/\//i,
+    );
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
