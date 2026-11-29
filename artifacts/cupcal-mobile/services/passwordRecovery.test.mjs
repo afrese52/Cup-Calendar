@@ -920,23 +920,36 @@ test('übergibt aktuelle und ältere Flow-IDs aus Query und Fragment an Supabase
   }
 });
 
-test('ordnet gleichzeitige Wiederherstellungslinks auch bei möglicher umgekehrter Abschlussreihenfolge', async () => {
+test('ordnet parallele Wiederherstellungslinks mit aktuellen sb_flow_id-Werten korrekt zu', async () => {
   let releaseFirstExchange;
   const firstExchange = new Promise((resolve) => {
     releaseFirstExchange = resolve;
   });
+  let releaseNewerExchange;
+  const newerExchange = new Promise((resolve) => {
+    releaseNewerExchange = resolve;
+  });
   const calls = [];
+  let activeSessionCode = null;
   const recovery = createPasswordRecovery(createAuth({
     exchangeCodeForSession: (code, options) => {
       calls.push({ code, options });
-      if (code === 'older-code') return firstExchange;
-      return Promise.resolve({ error: null });
+      if (code === 'older-code') {
+        return firstExchange.then((result) => {
+          if (!result.error) activeSessionCode = code;
+          return result;
+        });
+      }
+      return newerExchange.then((result) => {
+        if (!result.error) activeSessionCode = code;
+        return result;
+      });
     },
   }));
   const olderUrl =
-    'cupcal-android://auth/reset?code=older-code&type=recovery&flow_id=older-flow';
+    'cupcal-android://auth/reset?code=older-code&type=recovery&sb_flow_id=older-flow';
   const newerUrl =
-    'cupcal-android://auth/reset?code=newer-code&type=recovery&flow_id=newer-flow';
+    'cupcal-android://auth/reset#code=newer-code&type=recovery&sb_flow_id=newer-flow';
 
   const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
   await Promise.resolve();
@@ -950,15 +963,23 @@ test('ordnet gleichzeitige Wiederherstellungslinks auch bei möglicher umgekehrt
   await Promise.resolve();
   assert.equal(calls.length, 1);
 
-  // The newer exchange would finish immediately, so it must wait rather than
-  // letting an older result overwrite Supabase's active recovery session.
+  // The newer exchange must wait, so the older result cannot replace its session.
   releaseFirstExchange({ error: null });
   assert.equal(await olderRequest, true);
+  assert.equal(recovery.isPending(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [
+    { code: 'older-code', options: { flowId: 'older-flow' } },
+    { code: 'newer-code', options: { flowId: 'newer-flow' } },
+  ]);
+
+  releaseNewerExchange({ error: null });
   assert.equal(await newerRequest, true);
   assert.deepEqual(calls, [
     { code: 'older-code', options: { flowId: 'older-flow' } },
     { code: 'newer-code', options: { flowId: 'newer-flow' } },
   ]);
+  assert.equal(activeSessionCode, 'newer-code');
   assert.equal(recovery.isPending(), true);
 });
 
