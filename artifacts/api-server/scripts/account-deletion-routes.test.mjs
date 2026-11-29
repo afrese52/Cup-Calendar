@@ -143,6 +143,23 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, currentSigningKey)?.sub, authenticatedUserId);
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, previousSigningKey), null);
 
+    const deletionsBeforeExpiredConfirmation = deletionRequests.length;
+    const expiredLink = createAccountDeletionToken(authenticatedUserId, currentSigningKey, 0);
+    const expiredConfirmResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmationToken: expiredLink.token }),
+    });
+    assert.equal(expiredConfirmResponse.status, 400);
+    assert.deepEqual(await expiredConfirmResponse.json(), {
+      error: "Der Bestätigungslink ist ungültig oder abgelaufen. Fordere bitte einen neuen an.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeExpiredConfirmation,
+      "Ein abgelaufener Bestätigungslink darf keine Kontolöschung auslösen.",
+    );
+
     const oldLink = createAccountDeletionToken(authenticatedUserId, previousSigningKey);
     const confirmResponse = await originalFetch(`${baseUrl}/confirm`, {
       method: "POST",
