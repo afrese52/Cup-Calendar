@@ -722,6 +722,97 @@ test('zeigt im Web dieselbe aktuelle Veraltungswarnung und übermittelt die Best
   }
 });
 
+test('verwirft den Import auf iOS, wenn die Veraltungswarnung abgebrochen wird', async () => {
+  setPlatformOS('ios');
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport.mockResolvedValueOnce(freshPreview).mockResolvedValue(stalePreview);
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+  try {
+    const screen = await openImportScreen();
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Veralteten Spielplan importieren?',
+      expect.stringContaining('Achtung: Der Snapshot ist inzwischen älter als 24 Stunden.'),
+      expect.any(Array),
+    );
+    expect(await screen.findByTestId('snapshot-age-warning')).toBeTruthy();
+    const buttons = alertSpy.mock.calls[0]?.[2] ?? [];
+    expect(buttons.map((button) => button.text)).toContain('Abbrechen');
+    buttons.find((button) => button.text === 'Abbrechen')?.onPress?.();
+
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('plan.mht')).toBeTruthy();
+    expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+  } finally {
+    alertSpy.mockRestore();
+  }
+});
+
+test('verwirft den Import im Web, wenn die Veraltungswarnung abgelehnt wird', async () => {
+  setPlatformOS('web');
+  mockGetDocumentAsync.mockResolvedValue(selectedWebFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport.mockResolvedValueOnce(freshPreview).mockResolvedValue(stalePreview);
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const confirmSpy = jest.fn<(message: string) => boolean>().mockReturnValue(false);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { confirm: confirmSpy },
+  });
+
+  try {
+    const screen = await openImportScreen();
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining(
+      'Achtung: Der Snapshot ist inzwischen älter als 24 Stunden.',
+    ));
+    expect(await screen.findByTestId('snapshot-age-warning')).toBeTruthy();
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('plan.mht')).toBeTruthy();
+    expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+  } finally {
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
 test('meldet ein unbekanntes Snapshot-Alter, ohne es als veraltet auszugeben', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   mockPreviewImport.mockResolvedValue({
