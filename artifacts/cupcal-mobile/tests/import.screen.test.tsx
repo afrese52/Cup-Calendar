@@ -1339,6 +1339,76 @@ test('meldet eine leere Dateiauswahl, ohne den Bildschirm zu blockieren', async 
 });
 
 test.each(['android', 'ios'])(
+  'liest Quelle und Importzeit auf %s verständlich und in Reihenfolge',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [
+          {
+            id: 23,
+            importedAt: '2026-11-11T12:00:00.000Z',
+            adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+            adminEmail: 'admin@example.org',
+            sourceHint: 'fortnite.com',
+            startDate: null,
+            endDate: null,
+            insertedCount: 1,
+            updatedCount: 0,
+            skippedCount: 0,
+          },
+          {
+            id: 24,
+            importedAt: '2026-11-12T12:00:00.000Z',
+            adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+            adminEmail: 'admin@example.org',
+            sourceHint: null,
+            startDate: null,
+            endDate: null,
+            insertedCount: 0,
+            updatedCount: 0,
+            skippedCount: 0,
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = await openImportScreen();
+    const timestamp = screen.getByTestId('import-history-date-23');
+    const source = screen.getByTestId('import-history-source-23');
+    expect(timestamp.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importzeitpunkt: 11.11.2026, 13:00 Uhr',
+    });
+    expect(source.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importquelle: fortnite.com',
+    });
+    expect(timestamp.parent).toBe(source.parent);
+    expect(timestamp.parent?.children.indexOf(timestamp)).toBeLessThan(
+      timestamp.parent?.children.indexOf(source) ?? -1,
+    );
+    expect(screen.getByText('fortnite.com')).toBeTruthy();
+
+    expect(screen.getByTestId('import-history-date-24').props.accessibilityLabel).toBe(
+      'Importzeitpunkt: 12.11.2026, 13:00 Uhr',
+    );
+    const missingSource = screen.getByTestId('import-history-source-24');
+    expect(missingSource.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importquelle: nicht angegeben',
+    });
+    expect(missingSource.props.accessibilityLabel).not.toMatch(/Fehler|fehlend/i);
+    expect(screen.getByText('Quelle nicht angegeben')).toBeTruthy();
+  },
+);
+
+test.each(['android', 'ios'])(
   'zeigt Importanzahl und alle Gründe auf %s getrennt und mitskalierbar',
   async (platform) => {
     setPlatformOS(platform);
@@ -1435,6 +1505,82 @@ test('zeigt bei älteren Historieneinträgen weiterhin die Gesamtzahl ohne erfun
     accessibilityLabel: 'Neu: 1. Aktualisiert: 0. Übersprungen insgesamt: 3. Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.',
   });
 });
+
+test.each(['android', 'ios'])(
+  'spricht Nullwerte in der Importhistorie auf %s vollständig und geordnet aus',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [{
+          id: 21,
+          importedAt: '2026-11-10T12:00:00.000Z',
+          adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+          adminEmail: 'admin@example.org',
+          sourceHint: 'fortnite.com',
+          startDate: null,
+          endDate: null,
+          insertedCount: 0,
+          updatedCount: 0,
+          skippedCount: 0,
+          skippedWarningCount: 0,
+          skippedPastCount: 0,
+          skippedInvalidCount: 0,
+        }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = await openImportScreen();
+
+    expect(screen.getByTestId('import-history-counts-21').props.accessibilityLabel).toBe(
+      'Neu: 0. Aktualisiert: 0. Übersprungen insgesamt: 0. Unklare Zuordnung: 0. Vergangene Termine: 0. Fehlerhafte Karten: 0.',
+    );
+    expect(screen.getByText('0 neu · 0 aktualisiert · 0 übersprungen')).toBeTruthy();
+    expect(screen.getByText('Unklare Zuordnung: 0')).toBeTruthy();
+    expect(screen.getByText('Vergangene Termine: 0')).toBeTruthy();
+    expect(screen.getByText('Fehlerhafte Karten: 0')).toBeTruthy();
+  },
+);
+
+test.each(['android', 'ios'])(
+  'gliedert große Importzähler auf %s und behält die Reihenfolge aller Gründe',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [{
+          id: 22,
+          importedAt: '2026-11-10T12:00:00.000Z',
+          adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+          adminEmail: 'admin@example.org',
+          sourceHint: 'fortnite.com',
+          startDate: null,
+          endDate: null,
+          insertedCount: 1234567,
+          updatedCount: 2345678,
+          skippedCount: 3456789,
+          skippedWarningCount: 1234567,
+          skippedPastCount: 2345678,
+          skippedInvalidCount: 3456789,
+        }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = await openImportScreen();
+
+    expect(screen.getByTestId('import-history-counts-22').props.accessibilityLabel).toBe(
+      'Neu: 1.234.567. Aktualisiert: 2.345.678. Übersprungen insgesamt: 3.456.789. Unklare Zuordnung: 1.234.567. Vergangene Termine: 2.345.678. Fehlerhafte Karten: 3.456.789.',
+    );
+    expect(screen.getByText('1.234.567 neu · 2.345.678 aktualisiert · 3.456.789 übersprungen')).toBeTruthy();
+    expect(screen.getByText('Unklare Zuordnung: 1.234.567')).toBeTruthy();
+    expect(screen.getByText('Vergangene Termine: 2.345.678')).toBeTruthy();
+    expect(screen.getByText('Fehlerhafte Karten: 3.456.789')).toBeTruthy();
+  },
+);
 
 test('zeigt fehlerhafte Karten getrennt im Importergebnis an', async () => {
   setPlatformOS('android');

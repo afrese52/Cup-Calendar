@@ -39,8 +39,12 @@ type ImportHistoryCounts = {
   skippedInvalidCount?: number | null;
 };
 
+function formatImportCount(count: number) {
+  return new Intl.NumberFormat('de-DE').format(count);
+}
+
 function importHistoryAccessibilityLabel(entry: ImportHistoryCounts) {
-  const totals = `Neu: ${entry.insertedCount}. Aktualisiert: ${entry.updatedCount}. Übersprungen insgesamt: ${entry.skippedCount}.`;
+  const totals = `Neu: ${formatImportCount(entry.insertedCount)}. Aktualisiert: ${formatImportCount(entry.updatedCount)}. Übersprungen insgesamt: ${formatImportCount(entry.skippedCount)}.`;
   if (
     entry.skippedWarningCount == null
     || entry.skippedPastCount == null
@@ -49,7 +53,7 @@ function importHistoryAccessibilityLabel(entry: ImportHistoryCounts) {
     return `${totals} Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.`;
   }
 
-  return `${totals} Unklare Zuordnung: ${entry.skippedWarningCount}. Vergangene Termine: ${entry.skippedPastCount}. Fehlerhafte Karten: ${entry.skippedInvalidCount}.`;
+  return `${totals} Unklare Zuordnung: ${formatImportCount(entry.skippedWarningCount)}. Vergangene Termine: ${formatImportCount(entry.skippedPastCount)}. Fehlerhafte Karten: ${formatImportCount(entry.skippedInvalidCount)}.`;
 }
 
 function getUtf8ByteLength(value: string) {
@@ -922,11 +926,24 @@ export default function AdminImportScreen() {
                 historyQuery.data.entries.map((entry) => (
                   <View key={entry.id} style={[styles.historyRow, { borderBottomColor: colors.border }]}>
                     <View style={styles.historyRowHeader}>
-                      <Text style={[styles.historyDate, { color: colors.foreground }]}>
+                      <Text
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`Importzeitpunkt: ${formatImportTime(entry.importedAt, 'Europe/Berlin')} Uhr`}
+                        testID={`import-history-date-${entry.id}`}
+                        style={[styles.historyDate, { color: colors.foreground }]}
+                      >
                         {formatImportTime(entry.importedAt, 'Europe/Berlin')}
                       </Text>
-                      <Text numberOfLines={1} style={[styles.historySource, { color: colors.mutedForeground }]}>
-                        {entry.sourceHint ?? 'Quelle nicht angegeben'}
+                      <Text
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`Importquelle: ${entry.sourceHint?.trim() || 'nicht angegeben'}`}
+                        testID={`import-history-source-${entry.id}`}
+                        numberOfLines={1}
+                        style={[styles.historySource, { color: colors.mutedForeground }]}
+                      >
+                        {entry.sourceHint?.trim() || 'Quelle nicht angegeben'}
                       </Text>
                     </View>
                     <Text style={[styles.historyAdmin, { color: colors.mutedForeground }]}>
@@ -948,7 +965,7 @@ export default function AdminImportScreen() {
                       testID={`import-history-counts-${entry.id}`}
                     >
                       <Text allowFontScaling style={[styles.historyCounts, { color: colors.foreground }]}>
-                        {entry.insertedCount} neu · {entry.updatedCount} aktualisiert · {entry.skippedCount} übersprungen
+                        {formatImportCount(entry.insertedCount)} neu · {formatImportCount(entry.updatedCount)} aktualisiert · {formatImportCount(entry.skippedCount)} übersprungen
                       </Text>
                       {entry.skippedWarningCount == null
                         || entry.skippedPastCount == null
@@ -959,13 +976,13 @@ export default function AdminImportScreen() {
                       ) : (
                         <View style={styles.historyReasons}>
                           <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
-                            Unklare Zuordnung: {entry.skippedWarningCount}
+                            Unklare Zuordnung: {formatImportCount(entry.skippedWarningCount)}
                           </Text>
                           <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
-                            Vergangene Termine: {entry.skippedPastCount}
+                            Vergangene Termine: {formatImportCount(entry.skippedPastCount)}
                           </Text>
                           <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
-                            Fehlerhafte Karten: {entry.skippedInvalidCount}
+                            Fehlerhafte Karten: {formatImportCount(entry.skippedInvalidCount)}
                           </Text>
                         </View>
                       )}
