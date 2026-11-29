@@ -50,6 +50,18 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     saveEnvironmentValue("CUPCAL_ACCOUNT_DELETION_PREVIOUS_SIGNING_KEY"),
   ];
   const deletionRequests = [];
+  const mockAccounts = new Set([authenticatedUserId, secondAuthenticatedUserId]);
+  const mockFavoritesByAccount = new Map([
+    [authenticatedUserId, ["favorite-a-one", "favorite-a-two"]],
+    [secondAuthenticatedUserId, ["favorite-b-one"]],
+  ]);
+  let failNextDeleteWithNetworkError = false;
+  const captureMockState = () => ({
+    accounts: [...mockAccounts].sort(),
+    favorites: [...mockFavoritesByAccount.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([userId, eventIds]) => [userId, [...eventIds].sort()]),
+  });
   const port = await getAvailablePort();
 
   process.env.PORT = String(port);
@@ -62,10 +74,20 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const authorization = new Headers(init?.headers).get("authorization") ?? "";
     if (url.startsWith(supabaseUrl)) {
-      if (/\/auth\/v1\/admin\/users(?:\/|$)/.test(url)) {
-        if (method === "DELETE") deletionRequests.push(url);
+      const adminUserMatch = url.match(/\/auth\/v1\/admin\/users\/([^/]+)$/);
+      if (adminUserMatch) {
+        const requestedAccountId = decodeURIComponent(adminUserMatch[1]);
+        if (method === "DELETE") {
+          deletionRequests.push(url);
+          if (failNextDeleteWithNetworkError) {
+            failNextDeleteWithNetworkError = false;
+            throw new TypeError("fetch failed");
+          }
+          mockAccounts.delete(requestedAccountId);
+          mockFavoritesByAccount.delete(requestedAccountId);
+        }
         return Response.json({
-          id: authenticatedUserId,
+          id: requestedAccountId,
           aud: "authenticated",
           role: "authenticated",
           email: "account-deletion-test@example.invalid",
@@ -177,6 +199,29 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       deletionRequests.length,
       deletionsBeforeExpiredOldConfirmation,
       "Ein abgelaufener, mit dem vorherigen Schlüssel signierter Link darf keinen Supabase-DELETE-Aufruf auslösen.",
+    );
+
+    const stateBeforeNetworkFailure = captureMockState();
+    const deletionsBeforeNetworkFailure = deletionRequests.length;
+    failNextDeleteWithNetworkError = true;
+    const networkFailureResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmationToken: issued.confirmationToken }),
+    });
+    assert.equal(networkFailureResponse.status, 503);
+    assert.deepEqual(await networkFailureResponse.json(), {
+      error: "Das Konto konnte gerade nicht gelöscht werden. Bitte versuche es erneut.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeNetworkFailure + 1,
+      "Der Auth-DELETE muss den simulierten Netzwerkfehler erreicht haben.",
+    );
+    assert.deepEqual(
+      captureMockState(),
+      stateBeforeNetworkFailure,
+      "Ein Netzwerkfehler beim Auth-DELETE muss beide Konten und alle Favoriten unverändert lassen.",
     );
 
     const oldLink = createAccountDeletionToken(authenticatedUserId, previousSigningKey);
