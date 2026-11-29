@@ -2976,24 +2976,33 @@ test.each(['ios', 'android'] as const)(
 );
 
 test('zeigt einen Abmeldefehler sichtbar an', async () => {
-  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
   auth.signOut
     .mockResolvedValueOnce({ error: new Error('Abmeldung fehlgeschlagen') })
     .mockImplementationOnce(async () => {
       mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
       return { error: null };
     });
-  const view = await render(<SettingsScreen />);
+  const view = await openSettings();
+  await enterCredentials(view);
+  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession));
   expect(await view.findByText('test@example.invalid')).toBeTruthy();
 
   await fireEvent.press(view.getByTestId('sign-out-button'));
 
   expect(await view.findByText('Abmeldung fehlgeschlagen')).toBeTruthy();
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+  expect(view.queryByTestId('auth-email-input')).toBeNull();
+  expect(view.queryByTestId('auth-password-input')).toBeNull();
   await fireEvent.press(view.getByTestId('sign-out-button'));
 
   await waitFor(() => {
     expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
   });
+  expect(view.getByTestId('auth-email-input').props.value).toBe('');
+  expect(view.getByTestId('auth-password-input').props.value).toBe('');
   expect(auth.signOut).toHaveBeenCalledTimes(2);
 });
 
