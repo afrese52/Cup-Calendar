@@ -3,8 +3,8 @@ name: Supabase-Realtime-Testabos
 description: Bestätigte Anmeldung und zuverlässige Postgres-Changes-Abos in lokalen CLI-Tests.
 ---
 
-In lokalen Supabase-CLI-Tests bedeutet ein unmittelbarer `SUBSCRIBED`-Status nicht zwingend, dass die Postgres-Changes-Replikation bereits aktiv ist. Für Kanäle mit Datenbankänderungen `config.postgres_changes_options.wait: true` setzen. Bei manuell angemeldeten Testclients außerdem `client.realtime.setAuth(session.access_token)` vor dem Abonnieren abwarten.
+Ein unmittelbarer `SUBSCRIBED`-Status bedeutet weder in lokalen Supabase-CLI-Tests noch in Live-Integrationstests zwingend, dass die Postgres-Changes-Replikation bereits aktiv ist. Für Kanäle mit Datenbankänderungen `config.postgres_changes_options.wait: true` setzen. Bei angemeldeten Testclients außerdem `client.realtime.setAuth(session.access_token)` vor dem Abonnieren abwarten.
 
-**Why:** Der lokale Supabase-Stack kann die Kanalbestätigung senden, bevor die Datenbankänderungs-Abonnementverbindung bereit ist; ein direkt danach ausgeführtes Update wird sonst nicht empfangen.
+**Why:** Der lokale Stack und das Live-Projekt können die Kanalbestätigung senden, bevor die Datenbankänderungs-Abonnementverbindung bereit ist; ohne explizite Auth-Initialisierung oder Warteoption kann eine Änderung direkt nach `SUBSCRIBED` sonst unbemerkt bleiben.
 
-**How to apply:** End-to-End-Tests für `postgres_changes` im temporären CLI-Stack sollen zuerst die Sitzung am Realtime-Client setzen, dann mit `wait: true` abonnieren und erst nach `SUBSCRIBED` die zu prüfende Änderung auslösen.
+**How to apply:** End-to-End-Tests für `postgres_changes` sollen zuerst die Sitzung am Realtime-Client setzen, dann mit `wait: true` abonnieren und erst nach `SUBSCRIBED` die zu prüfende Änderung auslösen.

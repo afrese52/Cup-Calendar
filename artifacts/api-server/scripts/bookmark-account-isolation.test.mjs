@@ -521,6 +521,14 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     });
     assert.ifError(secondDeviceSignIn.error);
     assert.equal(secondDeviceSignIn.data.user?.id, accountA.id);
+    assert.ok(secondDeviceSignIn.data.session?.access_token);
+    const accountASession = await accountA.client.auth.getSession();
+    assert.ifError(accountASession.error);
+    assert.ok(accountASession.data.session?.access_token);
+    await Promise.all([
+      secondDevice.realtime.setAuth(secondDeviceSignIn.data.session.access_token),
+      accountA.client.realtime.setAuth(accountASession.data.session.access_token),
+    ]);
 
     const anonymousClient = createClient(supabaseUrl, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -549,6 +557,30 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     const foreignAccountRealtimeChange = new Promise((resolve) => {
       resolveForeignAccountChange = resolve;
     });
+    let resolveUnfilteredAccountASubscribed;
+    let rejectUnfilteredAccountASubscription;
+    const unfilteredAccountASubscribed = new Promise((resolve, reject) => {
+      resolveUnfilteredAccountASubscribed = resolve;
+      rejectUnfilteredAccountASubscription = reject;
+    });
+    let resolveUnfilteredOwnAccountChange;
+    const unfilteredOwnAccountRealtimeChange = new Promise((resolve) => {
+      resolveUnfilteredOwnAccountChange = resolve;
+    });
+    let resolveUnfilteredForeignAccountChange;
+    const unfilteredForeignAccountRealtimeChange = new Promise((resolve) => {
+      resolveUnfilteredForeignAccountChange = resolve;
+    });
+    let resolveForeignFilterAccountASubscribed;
+    let rejectForeignFilterAccountASubscription;
+    const foreignFilterAccountASubscribed = new Promise((resolve, reject) => {
+      resolveForeignFilterAccountASubscribed = resolve;
+      rejectForeignFilterAccountASubscription = reject;
+    });
+    let resolveForeignFilterAccountChange;
+    const foreignFilterAccountRealtimeChange = new Promise((resolve) => {
+      resolveForeignFilterAccountChange = resolve;
+    });
     let resolveAccountASubscribed;
     let rejectAccountASubscription;
     const accountASubscribed = new Promise((resolve, reject) => {
@@ -558,7 +590,9 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     const realtimeEventId = `same-account-device-${randomUUID()}`;
     const foreignAccountEventId = `other-account-realtime-${randomUUID()}`;
     const realtimeChannel = secondDevice
-      .channel(`bookmark-sync-test-${randomUUID()}`)
+      .channel(`bookmark-sync-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
       .on(
         "postgres_changes",
         {
@@ -580,7 +614,9 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         }
       });
     const anonymousRealtimeChannel = anonymousClient
-      .channel(`anonymous-bookmark-test-${randomUUID()}`)
+      .channel(`anonymous-bookmark-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
       .on(
         "postgres_changes",
         {
@@ -604,7 +640,9 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         }
       });
     const accountARealtimeChannel = accountA.client
-      .channel(`account-a-bookmark-test-${randomUUID()}`)
+      .channel(`account-a-bookmark-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
       .on(
         "postgres_changes",
         {
@@ -627,6 +665,60 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
           );
         }
       });
+    const unfilteredAccountARealtimeChannel = accountA.client
+      .channel(`account-a-unfiltered-bookmark-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_event_bookmarks",
+        },
+        (payload) => {
+          if (payload.new?.event_id === realtimeEventId) {
+            resolveUnfilteredOwnAccountChange(payload);
+          }
+          if (payload.new?.event_id === foreignAccountEventId) {
+            resolveUnfilteredForeignAccountChange(payload);
+          }
+        },
+      )
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") resolveUnfilteredAccountASubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectUnfilteredAccountASubscription(
+            error ?? new Error(`Konto-A-Realtime-ohne-Filter-Status: ${status}`),
+          );
+        }
+      });
+    const foreignFilterAccountARealtimeChannel = accountA.client
+      .channel(`account-a-foreign-filter-bookmark-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_event_bookmarks",
+          filter: `user_id=eq.${accountB.id}`,
+        },
+        (payload) => {
+          if (payload.new?.event_id === foreignAccountEventId) {
+            resolveForeignFilterAccountChange(payload);
+          }
+        },
+      )
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") resolveForeignFilterAccountASubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectForeignFilterAccountASubscription(
+            error ?? new Error(`Konto-A-Realtime-mit-Fremdfilter-Status: ${status}`),
+          );
+        }
+      });
 
     try {
       await Promise.all([
@@ -642,6 +734,14 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
           accountASubscribed,
           "Konto A konnte Realtime nicht abonnieren.",
         ),
+        waitForSignal(
+          unfilteredAccountASubscribed,
+          "Konto A konnte Realtime ohne Kontofilter nicht abonnieren.",
+        ),
+        waitForSignal(
+          foreignFilterAccountASubscribed,
+          "Konto A konnte Realtime nicht mit dem Filter auf Konto B abonnieren.",
+        ),
       ]);
       const realtimeSync = await sync(accountA.client, realtimeEventId, true);
       assert.ifError(realtimeSync.error);
@@ -651,6 +751,11 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
       );
       assert.equal(received.new.user_id, accountA.id);
       assert.equal(received.new.is_favorite, true);
+      const unfilteredOwnChange = await waitForSignal(
+        unfilteredOwnAccountRealtimeChange,
+        "Konto A erhielt ohne Kontofilter keine eigene Favoritenänderung.",
+      );
+      assert.equal(unfilteredOwnChange.new.user_id, accountA.id);
       await assertNoSignal(
         anonymousRealtimeChange,
         "Anonymer Client erhielt eine Favoritenänderung.",
@@ -662,6 +767,16 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         foreignAccountRealtimeChange,
         "Konto A erhielt eine Favoritenänderung von Konto B.",
       );
+      await Promise.all([
+        assertNoSignal(
+          unfilteredForeignAccountRealtimeChange,
+          "Konto A erhielt ohne Kontofilter eine Favoritenänderung von Konto B.",
+        ),
+        assertNoSignal(
+          foreignFilterAccountRealtimeChange,
+          "Konto A erhielt mit dem Filter auf Konto B eine Favoritenänderung von Konto B.",
+        ),
+      ]);
 
       const fromSecondDevice = await secondDevice
         .from("user_event_bookmarks")
@@ -676,6 +791,8 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         secondDevice.removeChannel(realtimeChannel),
         anonymousClient.removeChannel(anonymousRealtimeChannel),
         accountA.client.removeChannel(accountARealtimeChannel),
+        accountA.client.removeChannel(unfilteredAccountARealtimeChannel),
+        accountA.client.removeChannel(foreignFilterAccountARealtimeChannel),
       ]);
     }
 
@@ -708,6 +825,106 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     assert.ifError(verifyA.error);
     assert.equal(verifyA.data?.is_favorite, false);
     assert.equal(verifyA.data?.revision, 2);
+  });
+});
+
+test("Realtime-Löschmeldungen verraten keine fremden Favoritendetails", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const realtimeSchema = await admin
+      .from("user_event_bookmarks")
+      .select("realtime_id")
+      .limit(0);
+    if (["42703", "PGRST204", "PGRST205"].includes(realtimeSchema.error?.code)) {
+      throw new Error("Die sichere Realtime-Löschidentität fehlt. Führe zuerst Migration 0015 aus.");
+    }
+    assert.ifError(realtimeSchema.error);
+    const eventId = `foreign-delete-realtime-${randomUUID()}`;
+    const seed = await accountA.client.from("user_event_bookmarks").insert({
+      user_id: accountA.id,
+      event_id: eventId,
+      is_favorite: true,
+    });
+    assert.ifError(seed.error);
+
+    const session = await accountB.client.auth.getSession();
+    assert.ifError(session.error);
+    assert.ok(session.data.session?.access_token);
+    await accountB.client.realtime.setAuth(session.data.session.access_token);
+
+    let resolveSubscribed;
+    let rejectSubscription;
+    const subscribed = new Promise((resolve, reject) => {
+      resolveSubscribed = resolve;
+      rejectSubscription = reject;
+    });
+    let resolveDelete;
+    const deleteSignal = new Promise((resolve) => {
+      resolveDelete = resolve;
+    });
+    const statuses = [];
+    const channel = accountB.client
+      .channel(`foreign-bookmark-delete-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "user_event_bookmarks",
+        },
+        resolveDelete,
+      )
+      .subscribe((status, error) => {
+        statuses.push(status);
+        if (status === "SUBSCRIBED") resolveSubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectSubscription(error ?? new Error(`Realtime-Status: ${status}`));
+        }
+      });
+
+    try {
+      await waitForSignal(
+        subscribed,
+        "Das zweite Konto konnte Realtime-Löschmeldungen nicht abonnieren.",
+      );
+      const deletion = await admin.auth.admin.deleteUser(accountA.id);
+      assert.ifError(deletion.error);
+      accountA.deleted = true;
+
+      const payload = await waitForSignal(
+        deleteSignal,
+        `Realtime lieferte keine Kaskaden-Löschmeldung (Status: ${statuses.join(", ")}).`,
+      );
+      assert.equal(payload.eventType, "DELETE");
+      const oldKeys = Object.keys(payload.old ?? {});
+      assert.ok(
+        oldKeys.every((key) => key === "realtime_id"),
+        `Die fremde Löschmeldung enthielt unerlaubte Spalten: ${oldKeys.join(", ")}`,
+      );
+      if (payload.old?.realtime_id !== undefined) {
+        assert.match(payload.old.realtime_id, /^[0-9a-f-]{36}$/i);
+        assert.notEqual(payload.old.realtime_id, eventId);
+        assert.notEqual(payload.old.realtime_id, accountA.id);
+      }
+
+      const remainingBookmark = await admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id")
+        .eq("user_id", accountA.id)
+        .eq("event_id", eventId);
+      assert.ifError(remainingBookmark.error);
+      assert.deepEqual(
+        remainingBookmark.data,
+        [],
+        "Die sichere Realtime-Payload darf die Kaskadenlöschung nicht verhindern.",
+      );
+    } finally {
+      await accountB.client.removeChannel(channel);
+    }
   });
 });
 

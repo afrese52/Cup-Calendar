@@ -360,6 +360,25 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
     $$;
 
     DO $$
+    DECLARE
+      deleted_rows INTEGER := 0;
+    BEGIN
+      BEGIN
+        DELETE FROM public.user_event_bookmarks
+        WHERE user_id = '${legacyAccountId}' AND event_id = 'legacy-event-one';
+        GET DIAGNOSTICS deleted_rows = ROW_COUNT;
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          deleted_rows := 0;
+      END;
+
+      IF deleted_rows <> 0 THEN
+        RAISE EXCEPTION 'An authenticated account deleted its own bookmark directly';
+      END IF;
+    END;
+    $$;
+
+    DO $$
     BEGIN
       BEGIN
         INSERT INTO public.user_event_bookmarks (user_id, event_id)
