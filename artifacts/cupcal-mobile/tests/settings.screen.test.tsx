@@ -3753,3 +3753,57 @@ test('berechnet die Bestätigungswartezeit nach einer längeren App-Pause neu', 
     jest.useRealTimers();
   }
 });
+
+test('berechnet den Bestätigungs-Countdown nach Uhränderungen neu und gibt abgelaufene Anfragen frei', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const appStateSubscription = { remove: jest.fn() };
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    () => appStateSubscription,
+  );
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  jest.useFakeTimers();
+
+  try {
+    await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+    expect(await view.findByText(
+      `Erneut senden in ${ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS} Sekunden`,
+    )).toBeTruthy();
+
+    await act(async () => {
+      jest.setSystemTime(Date.now() + 8_000);
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(view.getByText('Erneut senden in 21 Sekunden')).toBeTruthy();
+
+    await act(async () => {
+      jest.setSystemTime(Date.now() - 15_000);
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(view.getByText('Erneut senden in 35 Sekunden')).toBeTruthy();
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+      .toMatchObject({ disabled: true, busy: false });
+
+    await act(async () => {
+      jest.setSystemTime(Date.now() + 35_000);
+      jest.advanceTimersByTime(1_000);
+    });
+    expect(view.queryByText(/Erneut senden in \d+ Sekunden/)).toBeNull();
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+      .toMatchObject({ disabled: false, busy: false });
+    expect(announceForAccessibility).toHaveBeenCalledWith(
+      'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
+    );
+
+    await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => {
+      view.unmount();
+    });
+    addAppStateListener.mockRestore();
+    jest.useRealTimers();
+  }
+});
