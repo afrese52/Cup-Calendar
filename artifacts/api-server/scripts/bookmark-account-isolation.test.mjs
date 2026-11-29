@@ -292,6 +292,66 @@ test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
   });
 });
 
+test("angemeldete Konten können keine fremden Favoriten löschen", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `foreign-delete-${randomUUID()}`;
+
+    const seed = await accountB.client.from("user_event_bookmarks").insert({
+      user_id: accountB.id,
+      event_id: eventId,
+      is_favorite: true,
+    });
+    assert.ifError(seed.error);
+
+    const before = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision, updated_at")
+      .eq("user_id", accountB.id)
+      .eq("event_id", eventId)
+      .single();
+    assert.ifError(before.error);
+
+    const deletion = await accountA.client
+      .from("user_event_bookmarks")
+      .delete()
+      .eq("user_id", accountB.id)
+      .eq("event_id", eventId)
+      .select("event_id");
+    assert.ok(
+      deletion.error || deletion.data?.length === 0,
+      "Konto A darf keinen Favoriten von Konto B löschen.",
+    );
+
+    const [visibleToB, after] = await Promise.all([
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision, updated_at")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventId),
+      admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision, updated_at")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventId),
+    ]);
+    assert.ifError(visibleToB.error);
+    assert.ifError(after.error);
+    assert.deepEqual(
+      visibleToB.data,
+      [before.data],
+      "Konto B muss seinen unveränderten Favoriten weiterhin sehen.",
+    );
+    assert.deepEqual(
+      after.data,
+      [before.data],
+      "Der privilegierte Prüfclient muss den unveränderten Favoriten bestätigen.",
+    );
+  });
+});
+
 test("Supabase verweigert angemeldeten Konten direkte Favoritenlöschungen", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
