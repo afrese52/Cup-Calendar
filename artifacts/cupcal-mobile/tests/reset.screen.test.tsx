@@ -1016,7 +1016,6 @@ test.each(['ios', 'android'] as const)(
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
-    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     mockSaveNewPassword
       .mockReset()
       .mockRejectedValueOnce(
@@ -1032,6 +1031,8 @@ test.each(['ios', 'android'] as const)(
     await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
     await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
     await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const focusSpy = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
     jest.useFakeTimers({ now: Date.now() });
     try {
       await fireEvent.press(view.getByTestId('reset-password-submit-button'));
@@ -1042,6 +1043,10 @@ test.each(['ios', 'android'] as const)(
       const countdown = view.getByTestId('reset-password-retry-countdown');
       expect(countdown.props.children.join('')).toBe('Du kannst es in 1 Sekunde erneut versuchen.');
       expect(countdown.props.accessible).toBe(true);
+      expect(countdown.props.accessibilityRole).toBe('text');
+      expect(countdown.props.accessibilityLabel).toBe(
+        'Wartezeit: Du kannst es in 1 Sekunde erneut versuchen.',
+      );
       expect(countdown.props.accessibilityLiveRegion).toBeUndefined();
       expect(view.getByTestId('reset-password-submit-button').props.accessibilityLiveRegion).toBeUndefined();
       expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toMatchObject({
@@ -1063,7 +1068,10 @@ test.each(['ios', 'android'] as const)(
       expect(readyMessage.props.children).toBe(
         'Die Wartezeit ist abgelaufen. Du kannst es jetzt erneut versuchen.',
       );
+      expect(readyMessage.props.accessible).toBe(true);
+      expect(readyMessage.props.accessibilityRole).toBe('status');
       expect(readyMessage.props.accessibilityLiveRegion).toBe(platform === 'android' ? 'polite' : undefined);
+      expect(focusSpy).not.toHaveBeenCalled();
       const readyAnnouncement = 'Die Wartezeit ist abgelaufen. Du kannst es jetzt erneut versuchen.';
       expect(announceSpy.mock.calls.filter(([message]) => message === readyAnnouncement)).toHaveLength(
         platform === 'ios' ? 1 : 0,
@@ -1075,6 +1083,7 @@ test.each(['ios', 'android'] as const)(
     } finally {
       await act(async () => view.unmount());
       announceSpy.mockRestore();
+      focusSpy.mockRestore();
       jest.useRealTimers();
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
