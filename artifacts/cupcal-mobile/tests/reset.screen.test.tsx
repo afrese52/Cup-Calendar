@@ -1613,11 +1613,20 @@ test.each(['ios', 'android'] as const)(
         repeat: repeatBlockedNavigation,
       });
 
-      expect(alertSpy).toHaveBeenCalledWith(
-        'Passwort nicht gespeichert',
-        'Wenn du jetzt gehst, gehen deine Eingaben verloren.',
-        expect.any(Array),
-      );
+      if (platform === 'android') {
+        expect(alertSpy.mock.calls[0]?.slice(0, 3)).toEqual([
+          'Passwort nicht gespeichert',
+          'Wenn du jetzt gehst, gehen deine Eingaben verloren.',
+          expect.any(Array),
+        ]);
+        expect(alertSpy.mock.calls[0]?.[3]).toEqual({ cancelable: true });
+      } else {
+        expect(alertSpy).toHaveBeenCalledWith(
+          'Passwort nicht gespeichert',
+          'Wenn du jetzt gehst, gehen deine Eingaben verloren.',
+          expect.any(Array),
+        );
+      }
       const buttons = alertSpy.mock.calls[0]?.[2];
       expect(buttons?.map((button) => button.text)).toEqual(['Abbrechen', 'Verwerfen']);
       expect(buttons?.[0]).toMatchObject({
@@ -1644,6 +1653,48 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('schließt die Passwortwarnung über Android-Zurück und zeigt sie beim nächsten Versuch erneut', async () => {
+  const originalPlatformOS = Platform.OS;
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+
+  try {
+    const view = await render(<ResetPasswordScreen />);
+    await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort');
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort');
+
+    const firstRepeat = jest.fn();
+    mockPreventRemoveCallback?.({
+      data: { action: { type: 'GO_BACK' } },
+      repeat: firstRepeat,
+    });
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(alertSpy.mock.calls[0]?.[3]).toEqual({ cancelable: true });
+    expect(firstRepeat).not.toHaveBeenCalled();
+
+    // Kein Button wurde gewählt: Auf Android kann die bestätigungsfähige Warnung
+    // mit der Zurück-Taste geschlossen und anschließend erneut geöffnet werden.
+    const secondRepeat = jest.fn();
+    mockPreventRemoveCallback?.({
+      data: { action: { type: 'GO_BACK' } },
+      repeat: secondRepeat,
+    });
+
+    expect(alertSpy).toHaveBeenCalledTimes(2);
+    expect(alertSpy.mock.calls[1]?.[3]).toEqual({ cancelable: true });
+    expect(firstRepeat).not.toHaveBeenCalled();
+    expect(secondRepeat).not.toHaveBeenCalled();
+    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort');
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort');
+    expect(mockPreventRemoveEnabled).toBe(true);
+  } finally {
+    alertSpy.mockRestore();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
 
 test('verlässt den Bildschirm nach Bestätigung und verwirft die Passwort-Eingaben', async () => {
   const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
