@@ -27,10 +27,13 @@ interface EventQueryError {
   details?: string;
 }
 
+const tournamentTypeValues = ["FNCS", "Cash Cup", "Ranked Cup", "Community", "ALL"] as const;
+const allowedTournamentTypesLabel = "FNCS, Cash Cup, Ranked Cup, Community oder ALL (alle Turnierarten)";
+
 const querySchema = z.object({
   region: z.enum(["EU", "NAE", "NAC", "NAW", "BR", "ASIA", "OCE", "ME", "GLOBAL", "ALL"]).optional(),
   game_mode: z.enum(["Battle Royale", "Zero Build", "Reload", "Community", "ALL"]).optional(),
-  tournament_type: z.enum(["FNCS", "Cash Cup", "Ranked Cup", "Community", "ALL"]).optional(),
+  tournament_type: z.enum(tournamentTypeValues).optional(),
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
 });
@@ -50,6 +53,20 @@ function mapCategory(title: string, tournamentType: string): string {
 }
 
 router.get("/v1/events", async (req, res, next) => {
+  const requestedTournamentType = req.query.tournament_type;
+  if (
+    requestedTournamentType !== undefined
+    && (
+      typeof requestedTournamentType !== "string"
+      || !tournamentTypeValues.includes(requestedTournamentType as (typeof tournamentTypeValues)[number])
+    )
+  ) {
+    res.status(400).json({
+      error: `Ungültige Turnierart. Erlaubt sind ${allowedTournamentTypesLabel}.`,
+    });
+    return;
+  }
+
   const parsedQuery = querySchema.safeParse(req.query);
   if (!parsedQuery.success) {
     res.status(400).json({ error: "Ungültige Filterparameter." });
