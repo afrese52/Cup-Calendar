@@ -7,7 +7,10 @@ import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-import { PreviewMhtImportResponse } from "../../../../lib/api-zod/src/generated/api.ts";
+import {
+  ImportMhtScheduleResponse,
+  PreviewMhtImportResponse,
+} from "../../../../lib/api-zod/src/generated/api.ts";
 import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import {
   buildMhtEventUpsertRows,
@@ -1538,6 +1541,7 @@ Content-Type: text/html; charset=utf-8
     const result = await response.json();
 
     assert.equal(response.status, 200, JSON.stringify(result));
+    ImportMhtScheduleResponse.parse(result);
     assert.deepEqual(result, {
       importedCount: 1,
       insertedCount: 0,
