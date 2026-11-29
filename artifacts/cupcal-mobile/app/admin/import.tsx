@@ -130,6 +130,8 @@ function hasPreviewChanges(event: MhtImportPreview['events'][number]) {
     || event.previousEndTime
     || event.previousTitle
     || event.previousGameMode
+    || event.previousGameRuleset
+    || event.previousTournamentSeries
     || event.previousTeamFormat
     || event.previousTournamentType
     || event.previousCategory,
