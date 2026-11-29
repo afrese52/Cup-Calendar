@@ -917,15 +917,24 @@ test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
-      if (request.headers.authorization !== "Bearer valid-admin-preview-token") {
+      const usersByToken = {
+        "valid-admin-preview-token": {
+          id: "admin-preview-test-user",
+          email: "admin@cupcal.test",
+        },
+        "ordinary-preview-token": {
+          id: "ordinary-preview-test-user",
+          email: "member@cupcal.test",
+        },
+      };
+      const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
+      const user = usersByToken[token];
+      if (!user) {
         response.statusCode = 401;
         response.end(JSON.stringify({ message: "Invalid test session" }));
         return;
       }
-      response.end(JSON.stringify({
-        id: "admin-preview-test-user",
-        email: "admin@cupcal.test",
-      }));
+      response.end(JSON.stringify(user));
       return;
     }
     if (request.url?.startsWith("/rest/v1/fortnite_events")) {
@@ -985,17 +994,34 @@ test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück
       apiServer.once("listening", resolve);
     });
 
-    const response = await fetch(
-      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer valid-admin-preview-token",
-          "Content-Type": "text/plain; charset=utf-8",
-        },
-        body: sourceText,
+    const previewUrl =
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`;
+    const requestPreview = (authorization) => fetch(previewUrl, {
+      method: "POST",
+      headers: {
+        ...(authorization ? { Authorization: authorization } : {}),
+        "Content-Type": "text/plain; charset=utf-8",
       },
-    );
+      body: sourceText,
+    });
+    for (const [label, authorization, expectedStatus] of [
+      ["nicht angemeldet", null, 401],
+      ["nicht freigegeben", "Bearer ordinary-preview-token", 403],
+    ]) {
+      const deniedResponse = await requestPreview(authorization);
+      const deniedResult = await deniedResponse.json();
+      assert.equal(deniedResponse.status, expectedStatus, `${label}: ${JSON.stringify(deniedResult)}`);
+      assert.equal("events" in deniedResult, false, `${label}: Die Vorschautermine bleiben verborgen.`);
+      assert.equal("issues" in deniedResult, false, `${label}: Parserhinweise bleiben verborgen.`);
+      assert.doesNotMatch(
+        JSON.stringify(deniedResult),
+        /Reload Ranked Cup|Trio Cash Cup|www\.fortnite\.com/,
+        `${label}: Die Antwort enthält keine Vorschauinhalte.`,
+      );
+    }
+    assert.equal(queriedIds.length, 0, "Abgewiesene Anfragen lesen keine vorhandenen Termine.");
+
+    const response = await requestPreview("Bearer valid-admin-preview-token");
     const result = await response.json();
     assert.equal(response.status, 200, JSON.stringify(result));
     PreviewMhtImportResponse.parse(result);
