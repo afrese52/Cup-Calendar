@@ -114,6 +114,7 @@ export interface SeoPageSection {
 export interface SeoTopicPage {
   slug: string;
   path: string;
+  internalLinkSourcePaths: string[];
   title: string;
   description: string;
   eyebrow: string;
@@ -127,6 +128,7 @@ export const seoTopicPages: SeoTopicPage[] = [
   {
     slug: 'turnierkalender-app',
     path: '/turnierkalender-app/',
+    internalLinkSourcePaths: ['/'],
     title: 'Turnierkalender-App: Termine im Blick behalten | CupCal',
     description: storeSearchMetadata.calendarAppDescription,
     eyebrow: 'Kalender-App',
@@ -166,6 +168,7 @@ export const seoTopicPages: SeoTopicPage[] = [
   {
     slug: 'turniertermine-organisieren',
     path: '/turniertermine-organisieren/',
+    internalLinkSourcePaths: ['/', '/turnierkalender-app/'],
     title: 'Turniertermine finden und filtern | CupCal Kalender',
     description:
       'Finde Turniertermine schneller: Filtere nach Eventtyp, prüfe die Tagesagenda und speichere Termine nach der Anmeldung in deiner Merkliste für später.',
@@ -202,6 +205,7 @@ export const seoTopicPages: SeoTopicPage[] = [
   {
     slug: 'turnierzeiten-zeitzone',
     path: '/turnierzeiten-zeitzone/',
+    internalLinkSourcePaths: ['/', '/turnierkalender-app/'],
     title: 'Turnierzeiten in deiner Zeitzone | CupCal Kalender',
     description:
       'CupCal zeigt Turniertermine in der eingestellten Gerätezeit. Datum und Startzeit erscheinen in deiner lokalen Kalenderansicht, ganz ohne Umrechnung von Hand.',
