@@ -2888,6 +2888,27 @@ test.each(['ios', 'android'] as const)(
       } else {
         expect(announceForAccessibility).not.toHaveBeenCalled();
       }
+
+      await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_OUT', null));
+
+      const repeatedSignedOutStatus = view.getByTestId('account-session-status');
+      expect(repeatedSignedOutStatus.props.children).toBe('Bei CupCal anmelden');
+      expect(repeatedSignedOutStatus.props.accessible).toBe(true);
+      expect(repeatedSignedOutStatus.props.accessibilityRole).toBe('header');
+      expect(repeatedSignedOutStatus.props.accessibilityLiveRegion).toBe(
+        platform === 'android' ? 'polite' : 'none',
+      );
+      expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      if (platform === 'ios') {
+        expect(announceForAccessibility).toHaveBeenCalledTimes(2);
+        expect(announceForAccessibility).toHaveBeenNthCalledWith(
+          2,
+          'Abgemeldet. Bei CupCal anmelden.',
+        );
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
