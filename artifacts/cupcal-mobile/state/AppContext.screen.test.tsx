@@ -105,6 +105,7 @@ function BookmarkState() {
     bookmarkedIds,
     bookmarkSyncStatus,
     bookmarkSyncError,
+    bookmarkRealtimeUnavailable,
     storageError,
     canRetryLocalBookmarkLoad,
     toggleBookmark,
@@ -117,6 +118,7 @@ function BookmarkState() {
       <Text testID="bookmark-ids">{bookmarkedIds.join(',')}</Text>
       <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Text testID="bookmark-sync-error">{bookmarkSyncError ?? ''}</Text>
+      <Text testID="bookmark-realtime-unavailable">{String(bookmarkRealtimeUnavailable)}</Text>
       <Text testID="storage-error">{storageError ?? ''}</Text>
       <Text testID="can-retry-local-bookmark-load">{String(canRetryLocalBookmarkLoad)}</Text>
       <Pressable testID="toggle-bookmark" onPress={() => toggleBookmark('turnier-neu')}>
@@ -413,6 +415,7 @@ test('nimmt den Realtime-Kanal nach einem Verbindungsausfall wieder auf und glei
     mockedSupabase.__emitRealtimeStatus('SUBSCRIBED');
   });
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu'));
+  expect(view.getByTestId('bookmark-realtime-unavailable').props.children).toBe('false');
 
   remoteFavorite = false;
   await act(async () => {
@@ -420,6 +423,38 @@ test('nimmt den Realtime-Kanal nach einem Verbindungsausfall wieder auf und glei
   });
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe(''));
   expect(mockedSupabase.saveRemoteBookmark).not.toHaveBeenCalled();
+});
+
+test('zeigt einen Realtime-Ausfall sofort und beendet den Hinweis erst nach erfolgreichem Abgleich', async () => {
+  AppState.currentState = 'active';
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+  expect(view.getByTestId('bookmark-realtime-unavailable').props.children).toBe('false');
+
+  jest.useFakeTimers();
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('CHANNEL_ERROR', 0);
+  });
+  expect(view.getByTestId('bookmark-realtime-unavailable').props.children).toBe('true');
+
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1_000);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(2);
+  mockedSupabase.fetchRemoteBookmarks.mockRejectedValueOnce(new Error('temporary read failure'));
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('SUBSCRIBED', 1);
+  });
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending'));
+  expect(view.getByTestId('bookmark-realtime-unavailable').props.children).toBe('true');
+
+  mockedSupabase.fetchRemoteBookmarks.mockResolvedValue([]);
+  await act(async () => {
+    await fireEvent.press(view.getByTestId('retry-bookmark-sync'));
+  });
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+  expect(view.getByTestId('bookmark-realtime-unavailable').props.children).toBe('false');
 });
 
 test('übersteht gestaffelte Kanalfehler ohne veraltete Favoriten oder doppelte erfolgreiche Änderungen', async () => {

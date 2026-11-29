@@ -152,7 +152,9 @@ before(async () => {
   psql(`
     CREATE ROLE anon NOLOGIN;
     CREATE ROLE authenticated NOLOGIN;
-    CREATE ROLE service_role NOLOGIN;
+    CREATE ROLE service_role NOLOGIN BYPASSRLS;
+    ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+      GRANT ALL ON TABLES TO service_role;
 
     CREATE SCHEMA auth;
     CREATE TABLE auth.users (
@@ -515,6 +517,63 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
       TRUE,
       '1900-01-01 00:00:00+00'::timestamptz
     );
+    RESET ROLE;
+  `);
+
+  assert.equal(
+    psql(`
+      SELECT NOT has_table_privilege('anon', 'public.user_event_bookmarks', 'SELECT')
+        AND NOT has_table_privilege('anon', 'public.user_event_bookmarks', 'INSERT')
+        AND NOT has_table_privilege('anon', 'public.user_event_bookmarks', 'UPDATE')
+        AND NOT has_table_privilege('anon', 'public.user_event_bookmarks', 'DELETE')
+        AND has_table_privilege('authenticated', 'public.user_event_bookmarks', 'SELECT')
+        AND has_table_privilege('authenticated', 'public.user_event_bookmarks', 'INSERT')
+        AND has_table_privilege('authenticated', 'public.user_event_bookmarks', 'UPDATE')
+        AND NOT has_table_privilege('authenticated', 'public.user_event_bookmarks', 'DELETE');
+    `),
+    "t",
+    "Das frische Schema muss anonymes Schreiben und direkte Löschungen sperren, ohne angemeldete RPC-Nutzung zu verlieren.",
+  );
+
+  psql(`
+    SET ROLE anon;
+    DO $anon_delete$
+    DECLARE
+      deleted_rows INTEGER := 0;
+    BEGIN
+      BEGIN
+        DELETE FROM public.user_event_bookmarks
+        WHERE user_id = '${accountId}' AND event_id = 'fresh-database-event';
+        GET DIAGNOSTICS deleted_rows = ROW_COUNT;
+      EXCEPTION
+        WHEN insufficient_privilege THEN
+          deleted_rows := 0;
+      END;
+
+      IF deleted_rows <> 0 THEN
+        RAISE EXCEPTION 'An anonymous role deleted a bookmark directly';
+      END IF;
+    END
+    $anon_delete$;
+    RESET ROLE;
+  `);
+
+  assert.equal(
+    psql(`
+      SELECT has_table_privilege('service_role', 'public.user_event_bookmarks', 'SELECT')
+        AND has_table_privilege('service_role', 'public.user_event_bookmarks', 'INSERT')
+        AND has_table_privilege('service_role', 'public.user_event_bookmarks', 'UPDATE')
+        AND has_table_privilege('service_role', 'public.user_event_bookmarks', 'DELETE');
+    `),
+    "t",
+    "service_role muss den regulären Verwaltungszugriff auf Favoriten behalten.",
+  );
+  psql(`
+    SET ROLE service_role;
+    INSERT INTO public.user_event_bookmarks (user_id, event_id, is_favorite)
+    VALUES ('${accountId}', 'fresh-service-role-management-check', TRUE);
+    DELETE FROM public.user_event_bookmarks
+    WHERE user_id = '${accountId}' AND event_id = 'fresh-service-role-management-check';
     RESET ROLE;
   `);
 
