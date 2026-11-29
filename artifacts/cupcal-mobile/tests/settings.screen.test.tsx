@@ -2993,6 +2993,49 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('aktualisiert bei gleicher Nutzer-ID die Statusadresse und sagt sie auf iOS einmal an', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+
+  try {
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+        .toBe('Angemeldet. test@example.invalid');
+    });
+    announceForAccessibility.mockClear();
+
+    const updatedEmail = 'updated@example.invalid';
+    const updatedSession = {
+      ...testSession,
+      access_token: 'updated-email-session-token',
+      user: { ...testSession.user, email: updatedEmail },
+    };
+    await act(async () => mockSupabase.__emitAuthStateChange('USER_UPDATED', updatedSession));
+
+    const status = view.getByTestId('account-session-status');
+    expect(status.props.accessibilityLabel).toBe(`Angemeldet. ${updatedEmail}`);
+    expect(view.getByText(updatedEmail)).toBeTruthy();
+    expect(view.queryByText('test@example.invalid')).toBeNull();
+    expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+    expect(announceForAccessibility).toHaveBeenCalledWith(`Angemeldet. ${updatedEmail}`);
+
+    const refreshedSession = {
+      ...updatedSession,
+      access_token: 'refreshed-email-session-token',
+      expires_in: 7200,
+    };
+    await act(async () => mockSupabase.__emitAuthStateChange('TOKEN_REFRESHED', refreshedSession));
+
+    expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+      .toBe(`Angemeldet. ${updatedEmail}`);
+    expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('zeigt einen Abmeldefehler sichtbar an', async () => {
   auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
   auth.signOut
