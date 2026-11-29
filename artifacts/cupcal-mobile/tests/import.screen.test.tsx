@@ -146,6 +146,19 @@ async function openImportScreen() {
   return screen;
 }
 
+async function prepareImportForConfirmation() {
+  mockGetDocumentAsync.mockResolvedValue(
+    Platform.OS === 'web' ? selectedWebFile('plan.mht') : selectedFile('plan.mht'),
+  );
+  mockPreviewImport.mockResolvedValue({ ...preview, importableCount: 1 });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await waitFor(() => expect(screen.getByTestId('confirm-import-button')).toBeTruthy());
+  return screen;
+}
+
 beforeEach(() => {
   setPlatformOS('android');
   mockNativeFileSize = null;
@@ -186,6 +199,71 @@ test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', asy
   expect(await screen.findByText('Prüfergebnis')).toBeTruthy();
   expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
   expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+});
+
+test.each(['android', 'ios'])(
+  'behält Datei und Prüfergebnis nach Abbruch der nativen Bestätigung auf %s',
+  async (os) => {
+    setPlatformOS(os);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    try {
+      const screen = await prepareImportForConfirmation();
+      await fireEvent.press(screen.getByTestId('confirm-import-button'));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+      const buttons = alertSpy.mock.calls[0]?.[2] ?? [];
+      expect(buttons.map((button) => button.text)).toContain('Abbrechen');
+      buttons.find((button) => button.text === 'Abbrechen')?.onPress?.();
+
+      expect(mockImportSchedule).not.toHaveBeenCalled();
+      expect(screen.getByText('plan.mht')).toBeTruthy();
+      expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+      expect(screen.getByTestId('confirm-import-button')).toBeTruthy();
+      expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
+      expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+
+      await fireEvent.press(screen.getByTestId('confirm-import-button'));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+      expect(mockImportSchedule).not.toHaveBeenCalled();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  },
+  15_000,
+);
+
+test('behält Datei und Prüfergebnis nach Abbruch der Web-Bestätigung', async () => {
+  setPlatformOS('web');
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const confirmSpy = jest.fn<(message: string) => boolean>().mockReturnValue(false);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { confirm: confirmSpy },
+  });
+
+  try {
+    const screen = await prepareImportForConfirmation();
+    await fireEvent.press(screen.getByTestId('confirm-import-button'));
+
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('plan.mht')).toBeTruthy();
+    expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+    expect(screen.getByTestId('confirm-import-button')).toBeTruthy();
+    expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
+    expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+
+    await fireEvent.press(screen.getByTestId('confirm-import-button'));
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(2));
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+  } finally {
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });
 
 test('prüft ICS-Dateien mit der ausgewählten Region', async () => {
@@ -884,6 +962,112 @@ test.each(['ios', 'android'])(
     expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
   },
 );
+
+test('aktualisiert Änderungsfilter und Vorschauzahlen nach einem Datumswechsel', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const makeEvent = (
+    id: string,
+    title: string,
+    previousTitle: string | null,
+    previousGameRuleset: string | null = null,
+    previousTournamentSeries: string | null = null,
+  ) => ({
+    id,
+    title,
+    startTime: '2026-11-15T18:00:00.000Z',
+    endTime: '2026-11-15T20:00:00.000Z',
+    previousTitle,
+    previousGameRuleset,
+    previousTournamentSeries,
+    previousGameMode: null,
+    previousTeamFormat: null,
+    previousTournamentType: null,
+    previousCategory: null,
+    previousStartTime: null,
+    previousEndTime: null,
+    gameMode: 'Battle Royale',
+    gameRuleset: 'Ranked',
+    tournamentSeries: 'FNCS',
+    teamFormat: 'Solo',
+    tournamentType: 'Cash Cup',
+    category: 'Turnier',
+    warnings: [],
+    willUpdate: previousTitle !== null || previousGameRuleset !== null || previousTournamentSeries !== null,
+  });
+  mockPreviewImport.mockImplementation(async ({ params }: { params?: { startDate?: string; endDate?: string } }) => {
+    if (params?.startDate === '2026-11-15') {
+      return {
+        ...preview,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        importableCount: 6,
+        newCount: 4,
+        updateCount: 2,
+        warningCount: 1,
+        events: [
+          makeEvent('new-changed-one', 'Neuer geänderter Termin 1', 'Alter Titel 1'),
+          makeEvent('new-unchanged', 'Neuer unveränderter Termin', null),
+          makeEvent('new-changed-two', 'Neuer geänderter Termin 2', 'Alter Titel 2'),
+          makeEvent('new-ruleset-change', 'Regelwerk geändert', null, 'Unranked'),
+          makeEvent('new-series-change', 'Turnierserie geändert', null, null, 'FNCS 2025'),
+        ],
+      };
+    }
+
+    return {
+      ...preview,
+      importableCount: 8,
+      newCount: 5,
+      updateCount: 3,
+      warningCount: 2,
+      events: [
+        makeEvent('old-changed', 'Alter geänderter Termin', 'Früherer Titel'),
+        makeEvent('old-unchanged', 'Alter unveränderter Termin', null),
+      ],
+    };
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(screen.getByTestId('import-event-filter-changed'));
+
+  expect(screen.getByText('Alter geänderter Termin')).toBeTruthy();
+  expect(screen.getByText('8 Termine importieren')).toBeTruthy();
+
+  await fireEvent.changeText(screen.getByTestId('import-start-date'), '15.11.2026');
+  await fireEvent.changeText(screen.getByTestId('import-end-date'), '15.11.2026');
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  await waitFor(() => {
+    expect(screen.getByTestId('import-event-count-summary').props.accessibilityLabel)
+      .toBe('5 Termine insgesamt. Davon 4 geändert.');
+  });
+  expect(mockPreviewImport).toHaveBeenLastCalledWith({
+    data: 'MIME-Version: 1.0\n',
+    params: { startDate: '2026-11-15', endDate: '2026-11-15' },
+  });
+  expect(screen.queryByText('Alter geänderter Termin')).toBeNull();
+  expect(screen.queryByText('Alter unveränderter Termin')).toBeNull();
+  expect(screen.getByText('Neuer geänderter Termin 1')).toBeTruthy();
+  expect(screen.getByText('Neuer geänderter Termin 2')).toBeTruthy();
+  expect(screen.getByText('Regelwerk geändert')).toBeTruthy();
+  expect(screen.getByText('Turnierserie geändert')).toBeTruthy();
+  expect(screen.getByText(/Regelwerk Unranked → Ranked/)).toBeTruthy();
+  expect(screen.getByText(/Turnierserie FNCS 2025 → FNCS/)).toBeTruthy();
+  expect(screen.queryByText('Neuer unveränderter Termin')).toBeNull();
+  expect(screen.getByText('Alle (5)')).toBeTruthy();
+  expect(screen.getByText('Geändert (4)')).toBeTruthy();
+  expect(screen.getByTestId('import-event-filter-changed').props.accessibilityLabel)
+    .toBe('Nur geänderte Termine: 4');
+  expect(screen.getByText('6 Termine importieren')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('import-event-filter-all'));
+  expect(screen.getByText('Neuer unveränderter Termin')).toBeTruthy();
+  expect(screen.getByTestId('import-event-count-summary').props.accessibilityLabel)
+    .toBe('5 Termine insgesamt. Davon 4 geändert.');
+  expect(screen.getByText('6 Termine importieren')).toBeTruthy();
+});
 
 test('meldet einen Abbruch verständlich und lässt die Auswahl erneut zu', async () => {
   mockGetDocumentAsync.mockResolvedValue({ canceled: true, assets: null });
