@@ -828,6 +828,9 @@ test.each(['ios', 'android'] as const)(
         'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.',
       );
       expect(view.getByText('Passwort geändert')).toBeTruthy();
+      await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(123));
+      expect(findNodeHandleSpy).toHaveBeenCalledTimes(1);
+      expect(focusSpy).toHaveBeenCalledTimes(1);
 
       const returnButton = view.getByTestId('reset-password-return-button');
       expect(returnButton.props.accessibilityRole).toBe('button');
@@ -838,8 +841,7 @@ test.each(['ios', 'android'] as const)(
       expect(mockRouterReplace).toHaveBeenCalledWith(
         '/(tabs)/settings?authMode=sign-in&focusAccount=true',
       );
-      expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
-      await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(expect.any(Number)));
+      expect(focusSpy).toHaveBeenCalledTimes(1);
       expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
     } finally {
       focusSpy.mockRestore();

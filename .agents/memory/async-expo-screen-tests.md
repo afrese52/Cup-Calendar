@@ -53,3 +53,14 @@ dem Test-`act()` laufen und erzeugt ungebundene Update-Warnungen.
 
 **How to apply:** In Bildschirmtests den Alert-Handler innerhalb eines
 asynchronen `act()`-Blocks aufrufen und sein Promise abwarten.
+
+`AccessibilityInfo.announceForAccessibility`-Spies können in der vollständigen
+Bildschirmtestsuite noch Ansagen aus vorigen Tests erfassen, obwohl derselbe
+Test isoliert nur eine Ansage auslöst.
+
+**Why:** Ein exakter globaler Aufrufszähler kann dadurch suite-abhängig fehlschlagen,
+ohne dass der geprüfte Screen die Ansage mehrfach auslöst.
+
+**How to apply:** Bei Screenreader-Regressionen den Fokus-Handle direkt zählen
+und konkrete Ansagetexte prüfen; rohe Ansage-Zähler nur in isolierten Tests
+verwenden oder nachdem alle vorigen Screens sicher unmounted und Effekte beendet sind.
