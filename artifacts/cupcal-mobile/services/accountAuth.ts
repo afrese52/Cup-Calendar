@@ -1,6 +1,9 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { passwordLengthRequirementError } from './passwordRecovery.ts';
+import {
+  PASSWORD_RECOVERY_LINK_ERROR_CODES,
+  passwordLengthRequirementError,
+} from './passwordRecovery.ts';
 
 type AuthApi = SupabaseClient['auth'];
 const emailConfirmationQueues = new WeakMap<object, Promise<void>>();
@@ -134,6 +137,16 @@ export function friendlyAuthError(
         : '';
   const message = rawMessage.toLowerCase();
   const code = typeof errorDetails.code === 'string' ? errorDetails.code.toLowerCase() : '';
+
+  if (code === PASSWORD_RECOVERY_LINK_ERROR_CODES.expired) {
+    return 'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  }
+  if (code === PASSWORD_RECOVERY_LINK_ERROR_CODES.invalid) {
+    return 'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  }
+  if (code === PASSWORD_RECOVERY_LINK_ERROR_CODES.rejected) {
+    return 'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.';
+  }
 
   if (
     code === 'refresh_token_not_found'

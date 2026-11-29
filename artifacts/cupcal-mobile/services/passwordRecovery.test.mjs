@@ -250,11 +250,19 @@ test('weist ungültige Wiederherstellungslinks ab und sperrt den Passwortwechsel
     },
   }));
 
+  let rejection;
   await assert.rejects(
     recovery.handlePasswordResetUrl(
       'cupcal-android://auth/reset?flow=cupcal-password-reset&error_code=access_denied',
     ),
-    /ungültig, abgelaufen oder wurde bereits verwendet/i,
+    (error) => {
+      rejection = error;
+      return true;
+    },
+  );
+  assert.equal(
+    friendlyAuthError(rejection),
+    'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.',
   );
   assert.equal(recovery.isPending(), false);
   await assert.rejects(recovery.saveNewPassword('new-password'), /gültigen Wiederherstellungslink/i);
@@ -266,45 +274,79 @@ test('weist ungültige Wiederherstellungslinks ab und sperrt den Passwortwechsel
 });
 
 test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', async (t) => {
-  const expectedMessage =
-    'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.';
+  const expiredMessage =
+    'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  const invalidMessage =
+    'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  const rejectedMessage =
+    'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.';
+  const genericMessage =
+    'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
   const cases = [
     {
       name: 'error_description in Query',
       url: 'cupcal-android://auth/reset?code=must-not-exchange&error_description=Email+link+is+invalid',
+      expectedMessage: invalidMessage,
     },
     {
       name: 'error_description im Fragment',
       url: 'cupcal-android://auth/reset#code=must-not-exchange&error_description=Email+link+is+invalid',
+      expectedMessage: invalidMessage,
     },
     {
       name: 'error_code in Query',
       url: 'cupcal-android://auth/reset?code=must-not-exchange&error_code=otp_expired',
+      expectedMessage: expiredMessage,
     },
     {
       name: 'error_code im Fragment',
       url: 'cupcal-android://auth/reset#code=must-not-exchange&error_code=otp_expired',
+      expectedMessage: expiredMessage,
     },
     {
       name: 'alleinstehendes error in Query',
       url: 'cupcal-android://auth/reset?code=must-not-exchange&error=access_denied',
+      expectedMessage: rejectedMessage,
     },
     {
       name: 'alleinstehendes error im Fragment',
       url: 'cupcal-android://auth/reset#access_token=must-not-set&refresh_token=must-not-set&error=access_denied',
+      expectedMessage: rejectedMessage,
+    },
+    {
+      name: 'unbekannter error_code in Query',
+      url: 'cupcal-android://auth/reset?error_code=unknown_provider_code&error_description=private+provider+details',
+      expectedMessage: genericMessage,
+    },
+    {
+      name: 'unbekannter error_code im Fragment',
+      url: 'cupcal-android://auth/reset#error_code=unknown_provider_code&error_description=private+provider+details',
+      expectedMessage: genericMessage,
+    },
+    {
+      name: 'error_code flow_state_expired in Query',
+      url: 'cupcal-android://auth/reset?error_code=flow_state_expired',
+      expectedMessage: expiredMessage,
+    },
+    {
+      name: 'error_code email_link_invalid im Fragment',
+      url: 'cupcal-android://auth/reset#error_code=email_link_invalid',
+      expectedMessage: invalidMessage,
     },
     {
       name: 'leere error_description vor error_code in Query',
       url: 'cupcal-android://auth/reset?code=must-not-exchange&error_description=&error_code=otp_expired',
+      expectedMessage: expiredMessage,
     },
     {
       name: 'leere error_description vor error_code im Fragment',
       url: 'cupcal-android://auth/reset#code=must-not-exchange&error_description=&error_code=otp_expired',
+      expectedMessage: expiredMessage,
     },
   ];
   const messages = new Map();
 
-  for (const { name, url } of cases) {
+  for (const { name, url, expectedMessage } of cases) {
     await t.test(name, async () => {
       const calls = {
         exchangeCodeForSession: 0,
@@ -329,10 +371,14 @@ test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', as
       await assert.rejects(
         recovery.handlePasswordResetUrl(url),
         (error) => {
-          messages.set(name, error.message);
-          return error.message === expectedMessage;
+          const message = friendlyAuthError(error);
+          messages.set(name, message);
+          return message === expectedMessage;
         },
       );
+      if (name.includes('unbekannter')) {
+        assert.doesNotMatch(messages.get(name), /unknown_provider_code|private provider details/i);
+      }
       assert.equal(recovery.isPending(), false);
       assert.deepEqual(calls, {
         exchangeCodeForSession: 0,
