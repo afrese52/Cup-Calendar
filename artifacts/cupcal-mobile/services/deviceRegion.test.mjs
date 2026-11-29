@@ -159,6 +159,78 @@ test('gibt bei automatischer Regionsbestimmung keine Standortkoordinaten in Fehl
   }
 });
 
+test('gibt bei einem Standortanbieterfehler keine Koordinaten in Fehler- oder Diagnoseausgaben aus', async () => {
+  const coordinates = { latitude: 46.918273, longitude: 7.564839 };
+  const providerError = new Error(
+    `Standortanbieterfehler bei ${coordinates.latitude}, ${coordinates.longitude}`,
+  );
+  const { api } = makeLocationApi({
+    currentPermission: permission('granted', true),
+    coordinates,
+  });
+  api.getCurrentPositionAsync = async () => {
+    throw providerError;
+  };
+
+  assert.ok(providerError.message.includes(String(coordinates.latitude)));
+  assert.ok(providerError.message.includes(String(coordinates.longitude)));
+
+  const reportedOutput = [];
+  const consoleMethods = ['debug', 'error', 'info', 'log', 'trace', 'warn'];
+  const originalConsoleMethods = new Map(
+    consoleMethods.map((method) => [method, console[method]]),
+  );
+  const originalEmitWarning = process.emitWarning;
+  const serializeOutput = (args) =>
+    args
+      .map((value) => {
+        if (typeof value === 'string') return value;
+        return JSON.stringify(value, (_key, nested) =>
+          nested instanceof Error
+            ? { name: nested.name, message: nested.message, stack: nested.stack }
+            : nested,
+        ) ?? String(value);
+      })
+      .join(' ');
+
+  for (const method of consoleMethods) {
+    console[method] = (...args) => reportedOutput.push(serializeOutput(args));
+  }
+  process.emitWarning = (...args) => {
+    reportedOutput.push(serializeOutput(args));
+    return process;
+  };
+
+  try {
+    let caughtError;
+    try {
+      await resolveDeviceRegion('initial', api);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    assert.ok(caughtError instanceof Error);
+    reportedOutput.push(serializeOutput([caughtError]));
+
+    const capturedOutput = reportedOutput.join('\n');
+    assert.equal(
+      capturedOutput.includes(String(coordinates.latitude)),
+      false,
+      'Breitengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+    assert.equal(
+      capturedOutput.includes(String(coordinates.longitude)),
+      false,
+      'Längengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+  } finally {
+    for (const [method, original] of originalConsoleMethods) {
+      console[method] = original;
+    }
+    process.emitWarning = originalEmitWarning;
+  }
+});
+
 test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart', async () => {
   const writes = [];
   const storageApi = {

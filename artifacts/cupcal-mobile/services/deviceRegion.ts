@@ -54,9 +54,16 @@ export async function resolveDeviceRegion(
     return { status: 'services-disabled', permission: resolvedPermission };
   }
 
-  const position = await location.getCurrentPositionAsync({
-    accuracy: location.Accuracy.Low,
-  });
+  let position: Awaited<ReturnType<LocationApi['getCurrentPositionAsync']>>;
+  try {
+    position = await location.getCurrentPositionAsync({
+      accuracy: location.Accuracy.Low,
+    });
+  } catch {
+    // Provider errors may contain sensitive location details. Do not propagate
+    // their message, stack, or cause to callers that might report the error.
+    throw new Error('Standort konnte nicht ermittelt werden.');
+  }
   const region = getNearestTournamentRegion(
     position.coords.latitude,
     position.coords.longitude,
