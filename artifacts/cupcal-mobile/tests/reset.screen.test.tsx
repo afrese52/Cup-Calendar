@@ -357,6 +357,65 @@ test.each([
   }
 });
 
+test('hält die Browserwarnung während einer verzögerten Speicherung aktiv und entfernt sie nach Erfolg', async () => {
+  const originalPlatformOS = Platform.OS;
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const addEventListener = jest.fn<(type: string, listener: EventListenerOrEventListenerObject) => void>();
+  const removeEventListener = jest.fn<(type: string, listener: EventListenerOrEventListenerObject) => void>();
+  let finishSave!: () => void;
+  mockSaveNewPassword.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishSave = resolve;
+      }),
+  );
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { addEventListener, removeEventListener },
+  });
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+
+  try {
+    const view = await render(<ResetPasswordScreen />);
+    await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort');
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort');
+    const listenerBeforeSave = addEventListener.mock.calls.at(-1)?.[1];
+    if (typeof listenerBeforeSave !== 'function') {
+      throw new Error('beforeunload-Listener wurde vor dem Speichern nicht registriert.');
+    }
+
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+    await waitFor(() => expect(view.getByText('Wird gespeichert …')).toBeTruthy());
+    const listenerDuringSave = addEventListener.mock.calls.at(-1)?.[1];
+    if (typeof listenerDuringSave !== 'function') {
+      throw new Error('beforeunload-Listener fehlt während des Speicherns.');
+    }
+
+    expect(removeEventListener).toHaveBeenCalledWith('beforeunload', listenerBeforeSave);
+    expect(removeEventListener).not.toHaveBeenCalledWith('beforeunload', listenerDuringSave);
+    const preventDefault = jest.fn();
+    const event = { preventDefault, returnValue: undefined } as unknown as BeforeUnloadEvent;
+    (listenerDuringSave as (event: BeforeUnloadEvent) => void)(event);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(event.returnValue).toBe('');
+
+    await act(async () => finishSave());
+    expect(await view.findByText('Passwort geändert')).toBeTruthy();
+    await waitFor(() => expect(removeEventListener).toHaveBeenCalledWith('beforeunload', listenerDuringSave));
+  } finally {
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalPlatformOS,
+    });
+    if (originalWindow) {
+      Object.defineProperty(globalThis, 'window', originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'stellt die unabhängigen Passwortschalter für %s screenreaderfreundlich bereit',
   async (platform) => {
