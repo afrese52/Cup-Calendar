@@ -72,6 +72,8 @@ export default function ResetPasswordScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [isReturningToSignIn, setIsReturningToSignIn] = useState(false);
+  const isReturningToSignInRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaveErrorAnnounced, setIsSaveErrorAnnounced] = useState(false);
   const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
@@ -287,6 +289,31 @@ export default function ResetPasswordScreen() {
     );
   };
 
+  const returnFromReset = async () => {
+    if (!isSaved) {
+      router.replace('/(tabs)/settings?authMode=forgot-password&focusAccount=true');
+      return;
+    }
+    if (isReturningToSignInRef.current) return;
+
+    isReturningToSignInRef.current = true;
+    setIsReturningToSignIn(true);
+    setErrorMessage(null);
+    try {
+      if (!supabase) throw new Error('Supabase ist nicht verfügbar.');
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      router.replace('/(tabs)/settings?authMode=sign-in&focusAccount=true');
+    } catch {
+      setErrorMessage(
+        'Dein Passwort ist geändert, aber die Anmeldung konnte nicht geöffnet werden. Bitte versuche es erneut.',
+      );
+    } finally {
+      isReturningToSignInRef.current = false;
+      setIsReturningToSignIn(false);
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <KeyboardAwareScrollViewCompat
@@ -452,18 +479,18 @@ export default function ResetPasswordScreen() {
         {!isCheckingLink && (!isRecoveryReady || isSaved) ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={isReturningToSignIn ? 'Anmeldung wird geöffnet' : 'Zur Anmeldung'}
+            accessibilityState={{
+              disabled: isReturningToSignIn,
+              busy: isReturningToSignIn,
+            }}
             testID="reset-password-return-button"
-            onPress={() =>
-              router.replace(
-                isSaved
-                  ? '/(tabs)/settings'
-                  : '/(tabs)/settings?authMode=forgot-password&focusAccount=true',
-              )
-            }
+            disabled={isReturningToSignIn}
+            onPress={() => void returnFromReset()}
             style={[styles.secondaryButton, { borderColor: colors.border }]}
           >
             <Text style={[styles.secondaryButtonText, { color: colors.foreground }]}>
-              {isSaved ? 'Zu CupCal' : 'Zur Anmeldung'}
+              {isReturningToSignIn ? 'Anmeldung wird geöffnet …' : 'Zur Anmeldung'}
             </Text>
           </Pressable>
         ) : null}

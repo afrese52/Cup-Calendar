@@ -5,6 +5,7 @@ import * as ReactNative from 'react-native';
 import { AccessibilityInfo, Alert, Platform } from 'react-native';
 
 const mockSaveNewPassword = jest.fn(async (_password: string) => {});
+const mockSignOut = jest.fn(async (_options: { scope: 'local' }) => ({ error: null as Error | null }));
 const mockRouterReplace = jest.fn();
 let mockRecoveryPending = true;
 let mockPreventRemoveEnabled = false;
@@ -64,6 +65,7 @@ jest.mock('@/services/supabase', () => ({
         data: { session: { user: { id: 'account-id' } } },
         error: null,
       })),
+      signOut: mockSignOut,
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe: jest.fn() } },
       }),
@@ -125,6 +127,7 @@ const { default: ResetPasswordScreen } = require('../app/auth/reset') as {
 
 beforeEach(() => {
   mockSaveNewPassword.mockReset().mockRejectedValue(new Error('Network request failed'));
+  mockSignOut.mockReset().mockResolvedValue({ error: null });
   mockRouterReplace.mockClear();
   mockRecoveryPending = true;
   mockUsePreventRemove.mockClear();
@@ -501,9 +504,13 @@ test.each(['ios', 'android'] as const)(
 
       const returnButton = view.getByTestId('reset-password-return-button');
       expect(returnButton.props.accessibilityRole).toBe('button');
-      expect(view.getByText('Zu CupCal')).toBeTruthy();
+      expect(returnButton.props.accessibilityLabel).toBe('Zur Anmeldung');
+      expect(view.getByText('Zur Anmeldung')).toBeTruthy();
       await fireEvent.press(returnButton);
-      expect(mockRouterReplace).toHaveBeenCalledWith('/(tabs)/settings');
+      expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
+      expect(mockRouterReplace).toHaveBeenCalledWith(
+        '/(tabs)/settings?authMode=sign-in&focusAccount=true',
+      );
       expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
       await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(expect.any(Number)));
       if (platform === 'ios') expect(announceSpy).not.toHaveBeenCalledWith(successMessage.props.children);
@@ -519,6 +526,34 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('behält den Reset-Erfolg, wenn die Anmeldung nicht geöffnet werden kann', async () => {
+  mockSaveNewPassword.mockResolvedValue(undefined);
+  mockSignOut.mockResolvedValueOnce({ error: new Error('Network request failed') });
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+  expect(await view.findByTestId('reset-password-success-message')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('reset-password-return-button'));
+
+  expect(await view.findByText(
+    'Dein Passwort ist geändert, aber die Anmeldung konnte nicht geöffnet werden. Bitte versuche es erneut.',
+  )).toBeTruthy();
+  expect(view.getByTestId('reset-password-success-message').props.children).toContain(
+    'Passwort ist gespeichert',
+  );
+  expect(mockRouterReplace).not.toHaveBeenCalled();
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(view.getByTestId('reset-password-return-button'));
+  expect(mockRouterReplace).toHaveBeenCalledWith(
+    '/(tabs)/settings?authMode=sign-in&focusAccount=true',
+  );
+});
 
 test.each(['ios', 'android'] as const)(
   'kündigt einen Speicherfehler auf %s plattformgerecht an und erlaubt einen erneuten Versuch',
@@ -545,8 +580,13 @@ test.each(['ios', 'android'] as const)(
       expect(errorMessage.props.accessibilityLiveRegion).toBe(platform === 'android' ? 'assertive' : undefined);
       expect(errorMessage.props.children).toContain('versuche es erneut');
       const failureMessage = 'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
-      expect(announceSpy).toHaveBeenCalledTimes(platform === 'ios' ? 2 : 0);
-      if (platform === 'ios') expect(announceSpy).toHaveBeenCalledWith(failureMessage);
+      if (platform === 'ios') {
+        expect(announceSpy).toHaveBeenCalledWith('Passwort wird gespeichert …');
+        expect(announceSpy.mock.calls.filter(([announcement]) => announcement === failureMessage))
+          .toHaveLength(1);
+      } else {
+        expect(announceSpy).not.toHaveBeenCalled();
+      }
       expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
       expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
       expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();

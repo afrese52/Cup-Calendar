@@ -220,6 +220,17 @@ test('öffnet die Kontoeinstellungen mit Fokus auf der Anmeldeüberschrift', asy
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus'));
 });
 
+test('öffnet nach der Passwortänderung ausdrücklich das Anmeldeformular', async () => {
+  mockRouteParams.authMode = 'sign-in';
+  mockRouteParams.focusAccount = 'true';
+  const view = await openSettings();
+
+  expect(view.getByTestId('auth-email-input')).toBeTruthy();
+  expect(view.getByTestId('auth-password-input')).toBeTruthy();
+  expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Anmelden');
+  await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus'));
+});
+
 test('zeigt die Datenschutzerklärung und den öffentlichen Löschweg in den Einstellungen', async () => {
   const view = await render(<SettingsScreen />);
 
