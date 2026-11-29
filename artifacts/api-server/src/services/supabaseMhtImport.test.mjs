@@ -468,6 +468,8 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
   const storedEvents = [];
   const storedHistory = [];
   let commitPayload;
+  let migrationApplied = false;
+  let commitCalls = 0;
   let directEventWriteCalls = 0;
   let historyWriteCalls = 0;
   const fakeSupabase = createServer(async (request, response) => {
@@ -502,13 +504,29 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
     }
 
     if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      commitCalls += 1;
       commitPayload = JSON.parse(body);
-      response.statusCode = 400;
+      if (!migrationApplied) {
+        response.statusCode = 400;
+        response.end(JSON.stringify({
+          code: "42703",
+          details: null,
+          hint: null,
+          message: "column fortnite_events.tournament_series does not exist",
+        }));
+        return;
+      }
+
+      const insertedCount = commitPayload.p_events.length;
+      storedEvents.push(...commitPayload.p_events);
+      storedHistory.push({
+        ...commitPayload.p_history,
+        inserted_count: insertedCount,
+        updated_count: 0,
+      });
       response.end(JSON.stringify({
-        code: "42703",
-        details: null,
-        hint: null,
-        message: "column fortnite_events.tournament_series does not exist",
+        inserted_count: insertedCount,
+        updated_count: 0,
       }));
       return;
     }
@@ -542,17 +560,17 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
       apiServer.once("listening", resolve);
     });
 
-    const response = await fetch(
-      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer missing-import-migration-token",
-          "Content-Type": "text/plain; charset=utf-8",
-        },
-        body: sourceText,
+    const importUrl =
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`;
+    const importRequest = {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer missing-import-migration-token",
+        "Content-Type": "text/plain; charset=utf-8",
       },
-    );
+      body: sourceText,
+    };
+    const response = await fetch(importUrl, importRequest);
     const result = await response.json();
 
     assert.equal(response.status, 503);
@@ -566,6 +584,27 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
     assert.equal(historyWriteCalls, 0, "Es gab keinen einzelnen Schreibversuch für den Importverlauf.");
     assert.deepEqual(storedEvents, [], "Es wurden keine Termine teilweise gespeichert.");
     assert.deepEqual(storedHistory, [], "Es wurde kein Importverlauf teilweise gespeichert.");
+
+    migrationApplied = true;
+    const retryResponse = await fetch(importUrl, importRequest);
+    const retryResult = await retryResponse.json();
+
+    assert.equal(retryResponse.status, 200, JSON.stringify(retryResult));
+    assert.equal(retryResult.importedCount, commitPayload.p_events.length);
+    assert.equal(retryResult.insertedCount, commitPayload.p_events.length);
+    assert.equal(retryResult.updatedCount, 0);
+    assert.equal(commitCalls, 2, "Der fehlgeschlagene Versuch und der erneute Import verwenden denselben Commit-Aufruf.");
+    assert.equal(storedEvents.length, commitPayload.p_events.length, "Die Termine wurden genau einmal gespeichert.");
+    assert.deepEqual(
+      [...new Set(storedEvents.map((storedEvent) => storedEvent.id))].sort(),
+      storedEvents.map((storedEvent) => storedEvent.id).sort(),
+      "Jeder importierte Termin ist nur einmal vorhanden.",
+    );
+    assert.equal(storedHistory.length, 1, "Der erfolgreiche Wiederholungsversuch speichert genau einen Verlaufseintrag.");
+    assert.equal(storedHistory[0].inserted_count, commitPayload.p_events.length);
+    assert.equal(storedHistory[0].updated_count, 0);
+    assert.equal(directEventWriteCalls, 0, "Der erneute Import verwendet weiterhin keine einzelnen Schreibvorgänge.");
+    assert.equal(historyWriteCalls, 0, "Der Verlauf wird nicht separat oder doppelt geschrieben.");
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);

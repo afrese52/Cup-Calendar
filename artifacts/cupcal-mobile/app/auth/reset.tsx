@@ -589,6 +589,8 @@ export default function ResetPasswordScreen() {
         {retryWaitSeconds > 0 ? (
           <Text
             accessible
+            accessibilityRole="text"
+            accessibilityLabel={`Wartezeit: Du kannst es in ${formatRetryWait(retryWaitSeconds)} erneut versuchen.`}
             testID="reset-password-retry-countdown"
             style={[styles.retryCountdown, { color: colors.mutedForeground }]}
           >
