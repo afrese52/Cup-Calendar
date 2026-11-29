@@ -9,6 +9,10 @@ const mockReadFile = jest.fn<(...args: any[]) => Promise<string>>();
 const mockPreviewImport = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportSchedule = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportHistory = jest.fn<() => any>();
+const mockSearchStoredEvents = jest.fn<(...args: any[]) => any>();
+const mockPreviewTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
+const mockSaveTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
+const mockInvalidateQueries = jest.fn<(...args: any[]) => Promise<void>>();
 let mockNativeFileSize: number | null = null;
 const originalPlatformOS = Platform.OS;
 
@@ -32,14 +36,30 @@ jest.mock('expo-file-system', () => ({
   }),
 }));
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
 }));
 jest.mock('@workspace/api-client-react', () => ({
   getGetEventsQueryKey: () => ['events'],
+  getSearchAdminTournamentTypeEventsQueryKey: (params: unknown) => ['admin-tournament-type-search', params],
+  TournamentType: {
+    FNCS: 'FNCS',
+    Cash_Cup: 'Cash Cup',
+    Ranked_Cup: 'Ranked Cup',
+    Community: 'Community',
+  },
   useGetAdminImportAccess: () => ({
     data: { authorized: true },
     isLoading: false,
     isError: false,
+  }),
+  useSearchAdminTournamentTypeEvents: (...args: any[]) => mockSearchStoredEvents(...args),
+  usePreviewTournamentTypeCorrection: () => ({
+    mutateAsync: mockPreviewTournamentTypeCorrection,
+    isPending: false,
+  }),
+  useUpdateTournamentTypeCorrection: () => ({
+    mutateAsync: mockSaveTournamentTypeCorrection,
+    isPending: false,
   }),
   getGetAdminImportHistoryQueryKey: () => ['admin-import-history'],
   useGetAdminImportHistory: () => mockImportHistory(),
@@ -79,6 +99,10 @@ jest.mock('@/hooks/useColors', () => ({
 jest.mock('react-native-safe-area-context', () => {
   const { View } = require('react-native');
   return { SafeAreaView: View };
+});
+jest.mock('react-native-keyboard-controller', () => {
+  const { ScrollView } = require('react-native');
+  return { KeyboardAwareScrollView: ScrollView };
 });
 
 const preview = {
@@ -166,6 +190,16 @@ beforeEach(() => {
   mockReadFile.mockReset().mockResolvedValue('MIME-Version: 1.0\n');
   mockPreviewImport.mockReset().mockResolvedValue(preview);
   mockImportSchedule.mockReset();
+  mockSearchStoredEvents.mockReset().mockImplementation(() => ({
+    data: { events: [] },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: jest.fn(),
+  }));
+  mockPreviewTournamentTypeCorrection.mockReset();
+  mockSaveTournamentTypeCorrection.mockReset();
+  mockInvalidateQueries.mockReset().mockResolvedValue(undefined);
   mockImportHistory.mockReset().mockReturnValue({
     data: { entries: [] },
     isLoading: false,
@@ -174,6 +208,70 @@ beforeEach(() => {
 });
 
 afterAll(() => setPlatformOS(originalPlatformOS));
+
+test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Terminansicht', async () => {
+  const storedEvent = {
+    id: 'epic:community-solo-cup:round-1',
+    title: 'Community Solo Cup',
+    region: 'EU',
+    startTime: '2026-12-01T18:00:00.000Z',
+    tournamentType: 'FNCS',
+  };
+  mockSearchStoredEvents.mockImplementation((params: { q: string }) => ({
+    data: { events: params.q ? [storedEvent] : [] },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: jest.fn(),
+  }));
+  mockPreviewTournamentTypeCorrection.mockResolvedValue({
+    eventId: storedEvent.id,
+    title: storedEvent.title,
+    previousTournamentType: 'FNCS',
+    tournamentType: 'Community',
+  });
+  mockSaveTournamentTypeCorrection.mockImplementation(async ({ data }) => {
+    storedEvent.tournamentType = data.tournamentType;
+    return {
+      eventId: data.eventId,
+      previousTournamentType: data.expectedTournamentType,
+      tournamentType: data.tournamentType,
+    };
+  });
+
+  const screen = await openImportScreen();
+  await fireEvent.changeText(screen.getByTestId('correction-search-input'), 'Community Solo Cup');
+  await fireEvent.press(screen.getByTestId('correction-search-button'));
+  expect(await screen.findByText('Community Solo Cup')).toBeTruthy();
+  expect(screen.getByText('Aktuelle Turnierart: FNCS')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('correction-event-0'));
+  await fireEvent.press(screen.getByTestId('correction-type-Community'));
+  await fireEvent.press(screen.getByTestId('correction-preview-button'));
+
+  expect(await screen.findByTestId('tournament-type-correction-preview')).toBeTruthy();
+  expect(screen.getByText('Bisher: FNCS')).toBeTruthy();
+  expect(screen.getByText('Neu: Community')).toBeTruthy();
+  expect(mockPreviewTournamentTypeCorrection).toHaveBeenCalledWith({
+    data: { eventId: storedEvent.id, tournamentType: 'Community' },
+  });
+
+  await fireEvent.press(screen.getByTestId('correction-save-button'));
+
+  expect(await screen.findByTestId('correction-success')).toBeTruthy();
+  expect(screen.getByText('Aktuelle Turnierart: Community')).toBeTruthy();
+  expect(mockSaveTournamentTypeCorrection).toHaveBeenCalledWith({
+    data: {
+      eventId: storedEvent.id,
+      expectedTournamentType: 'FNCS',
+      tournamentType: 'Community',
+    },
+  });
+  expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['events'] });
+  expect(mockInvalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['admin-tournament-type-search', { q: 'Community Solo Cup' }],
+  });
+});
 
 test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', async (name) => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile(name));

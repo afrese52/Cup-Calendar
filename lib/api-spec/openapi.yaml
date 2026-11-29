@@ -92,6 +92,97 @@ paths:
           description: Authentication required
         "403":
           description: Import access is not granted
+  /v1/admin/events/tournament-type/search:
+    get:
+      operationId: searchAdminTournamentTypeEvents
+      tags: [admin-import]
+      summary: Search stored events for tournament type correction
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: q
+          required: true
+          description: Search stored event titles or an exact event ID
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 255
+      responses:
+        "200":
+          description: Matching stored events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTournamentTypeEventSearchResponse"
+        "400":
+          description: Search query is invalid
+        "401":
+          description: Authentication required
+        "403":
+          description: Import access is not granted
+        "503":
+          description: Stored events are temporarily unavailable
+  /v1/admin/events/tournament-type/preview:
+    post:
+      operationId: previewTournamentTypeCorrection
+      tags: [admin-import]
+      summary: Preview a tournament type correction for a stored event
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TournamentTypeCorrectionPreviewInput"
+      responses:
+        "200":
+          description: Current and proposed tournament types
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TournamentTypeCorrectionPreview"
+        "400":
+          description: Event or proposed tournament type is invalid
+        "401":
+          description: Authentication required
+        "403":
+          description: Import access is not granted
+        "404":
+          description: Stored event was not found
+        "503":
+          description: Event could not be checked
+  /v1/admin/events/tournament-type:
+    patch:
+      operationId: updateTournamentTypeCorrection
+      tags: [admin-import]
+      summary: Save a reviewed tournament type correction
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TournamentTypeCorrectionInput"
+      responses:
+        "200":
+          description: Tournament type correction saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TournamentTypeCorrectionResult"
+        "400":
+          description: Correction input is invalid
+        "401":
+          description: Authentication required
+        "403":
+          description: Import access is not granted
+        "409":
+          description: Event changed since preview
+        "503":
+          description: Correction could not be saved
   /v1/admin/events/import/preview:
     post:
       operationId: previewMhtImport
@@ -383,6 +474,62 @@ components:
           type: ["string", "null"]
           enum: [not_configured, not_admin, null]
       required: [authorized, reason]
+    TournamentType:
+      type: string
+      enum: [FNCS, Cash Cup, Ranked Cup, Community]
+    AdminTournamentTypeEventSearchResult:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        region: { type: string }
+        startTime: { type: string, format: date-time }
+        tournamentType: { $ref: "#/components/schemas/TournamentType" }
+      required: [id, title, region, startTime, tournamentType]
+    AdminTournamentTypeEventSearchResponse:
+      type: object
+      properties:
+        events:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/AdminTournamentTypeEventSearchResult"
+      required: [events]
+    TournamentTypeCorrectionPreviewInput:
+      type: object
+      properties:
+        eventId: { type: string, minLength: 1, maxLength: 255 }
+        tournamentType:
+          $ref: "#/components/schemas/TournamentType"
+      required: [eventId, tournamentType]
+    TournamentTypeCorrectionPreview:
+      type: object
+      properties:
+        eventId: { type: string }
+        title: { type: string }
+        previousTournamentType:
+          $ref: "#/components/schemas/TournamentType"
+        tournamentType:
+          $ref: "#/components/schemas/TournamentType"
+      required: [eventId, title, previousTournamentType, tournamentType]
+    TournamentTypeCorrectionInput:
+      type: object
+      properties:
+        eventId: { type: string, minLength: 1, maxLength: 255 }
+        expectedTournamentType:
+          $ref: "#/components/schemas/TournamentType"
+        tournamentType:
+          $ref: "#/components/schemas/TournamentType"
+      required: [eventId, expectedTournamentType, tournamentType]
+    TournamentTypeCorrectionResult:
+      type: object
+      properties:
+        eventId: { type: string }
+        previousTournamentType:
+          $ref: "#/components/schemas/TournamentType"
+        tournamentType:
+          $ref: "#/components/schemas/TournamentType"
+      required: [eventId, previousTournamentType, tournamentType]
     AccountDeletionRequest:
       type: object
       properties:

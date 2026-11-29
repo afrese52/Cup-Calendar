@@ -58,6 +58,73 @@ export const GetAdminImportAccessResponse = zod.object({
 
 
 /**
+ * @summary Search stored events for tournament type correction
+ */
+export const searchAdminTournamentTypeEventsQueryQMin = 2;
+export const searchAdminTournamentTypeEventsQueryQMax = 255;
+
+
+
+export const SearchAdminTournamentTypeEventsQueryParams = zod.object({
+  "q": zod.coerce.string().min(searchAdminTournamentTypeEventsQueryQMin).max(searchAdminTournamentTypeEventsQueryQMax).describe('Search stored event titles or an exact event ID')
+})
+
+export const searchAdminTournamentTypeEventsResponseEventsMax = 20;
+
+
+
+export const SearchAdminTournamentTypeEventsResponse = zod.object({
+  "events": zod.array(zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "region": zod.string(),
+  "startTime": zod.coerce.date(),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'])
+})).max(searchAdminTournamentTypeEventsResponseEventsMax)
+})
+
+
+/**
+ * @summary Preview a tournament type correction for a stored event
+ */
+export const previewTournamentTypeCorrectionBodyEventIdMax = 255;
+
+
+
+export const PreviewTournamentTypeCorrectionBody = zod.object({
+  "eventId": zod.string().min(1).max(previewTournamentTypeCorrectionBodyEventIdMax),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'])
+})
+
+export const PreviewTournamentTypeCorrectionResponse = zod.object({
+  "eventId": zod.string(),
+  "title": zod.string(),
+  "previousTournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'])
+})
+
+
+/**
+ * @summary Save a reviewed tournament type correction
+ */
+export const updateTournamentTypeCorrectionBodyEventIdMax = 255;
+
+
+
+export const UpdateTournamentTypeCorrectionBody = zod.object({
+  "eventId": zod.string().min(1).max(updateTournamentTypeCorrectionBodyEventIdMax),
+  "expectedTournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'])
+})
+
+export const UpdateTournamentTypeCorrectionResponse = zod.object({
+  "eventId": zod.string(),
+  "previousTournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'])
+})
+
+
+/**
  * @summary Preview a saved Fortnite schedule before importing
  */
 export const PreviewMhtImportQueryParams = zod.object({

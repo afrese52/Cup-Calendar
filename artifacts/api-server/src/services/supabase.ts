@@ -48,10 +48,25 @@ export interface EventTournamentTypeRecord {
   tournament_type: TournamentType;
 }
 
+export interface TournamentTypeCorrectionSearchEvent {
+  id: string;
+  title: string;
+  region: string;
+  start_time: string;
+  tournament_type: TournamentType;
+}
+
 export class TournamentTypeCorrectionError extends Error {
   constructor() {
     super("Die Turnierart konnte nicht geändert werden.");
     this.name = "TournamentTypeCorrectionError";
+  }
+}
+
+export class TournamentTypeCorrectionSearchError extends Error {
+  constructor() {
+    super("Gespeicherte Termine konnten nicht gesucht werden.");
+    this.name = "TournamentTypeCorrectionSearchError";
   }
 }
 
@@ -247,6 +262,40 @@ export async function getEventTournamentType(
 
   if (error) throw new TournamentTypeCorrectionError();
   return data as EventTournamentTypeRecord | null;
+}
+
+export async function searchTournamentTypeCorrectionEvents(
+  query: string,
+  limit = 20,
+  admin: SupabaseClient = getSupabaseAdmin(),
+): Promise<TournamentTypeCorrectionSearchEvent[]> {
+  const normalizedQuery = query.trim();
+  const escapedQuery = normalizedQuery.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const selection = "id, title, region, start_time, tournament_type";
+  const [exactMatch, titleMatches] = await Promise.all([
+    admin
+      .from("fortnite_events")
+      .select(selection)
+      .eq("id", normalizedQuery)
+      .limit(1),
+    admin
+      .from("fortnite_events")
+      .select(selection)
+      .ilike("title", `%${escapedQuery}%`)
+      .order("start_time", { ascending: false })
+      .limit(limit),
+  ]);
+
+  if (exactMatch.error || titleMatches.error) {
+    throw new TournamentTypeCorrectionSearchError();
+  }
+
+  const uniqueEvents = new Map<string, TournamentTypeCorrectionSearchEvent>();
+  for (const event of [...(exactMatch.data ?? []), ...(titleMatches.data ?? [])]) {
+    uniqueEvents.set(event.id, event as TournamentTypeCorrectionSearchEvent);
+    if (uniqueEvents.size >= limit) break;
+  }
+  return [...uniqueEvents.values()];
 }
 
 export async function updateEventTournamentType(

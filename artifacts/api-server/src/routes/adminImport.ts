@@ -13,6 +13,8 @@ import {
   MhtImportTransactionError,
   ALLOWED_TOURNAMENT_TYPES,
   getEventTournamentType,
+  searchTournamentTypeCorrectionEvents,
+  TournamentTypeCorrectionSearchError,
   TournamentTypeCorrectionError,
   TournamentTypeCorrectionLogError,
   updateEventTournamentType,
@@ -37,6 +39,9 @@ const importDateSchema = z.string()
 const tournamentTypePreviewSchema = z.object({
   eventId: z.string().trim().min(1).max(255),
   tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
+}).strict();
+const tournamentTypeSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(255),
 }).strict();
 const tournamentTypeUpdateSchema = z.object({
   eventId: z.string().trim().min(1).max(255),
@@ -364,6 +369,41 @@ router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
     ),
   );
 });
+
+router.get(
+  "/v1/admin/events/tournament-type/search",
+  requireImportAdmin,
+  async (req, res): Promise<void> => {
+    res.setHeader("Cache-Control", "no-store");
+    const parsed = tournamentTypeSearchQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Bitte gib mindestens zwei Zeichen als Titel oder Termin-ID ein.",
+      });
+      return;
+    }
+
+    try {
+      const events = await searchTournamentTypeCorrectionEvents(parsed.data.q);
+      res.json({
+        events: events.map((event) => ({
+          id: event.id,
+          title: event.title,
+          region: event.region,
+          startTime: event.start_time,
+          tournamentType: event.tournament_type,
+        })),
+      });
+    } catch (error) {
+      if (error instanceof TournamentTypeCorrectionSearchError) {
+        req.log.error("Could not search stored events for tournament type correction");
+      } else {
+        req.log.error("Unexpected tournament type correction search failure");
+      }
+      res.status(503).json({ error: "Gespeicherte Termine konnten gerade nicht gesucht werden." });
+    }
+  },
+);
 
 router.post(
   "/v1/admin/events/tournament-type/preview",
