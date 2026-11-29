@@ -25,6 +25,20 @@ function createAuth(overrides = {}) {
   };
 }
 
+function createMemoryStorage() {
+  const values = new Map();
+  return {
+    values,
+    getItem: async (key) => values.get(key) ?? null,
+    setItem: async (key, value) => {
+      values.set(key, value);
+    },
+    removeItem: async (key) => {
+      values.delete(key);
+    },
+  };
+}
+
 async function runDisposablePasswordTest(
   {
     testClient,
@@ -513,6 +527,117 @@ test('verhindert die Wiederholung desselben Links nach einem dauerhaften Supabas
   assert.equal(recovery.isPending(), false);
 });
 
+test('stellt eine gespeicherte Recovery-Sitzung nach einem App-Neustart wieder her', async () => {
+  const recoveryStorage = createMemoryStorage();
+  const openedBeforeRestart = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({
+      data: { session: validSession },
+      error: null,
+    }),
+  }), recoveryStorage);
+
+  assert.equal(await openedBeforeRestart.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(openedBeforeRestart.isPending(), true);
+  assert.equal(recoveryStorage.values.size, 1);
+
+  let updateCalls = 0;
+  const reopenedAfterRestart = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: validSession }, error: null }),
+    updateUser: async () => {
+      updateCalls += 1;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(reopenedAfterRestart.isPending(), false);
+  assert.equal(await reopenedAfterRestart.restoreRecoverySession(), true);
+  assert.equal(reopenedAfterRestart.isPending(), true);
+  await reopenedAfterRestart.saveNewPassword('new-password');
+
+  assert.equal(updateCalls, 1);
+  assert.equal(reopenedAfterRestart.isPending(), false);
+  assert.equal(recoveryStorage.values.size, 0);
+});
+
+test('verwirft eine fehlende oder abgelaufene Recovery-Sitzung nach einem App-Neustart', async () => {
+  const recoveryStorage = createMemoryStorage();
+  const openedBeforeRestart = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({
+      data: { session: validSession },
+      error: null,
+    }),
+  }), recoveryStorage);
+  await openedBeforeRestart.handlePasswordResetUrl(recoveryUrl);
+  assert.equal(recoveryStorage.values.size, 1);
+
+  let updateCalled = false;
+  const reopenedAfterExpiry = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: null }, error: null }),
+    updateUser: async () => {
+      updateCalled = true;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(await reopenedAfterExpiry.restoreRecoverySession(), false);
+  assert.equal(reopenedAfterExpiry.isPending(), false);
+  await assert.rejects(
+    reopenedAfterExpiry.saveNewPassword('new-password'),
+    /gültigen Wiederherstellungslink/i,
+  );
+  assert.equal(updateCalled, false);
+  assert.equal(recoveryStorage.values.size, 0);
+});
+
+test('erkennt eine normale gespeicherte Anmeldung nicht als Recovery-Sitzung an', async () => {
+  let updateCalled = false;
+  const reopenedAfterRestart = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: validSession }, error: null }),
+    updateUser: async () => {
+      updateCalled = true;
+      return { error: null };
+    },
+  }), createMemoryStorage());
+
+  assert.equal(await reopenedAfterRestart.restoreRecoverySession(), false);
+  await assert.rejects(
+    reopenedAfterRestart.saveNewPassword('new-password'),
+    /gültigen Wiederherstellungslink/i,
+  );
+  assert.equal(updateCalled, false);
+});
+
+test('verwirft nach einem Kontowechsel die Recovery-Freigabe des vorherigen Kontos', async () => {
+  const recoveryStorage = createMemoryStorage();
+  const openedBeforeAccountSwitch = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({
+      data: { session: validSession },
+      error: null,
+    }),
+  }), recoveryStorage);
+  await openedBeforeAccountSwitch.handlePasswordResetUrl(recoveryUrl);
+
+  let updateCalled = false;
+  const reopenedWithAnotherAccount = createPasswordRecovery(createAuth({
+    getSession: async () => ({
+      data: { session: { ...validSession, user: { id: 'account-b' } } },
+      error: null,
+    }),
+    updateUser: async () => {
+      updateCalled = true;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(await reopenedWithAnotherAccount.restoreRecoverySession(), false);
+  await assert.rejects(
+    reopenedWithAnotherAccount.saveNewPassword('new-password'),
+    /gültigen Wiederherstellungslink/i,
+  );
+  assert.equal(updateCalled, false);
+  assert.equal(recoveryStorage.values.size, 0);
+});
+
 test('weist den Passwortwechsel ohne gültige Wiederherstellungssitzung ab', async () => {
   let updateCalled = false;
   const recovery = createPasswordRecovery(createAuth({
@@ -952,7 +1077,7 @@ test('ordnet parallele Wiederherstellungslinks mit aktuellen sb_flow_id-Werten k
     'cupcal-android://auth/reset#code=newer-code&type=recovery&sb_flow_id=newer-flow';
 
   const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, [{
     code: 'older-code',
     options: { flowId: 'older-flow' },
@@ -1002,7 +1127,7 @@ test('ordnet gleichzeitige Wiederherstellungslinks mit Flow-IDs im Fragment korr
     'cupcal-android://auth/reset#code=newer-code&type=recovery&flow_id=newer-flow';
 
   const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, [{
     code: 'older-code',
     options: { flowId: 'older-flow' },

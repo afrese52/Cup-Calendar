@@ -24,6 +24,7 @@ import {
   handlePasswordResetUrl,
   isPasswordRecoveryPending,
   markPasswordRecoverySession,
+  restorePasswordRecoverySession,
   saveNewPassword,
   supabase,
 } from '@/services/supabase';
@@ -188,11 +189,9 @@ export default function ResetPasswordScreen() {
     let isMounted = true;
     const client = supabase;
     const refreshRecoverySession = async () => {
-      const { data, error } = await client.auth.getSession();
-      if (error) throw error;
+      const isReady = await restorePasswordRecoverySession();
       if (!isMounted) return;
 
-      const isReady = isPasswordRecoveryPending() && Boolean(data.session);
       setIsRecoveryReady(isReady);
       setErrorMessage(
         isReady
@@ -230,7 +229,7 @@ export default function ResetPasswordScreen() {
     } = client.auth.onAuthStateChange((event, session) => {
       if (!isMounted || event !== 'PASSWORD_RECOVERY') return;
       const hasRecoverySession = Boolean(session);
-      markPasswordRecoverySession(hasRecoverySession);
+      markPasswordRecoverySession(hasRecoverySession, session?.user.id);
       setIsRecoveryReady(hasRecoverySession);
       setIsCheckingLink(false);
       setErrorMessage(

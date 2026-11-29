@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { KeyValueStorage } from './secureSessionStorage';
 
 type PasswordRecoveryAuth = Pick<
   SupabaseClient['auth'],
@@ -13,6 +14,7 @@ export const PASSWORD_LENGTH_POLICY_MESSAGE =
   `Mindestens ${PASSWORD_MIN_LENGTH} Zeichen. ${PASSWORD_LENGTH_POLICY_NOTE}`;
 
 const passwordResetFlowMarker = 'cupcal-password-reset';
+const recoverySessionStorageKey = 'cupcal.password-recovery-user-id';
 
 export function passwordLengthRequirementError(password: string): string | null {
   return [...password].length < PASSWORD_MIN_LENGTH
@@ -106,13 +108,66 @@ function isTransientConnectionError(error: unknown): boolean {
   );
 }
 
-export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
+export function createPasswordRecovery(
+  auth: PasswordRecoveryAuth,
+  recoveryStorage?: KeyValueStorage,
+) {
   let recoverySessionPending = false;
+  let recoverySessionUserId: string | null = null;
   let passwordSavePending = false;
   let lastPasswordResetUrl: string | null = null;
   let lastPasswordResetPromise: Promise<boolean> | null = null;
   let latestPasswordResetRequest = 0;
   let passwordResetQueue: Promise<void> = Promise.resolve();
+  let recoveryStorageQueue: Promise<void> = Promise.resolve();
+
+  async function setRecoverySession(hasSession: boolean, userId?: string | null): Promise<void> {
+    recoverySessionPending = hasSession;
+    recoverySessionUserId = hasSession ? userId ?? null : null;
+    if (!recoveryStorage) return;
+
+    const write = recoveryStorageQueue.then(async () => {
+      if (hasSession && userId) {
+        await recoveryStorage.setItem(recoverySessionStorageKey, userId);
+      } else {
+        await recoveryStorage.removeItem(recoverySessionStorageKey);
+      }
+    });
+    recoveryStorageQueue = write.catch(() => {
+      console.warn('[CupCal] Der Wiederherstellungsstatus konnte nicht gespeichert werden.');
+    });
+    await recoveryStorageQueue;
+  }
+
+  async function restoreRecoverySession(): Promise<boolean> {
+    const { data, error } = await auth.getSession();
+    if (error) throw error;
+
+    const session = data.session;
+    const userId = session?.user?.id;
+    if (!userId) {
+      await setRecoverySession(false);
+      return false;
+    }
+
+    if (recoverySessionPending && recoverySessionUserId === userId) return true;
+    if (!recoveryStorage) {
+      recoverySessionPending = false;
+      recoverySessionUserId = null;
+      return false;
+    }
+
+    await recoveryStorageQueue;
+    const storedUserId = await recoveryStorage.getItem(recoverySessionStorageKey);
+    if (storedUserId !== userId) {
+      await setRecoverySession(false);
+      return false;
+    }
+
+    recoverySessionPending = true;
+    recoverySessionUserId = userId;
+    return true;
+  }
 
   function getPasswordResetParams(url: string): {
     query: URLSearchParams;
@@ -168,12 +223,14 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
 
     if (code) {
       const flowId = getParameter('sb_flow_id') ?? getParameter('flow_id');
-      const { error } = await auth.exchangeCodeForSession(
+      const { data, error } = await auth.exchangeCodeForSession(
         code,
         flowId ? { flowId } : undefined,
       );
       if (error) throw error;
-      if (requestId === latestPasswordResetRequest) recoverySessionPending = true;
+      if (requestId === latestPasswordResetRequest) {
+        await setRecoverySession(true, data?.session?.user?.id);
+      }
       return true;
     }
 
@@ -183,12 +240,14 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
       throw new Error('Der Wiederherstellungslink enthält keine gültige Sitzung.');
     }
 
-    const { error } = await auth.setSession({
+    const { data, error } = await auth.setSession({
       access_token: accessToken,
       refresh_token: refreshToken,
     });
     if (error) throw error;
-    if (requestId === latestPasswordResetRequest) recoverySessionPending = true;
+    if (requestId === latestPasswordResetRequest) {
+      await setRecoverySession(true, data?.session?.user?.id);
+    }
     return true;
   }
 
@@ -201,12 +260,13 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
     }
 
     const requestId = ++latestPasswordResetRequest;
-    recoverySessionPending = false;
+    const clearPreviousRecovery = setRecoverySession(false);
     const requestPromise = passwordResetQueue.then(async () => {
       try {
+        await clearPreviousRecovery;
         return await processPasswordResetUrl(url, requestId);
       } catch (error) {
-        if (requestId === latestPasswordResetRequest) recoverySessionPending = false;
+        if (requestId === latestPasswordResetRequest) await setRecoverySession(false);
         if (
           isTransientConnectionError(error)
           && lastPasswordResetUrl === url
@@ -229,9 +289,8 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
 
   return {
     isPending: () => recoverySessionPending,
-    markRecoverySession: (hasSession: boolean) => {
-      recoverySessionPending = hasSession;
-    },
+    markRecoverySession: setRecoverySession,
+    restoreRecoverySession,
     handlePasswordResetUrl,
     async saveNewPassword(password: string): Promise<void> {
       const passwordError = passwordLengthRequirementError(password);
@@ -250,15 +309,15 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
         try {
           sessionResult = await auth.getSession();
         } catch (error) {
-          if (!isTransientConnectionError(error)) recoverySessionPending = false;
+          if (!isTransientConnectionError(error)) await setRecoverySession(false);
           throw error;
         }
         if (sessionResult.error) {
-          if (!isTransientConnectionError(sessionResult.error)) recoverySessionPending = false;
+          if (!isTransientConnectionError(sessionResult.error)) await setRecoverySession(false);
           throw sessionResult.error;
         }
         if (!sessionResult.data.session) {
-          recoverySessionPending = false;
+          await setRecoverySession(false);
           throw new Error('Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.');
         }
 
@@ -266,14 +325,14 @@ export function createPasswordRecovery(auth: PasswordRecoveryAuth) {
         try {
           ({ error } = await auth.updateUser({ password }));
         } catch (caughtError) {
-          if (isUnusableRecoveryError(caughtError)) recoverySessionPending = false;
+          if (isUnusableRecoveryError(caughtError)) await setRecoverySession(false);
           throw caughtError;
         }
         if (error) {
-          if (isUnusableRecoveryError(error)) recoverySessionPending = false;
+          if (isUnusableRecoveryError(error)) await setRecoverySession(false);
           throw error;
         }
-        recoverySessionPending = false;
+        await setRecoverySession(false);
       } finally {
         passwordSavePending = false;
       }
