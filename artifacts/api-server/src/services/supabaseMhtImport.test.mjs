@@ -8,6 +8,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
 import {
+  GetAdminImportHistoryResponse,
   ImportMhtScheduleResponse,
   PreviewMhtImportResponse,
 } from "../../../../lib/api-zod/src/generated/api.ts";
@@ -1873,14 +1874,14 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
       .map((key) => [key, process.env[key]]),
   );
   let historyRequestCount = 0;
-  const historyEntry = {
+  const historyEntries = [{
     id: 7,
     imported_at: "2026-11-14T12:00:00.000Z",
-    admin_user_id: "history-admin-user",
+    admin_user_id: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
     admin_email: "admin@cupcal.test",
     source_hint: "www.fortnite.com",
-    start_date: null,
-    end_date: null,
+    start_date: "2026-11-12",
+    end_date: "2026-11-18",
     inserted_count: 2,
     updated_count: 1,
     skipped_count: 3,
@@ -1888,13 +1889,28 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
     skipped_past_count: 1,
     skipped_invalid_count: 1,
     skipped_cards: [{ id: "epic:history", title: "Historischer Cup", reason: "Prüfung erforderlich" }],
-  };
+  }, {
+    id: 6,
+    imported_at: "2026-11-13T12:00:00.000Z",
+    admin_user_id: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
+    admin_email: "admin@cupcal.test",
+    source_hint: null,
+    start_date: null,
+    end_date: null,
+    inserted_count: 1,
+    updated_count: 0,
+    skipped_count: 1,
+    skipped_warning_count: null,
+    skipped_past_count: null,
+    skipped_invalid_count: null,
+    skipped_cards: [{ id: null, title: null, reason: "Älterer Eintrag ohne Termindetails" }],
+  }];
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
       const usersByToken = {
         "authorized-admin-token": {
-          id: "history-admin-user",
+          id: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
           email: "admin@cupcal.test",
         },
         "ordinary-account-token": {
@@ -1915,7 +1931,7 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
 
     if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "GET") {
       historyRequestCount += 1;
-      response.end(JSON.stringify([historyEntry]));
+      response.end(JSON.stringify(historyEntries));
       return;
     }
 
@@ -1962,15 +1978,16 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
     });
     assert.equal(adminResponse.status, 200);
     assert.equal(adminResponse.headers.get("cache-control"), "no-store");
-    assert.deepEqual(await adminResponse.json(), {
+    const adminResult = await adminResponse.json();
+    assert.deepEqual(adminResult, {
       entries: [{
         id: 7,
         importedAt: "2026-11-14T12:00:00.000Z",
-        adminUserId: "history-admin-user",
+        adminUserId: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
         adminEmail: "admin@cupcal.test",
         sourceHint: "www.fortnite.com",
-        startDate: null,
-        endDate: null,
+        startDate: "2026-11-12",
+        endDate: "2026-11-18",
         insertedCount: 2,
         updatedCount: 1,
         skippedCount: 3,
@@ -1978,8 +1995,33 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
         skippedPastCount: 1,
         skippedInvalidCount: 1,
         skippedCards: [{ id: "epic:history", title: "Historischer Cup", reason: "Prüfung erforderlich" }],
+      }, {
+        id: 6,
+        importedAt: "2026-11-13T12:00:00.000Z",
+        adminUserId: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
+        adminEmail: "admin@cupcal.test",
+        sourceHint: null,
+        startDate: null,
+        endDate: null,
+        insertedCount: 1,
+        updatedCount: 0,
+        skippedCount: 1,
+        skippedWarningCount: null,
+        skippedPastCount: null,
+        skippedInvalidCount: null,
+        skippedCards: [{ id: null, title: null, reason: "Älterer Eintrag ohne Termindetails" }],
       }],
     });
+    const parsedHistory = GetAdminImportHistoryResponse.parse(adminResult);
+    assert.equal(parsedHistory.entries.length, 2);
+    assert.ok(parsedHistory.entries[0].importedAt instanceof Date);
+    assert.equal(parsedHistory.entries[1].sourceHint, null);
+    assert.equal(parsedHistory.entries[1].skippedWarningCount, null);
+    assert.deepEqual(parsedHistory.entries[1].skippedCards, [{
+      id: null,
+      title: null,
+      reason: "Älterer Eintrag ohne Termindetails",
+    }]);
     assert.equal(historyRequestCount, 1);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
