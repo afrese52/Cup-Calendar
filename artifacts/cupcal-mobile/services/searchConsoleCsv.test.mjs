@@ -102,6 +102,28 @@ test("erhält ä, ö, ü und ß im Suchbegriff samt CSV-Formatierung", () => {
   assert.ok(queryRow, "alle Umlaute und ß bleiben im importierten Suchbegriff erhalten");
 });
 
+test("erhält Akzentzeichen und nichtlateinische Schrift im UTF-8-CSV", () => {
+  const query = 'café, mañana, déjà vu; 東京, Привет, مرحبا';
+  const csv = buildSearchConsoleCsv([reportItem([{
+    query,
+    currentClicks: 4,
+    currentImpressions: 19,
+    currentPosition: 6.2,
+    comparisonClicks: null,
+    comparisonImpressions: null,
+    comparisonPosition: null,
+    status: "new",
+  }])], periods);
+  const utf8RoundTrip = Buffer.from(csv, "utf8").toString("utf8");
+
+  assert.ok(utf8RoundTrip.startsWith("\uFEFF"));
+  assert.ok(utf8RoundTrip.includes(`;"${query}"`));
+  const rows = parseGermanCsv(utf8RoundTrip);
+  const queryRow = rows.find((row) => row[2] === query);
+  assert.ok(queryRow, "Akzentzeichen, Japanisch, Kyrillisch und Arabisch bleiben erhalten");
+  assert.equal(queryRow.length, 9, "das Semikolon bleibt innerhalb einer CSV-Zelle");
+});
+
 test("exportiert übereinstimmende und abweichende Canonical-Adressen", () => {
   const matchingCanonical = "https://cupcal.af-software.app/";
   const mismatchedReport = reportItem(
