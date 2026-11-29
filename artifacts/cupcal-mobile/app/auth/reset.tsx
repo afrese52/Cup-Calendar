@@ -330,6 +330,7 @@ export default function ResetPasswordScreen() {
   };
 
   const updatePassword = (nextPassword: string) => {
+    if (isSavingRef.current) return;
     setPassword(nextPassword);
     setErrorMessage((currentMessage) =>
       isPasswordValidationError(currentMessage) || isWeakPasswordError(currentMessage)
@@ -339,6 +340,7 @@ export default function ResetPasswordScreen() {
   };
 
   const updateConfirmPassword = (nextConfirmPassword: string) => {
+    if (isSavingRef.current) return;
     setConfirmPassword(nextConfirmPassword);
     setErrorMessage((currentMessage) =>
       isPasswordValidationError(currentMessage)
@@ -431,6 +433,7 @@ export default function ResetPasswordScreen() {
                 selectionColor={colors.primary}
                 textContentType="newPassword"
                 value={password}
+                editable={!isSaving}
                 onChangeText={updatePassword}
                 style={[styles.input, { color: colors.foreground }]}
               />
@@ -458,6 +461,7 @@ export default function ResetPasswordScreen() {
                 selectionColor={colors.primary}
                 textContentType="newPassword"
                 value={confirmPassword}
+                editable={!isSaving}
                 onChangeText={updateConfirmPassword}
                 onSubmitEditing={() => void submitNewPassword()}
                 style={[styles.input, { color: colors.foreground }]}
