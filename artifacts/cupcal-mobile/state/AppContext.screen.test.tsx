@@ -422,6 +422,99 @@ test('nimmt den Realtime-Kanal nach einem Verbindungsausfall wieder auf und glei
   expect(mockedSupabase.saveRemoteBookmark).not.toHaveBeenCalled();
 });
 
+test('übersteht gestaffelte Kanalfehler ohne veraltete Favoriten oder doppelte erfolgreiche Änderungen', async () => {
+  AppState.currentState = 'active';
+  const pending = new Map([[
+    'turnier-neu',
+    { isFavorite: true, updatedAt: '2026-01-01T00:00:00.000Z' },
+  ]]);
+  const remote = new Map<string, boolean>();
+  let successfulWrites = 0;
+
+  bookmarkStore.prepareBookmarksForSync.mockImplementation(async () =>
+    Object.fromEntries([...pending.entries()].map(([eventId, change]) => [eventId, { ...change }])),
+  );
+  bookmarkStore.reconcileBookmarks.mockImplementation(async (
+    _userId: string,
+    remoteBookmarks: RemoteBookmark[],
+  ) => {
+    const remoteById = new Map(remoteBookmarks.map((bookmark) => [bookmark.event_id, bookmark]));
+    for (const [eventId, change] of pending) {
+      if (remoteById.get(eventId)?.is_favorite === change.isFavorite) pending.delete(eventId);
+    }
+    const eventIds = new Set(
+      remoteBookmarks.filter((bookmark) => bookmark.is_favorite).map((bookmark) => bookmark.event_id),
+    );
+    for (const [eventId, change] of pending) {
+      if (change.isFavorite) eventIds.add(eventId);
+      else eventIds.delete(eventId);
+    }
+    return { eventIds: [...eventIds], pendingCount: pending.size };
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    [...remote.entries()].map(([event_id, is_favorite], revision) => ({
+      event_id,
+      is_favorite,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision,
+    })),
+  );
+  mockedSupabase.saveRemoteBookmark.mockImplementationOnce(async () => {
+    throw new Error('temporary write failure');
+  }).mockImplementation(async (eventId: string, change: { isFavorite: boolean }) => {
+    successfulWrites += 1;
+    remote.set(eventId, change.isFavorite);
+  });
+
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending'));
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(1);
+
+  // Ein anderes Gerät speichert während der Wiederverbindung einen weiteren Favoriten.
+  remote.set('turnier-zweit', true);
+  jest.useFakeTimers();
+
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('CHANNEL_ERROR', 0);
+    await jest.advanceTimersByTimeAsync(1_000);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(2);
+
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('TIMED_OUT', 1);
+    await jest.advanceTimersByTimeAsync(1_999);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(2);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(3);
+
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('CLOSED', 2);
+    await jest.advanceTimersByTimeAsync(3_999);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(3);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(4);
+
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('SUBSCRIBED', 3);
+  });
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-zweit,turnier-neu');
+  expect([...remote.entries()]).toEqual([
+    ['turnier-zweit', true],
+    ['turnier-neu', true],
+  ]);
+  expect(successfulWrites).toBe(1);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(2);
+  expect(pending.size).toBe(0);
+});
+
 test('sagt lokale Speichern-Aktionen nicht zusätzlich an', async () => {
   let remoteFavorite = false;
   let pendingFavorite: boolean | null = null;
