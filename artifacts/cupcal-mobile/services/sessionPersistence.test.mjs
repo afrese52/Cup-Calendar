@@ -47,6 +47,72 @@ test('übernimmt Retry-After aus einer echten Supabase-HTTP-Antwort', async () =
   );
 });
 
+test('wertet HTTP-Datumsangaben in Retry-After durch Fetch und Auth-Fehlerbehandlung aus', async (t) => {
+  const originalDateNow = Date.now;
+  const now = Date.UTC(2026, 10, 29, 12, 0, 0);
+  const expectedGeneralMessage =
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
+  const cases = [
+    {
+      name: 'zukünftiges Datum wird in die verbleibenden Sekunden umgerechnet',
+      retryAfter: new Date(now + 45_000).toUTCString(),
+      expected:
+        'Zu viele Versuche in kurzer Zeit. Bitte warte noch 45 Sekunden und versuche es dann erneut.',
+    },
+    {
+      name: 'abgelaufenes Datum verwendet den allgemeinen Hinweis',
+      retryAfter: new Date(now - 1_000).toUTCString(),
+      expected: expectedGeneralMessage,
+    },
+    {
+      name: 'ungültiges Datum verwendet den allgemeinen Hinweis',
+      retryAfter: 'morgen',
+      expected: expectedGeneralMessage,
+    },
+  ];
+
+  Date.now = () => now;
+  try {
+    for (const { name, retryAfter, expected } of cases) {
+      await t.test(name, async () => {
+        const client = createCupCalSupabaseClient(
+          'https://retry-after-date.supabase.co',
+          'test-publishable-key',
+          {
+            getItem: async () => null,
+            setItem: async () => {},
+            removeItem: async () => {},
+          },
+          async () => new Response(JSON.stringify({
+            message: 'Too many requests',
+            code: 'over_request_rate_limit',
+          }), {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/json',
+              'Retry-After': retryAfter,
+            },
+          }),
+        );
+
+        try {
+          const { error } = await client.auth.signUp({
+            email: 'retry-date@example.invalid',
+            password: 'test-password',
+          });
+
+          assert.ok(error);
+          assert.equal(friendlyAuthError(error), expected);
+        } finally {
+          await client.auth.dispose();
+        }
+      });
+    }
+  } finally {
+    Date.now = originalDateNow;
+  }
+});
+
 test('stellt Retry-After für fehlgeschlagene Passwortlink-Anfragen bereit', async (t) => {
   const cases = [
     [

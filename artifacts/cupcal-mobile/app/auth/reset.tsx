@@ -475,7 +475,9 @@ export default function ResetPasswordScreen() {
               />
               <Pressable
                 accessibilityRole="switch"
-                accessibilityLabel={isConfirmPasswordVisible ? 'Bestätigung verbergen' : 'Bestätigung anzeigen'}
+                accessibilityLabel={
+                  isConfirmPasswordVisible ? 'Passwortbestätigung verbergen' : 'Passwortbestätigung anzeigen'
+                }
                 accessibilityState={{ checked: isConfirmPasswordVisible }}
                 testID="reset-password-confirm-visibility-toggle"
                 onPress={() => setIsConfirmPasswordVisible((visible) => !visible)}
