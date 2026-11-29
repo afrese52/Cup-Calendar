@@ -437,7 +437,7 @@ export default function SettingsScreen() {
             await savePendingAccountConfirmationEmail(normalizedEmail);
           } catch {
             reportAuthError(
-              'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht gespeichert werden.',
+              'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht für einen Neustart gespeichert werden. Du kannst den Bestätigungslink auf diesem Bildschirm weiterhin erneut anfordern.',
             );
           }
         } else if (submittedMode === 'sign-up') {

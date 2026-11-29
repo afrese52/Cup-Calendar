@@ -668,6 +668,40 @@ test('registriert ein Konto und zeigt die Bestätigungsmeldung', async () => {
   expect(view.getByTestId('auth-password-input').props.value).toBe('');
 });
 
+test('erklärt einen Speicherfehler nach erfolgreicher Registrierung und erlaubt erneutes Senden', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    default: { setItem: jest.Mock };
+  };
+  storageMock.default.setItem.mockRejectedValueOnce(new Error('Lokaler Speicher ist nicht verfügbar.'));
+
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht für einen Neustart gespeichert werden. Du kannst den Bestätigungslink auf diesem Bildschirm weiterhin erneut anfordern.',
+  );
+  expect(view.getByTestId('auth-success-message').props.children).toBe(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+  );
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    'test@example.invalid',
+    ' gesendet.',
+  ]);
+
+  await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
+  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+    'test@example.invalid',
+    'cupcal-test://auth/confirm',
+  );
+});
+
 test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel und sendet an die gespeicherte Adresse', async () => {
   const registeredEmail = 'first.registration@example.invalid';
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
