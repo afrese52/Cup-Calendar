@@ -148,6 +148,41 @@ test("erhält Akzentzeichen und nichtlateinische Schrift im UTF-8-CSV", () => {
   assert.equal(queryRow.length, 9, "das Semikolon bleibt innerhalb einer CSV-Zelle");
 });
 
+test("hält arabische und lateinische Suchbegriffe samt Spaltenzuordnung lesbar", () => {
+  const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
+  const pageUrl = "https://cupcal.af-software.app/turnierkalender-app/2026/";
+  const websiteCanonical = "https://www.cupcal.af-software.app/turnierkalender-app/";
+  const googleCanonical = "https://cupcal.af-software.app/turnierkalender-app/";
+  const csv = buildSearchConsoleCsv([reportItem([{
+    query,
+    currentClicks: 7,
+    currentImpressions: 41,
+    currentPosition: 3.5,
+    comparisonClicks: null,
+    comparisonImpressions: null,
+    comparisonPosition: null,
+    status: "new",
+  }], websiteCanonical, googleCanonical, pageUrl)], periods);
+  const utf8RoundTrip = Buffer.from(csv, "utf8").toString("utf8");
+  const [headers, ...rows] = parseGermanCsv(utf8RoundTrip);
+  const queryRow = rows.find((row) => row[2] === query);
+
+  assert.ok(utf8RoundTrip.startsWith("\uFEFF"));
+  assert.ok(utf8RoundTrip.includes(`;"${query.replaceAll('"', '""')}"`));
+  assert.ok(queryRow, "arabische und lateinische Zeichen bleiben in ihrer ursprünglichen Reihenfolge");
+  assert.equal(headers.length, 9);
+  assert.equal(queryRow.length, 9);
+  assert.ok(rows.every((row) => row.length === 9), "jede importierte Zeile hat neun Spalten");
+  assert.equal(queryRow[0], pageUrl);
+  assert.equal(queryRow[2], query);
+  assert.equal(queryRow[3], "7");
+  assert.equal(queryRow[4], "41");
+  assert.equal(queryRow[5], "3.5");
+  assert.equal(queryRow[6], websiteCanonical);
+  assert.equal(queryRow[7], googleCanonical);
+  assert.equal(queryRow[8], "Abweichend");
+});
+
 test("erhält zusammengesetzte und kombinierte Akzente im CSV unverändert", () => {
   const composedQuery = "café; déjà";
   const decomposedQuery = "cafe\u0301; de\u0301ja\u0300";
