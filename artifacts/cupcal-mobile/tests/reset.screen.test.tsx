@@ -1206,6 +1206,58 @@ test('behält korrigierte Eingaben nach einer zweiten Passwort-Ablehnung für ei
   expect(mockSaveNewPassword).toHaveBeenNthCalledWith(3, 'Mein-neues-Passwort-123');
 });
 
+test('ermöglicht nach Passwortfehlern weitere korrigierte Versuche über Fertig auf der Tastatur', async () => {
+  mockSaveNewPassword
+    .mockReset()
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Password is too weak'), {
+        code: 'weak_password',
+      }),
+    )
+    .mockRejectedValueOnce(new Error('Unexpected server error'))
+    .mockResolvedValueOnce(undefined);
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy());
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'kurz');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'kurz');
+  await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing', {
+    nativeEvent: { text: 'kurz' },
+  });
+
+  expect(
+    await view.findByText('Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.'),
+  ).toBeTruthy();
+  expect(view.getByTestId('reset-password-input').props.value).toBe('kurz');
+  expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('kurz');
+
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing', {
+    nativeEvent: { text: 'Mein-neues-Passwort-123' },
+  });
+
+  expect(
+    await view.findByText('Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.'),
+  ).toBeTruthy();
+  expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
+  expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+  expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toEqual({
+    disabled: false,
+    busy: false,
+  });
+
+  await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing', {
+    nativeEvent: { text: 'Mein-neues-Passwort-123' },
+  });
+
+  expect(await view.findByText('Passwort geändert')).toBeTruthy();
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(3);
+  expect(mockSaveNewPassword).toHaveBeenNthCalledWith(1, 'kurz');
+  expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, 'Mein-neues-Passwort-123');
+  expect(mockSaveNewPassword).toHaveBeenNthCalledWith(3, 'Mein-neues-Passwort-123');
+});
+
 test('prüft nach einer Passwort-Ablehnung weiterhin beide Eingaben vor jedem Speichern', async () => {
   mockSaveNewPassword
     .mockReset()
