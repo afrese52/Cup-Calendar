@@ -116,6 +116,9 @@ const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(Platform, 'OS
 const defaultWindowDimensions = Dimensions.get('window');
 const defaultScreenDimensions = Dimensions.get('screen');
 const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+const announceForAccessibilitySpy = jest
+  .spyOn(AccessibilityInfo, 'announceForAccessibility')
+  .mockImplementation(() => undefined);
 
 function makeLegacyEvent(gameMode: TournamentEvent['gameMode']): TournamentEvent {
   const legacyEvent: TournamentEvent = { ...event, gameMode };
@@ -193,6 +196,7 @@ beforeEach(() => {
     },
   } as never);
   alertSpy.mockClear();
+  announceForAccessibilitySpy.mockClear();
 });
 
 afterEach(() => {
@@ -468,7 +472,7 @@ test.each(['android', 'ios'] as const)(
     const filter = view.getByTestId('calendar-filter');
 
     expect(filter.props.accessibilityLabel).toBe(
-      'Kalenderfilter. Alle Terminarten, Spielmerkmale und Regionen',
+      'Kalenderfilter. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen',
     );
     expect(filter.props.accessibilityState).toEqual({ expanded: false });
 
@@ -493,23 +497,41 @@ test.each(['android', 'ios'] as const)(
       accessibilityState: { selected: true },
     });
     expect(view.getByTestId('calendar-filter-reset').props).toMatchObject({
-      accessibilityLabel: 'Filter zurücksetzen',
+      accessibilityLabel: 'Alle Kalenderfilter zurücksetzen',
+      accessibilityHint: 'Setzt Terminart, Spielmerkmal und Region zurück.',
       accessibilityState: { disabled: true },
     });
 
     await fireEvent.press(view.getByTestId('calendar-filter-category-Liga'));
     expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-category-Alle Termine').props.accessibilityState.selected).toBe(false);
+    expect(announceForAccessibilitySpy).toHaveBeenNthCalledWith(
+      1,
+      'Filterstatus aktualisiert. Terminart: Liga; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen.',
+    );
 
     await fireEvent.press(view.getByTestId('calendar-filter-category-Turnier'));
+    expect(view.getByTestId('calendar-filter-category-Turnier').props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: 'Terminart: Turnier',
+      accessibilityState: { selected: true },
+    });
     expect(view.getByTestId('calendar-filter-category-Turnier').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(false);
 
     await fireEvent.press(view.getByTestId('calendar-filter-feature-Reload'));
+    expect(view.getByTestId('calendar-filter-feature-Reload').props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: 'Spielmerkmal: Reload',
+      accessibilityState: { selected: true },
+    });
     const resetButton = view.getByTestId('calendar-filter-reset');
     expect(resetButton.props.accessibilityState.disabled).toBe(false);
     expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
-      'Kalenderfilter. Terminart: Turnier, Spielmerkmal: Reload',
+      'Kalenderfilter. Terminart: Turnier; Spielmerkmal: Reload; Region: Alle Regionen',
+    );
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Filterstatus aktualisiert. Terminart: Turnier; Spielmerkmal: Reload; Region: Alle Regionen.',
     );
 
     await fireEvent.press(resetButton);
@@ -518,9 +540,12 @@ test.each(['android', 'ios'] as const)(
     expect(view.getByTestId('calendar-filter-feature-Alle Spielmerkmale').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-reset').props.accessibilityState.disabled).toBe(true);
     expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
-      'Kalenderfilter. Alle Terminarten, Spielmerkmale und Regionen',
+      'Kalenderfilter. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen',
     );
     expect(view.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Kalenderfilter zurückgesetzt. Alle Terminarten, Spielmerkmale und Regionen.',
+    );
   },
 );
 
@@ -889,7 +914,7 @@ test.each([
     expect(view.queryByText('Battle-Royale-Turnier')).toBeNull();
     expect(view.getByText(new RegExp(`· 1 Termin$`))).toBeTruthy();
     expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
-      `Kalenderfilter. Terminart: Liga, Spielmerkmal: ${feature}`,
+      `Kalenderfilter. Terminart: Liga; Spielmerkmal: ${feature}; Region: Alle Regionen`,
     );
 
     await fireEvent.press(view.getByTestId('calendar-filter-reset'));
@@ -903,7 +928,7 @@ test.each([
     expect(view.getByText('Battle-Royale-Turnier')).toBeTruthy();
     expect(view.getByText(new RegExp(`· 4 Termine$`))).toBeTruthy();
     expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
-      'Kalenderfilter. Alle Terminarten, Spielmerkmale und Regionen',
+      'Kalenderfilter. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen',
     );
   },
 );
