@@ -146,6 +146,19 @@ async function openImportScreen() {
   return screen;
 }
 
+async function prepareImportForConfirmation() {
+  mockGetDocumentAsync.mockResolvedValue(
+    Platform.OS === 'web' ? selectedWebFile('plan.mht') : selectedFile('plan.mht'),
+  );
+  mockPreviewImport.mockResolvedValue({ ...preview, importableCount: 1 });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await waitFor(() => expect(screen.getByTestId('confirm-import-button')).toBeTruthy());
+  return screen;
+}
+
 beforeEach(() => {
   setPlatformOS('android');
   mockNativeFileSize = null;
@@ -186,6 +199,71 @@ test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', asy
   expect(await screen.findByText('Prüfergebnis')).toBeTruthy();
   expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
   expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+});
+
+test.each(['android', 'ios'])(
+  'behält Datei und Prüfergebnis nach Abbruch der nativen Bestätigung auf %s',
+  async (os) => {
+    setPlatformOS(os);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    try {
+      const screen = await prepareImportForConfirmation();
+      await fireEvent.press(screen.getByTestId('confirm-import-button'));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+      const buttons = alertSpy.mock.calls[0]?.[2] ?? [];
+      expect(buttons.map((button) => button.text)).toContain('Abbrechen');
+      buttons.find((button) => button.text === 'Abbrechen')?.onPress?.();
+
+      expect(mockImportSchedule).not.toHaveBeenCalled();
+      expect(screen.getByText('plan.mht')).toBeTruthy();
+      expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+      expect(screen.getByTestId('confirm-import-button')).toBeTruthy();
+      expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
+      expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+
+      await fireEvent.press(screen.getByTestId('confirm-import-button'));
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+      expect(mockImportSchedule).not.toHaveBeenCalled();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  },
+  15_000,
+);
+
+test('behält Datei und Prüfergebnis nach Abbruch der Web-Bestätigung', async () => {
+  setPlatformOS('web');
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const confirmSpy = jest.fn<(message: string) => boolean>().mockReturnValue(false);
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { confirm: confirmSpy },
+  });
+
+  try {
+    const screen = await prepareImportForConfirmation();
+    await fireEvent.press(screen.getByTestId('confirm-import-button'));
+
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(1));
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('plan.mht')).toBeTruthy();
+    expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+    expect(screen.getByTestId('confirm-import-button')).toBeTruthy();
+    expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
+    expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+
+    await fireEvent.press(screen.getByTestId('confirm-import-button'));
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(2));
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+  } finally {
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });
 
 test('prüft ICS-Dateien mit der ausgewählten Region', async () => {
