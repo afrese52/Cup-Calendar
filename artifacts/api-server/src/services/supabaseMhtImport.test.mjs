@@ -64,7 +64,10 @@ async function loadApiApp() {
   }
 }
 
-async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
+async function loadAdminImportApiApp({
+  markAllEventsAsWarnings = false,
+  scheduleParserError = null,
+} = {}) {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-admin-import-counts-api-test-"));
   const bundlePath = path.join(tempDir, "app.mjs");
   const previousRequire = globalThis.require;
@@ -89,6 +92,9 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
           });
           app.use("/api", createAdminImportRouter({
             scheduleParser(sourceText) {
+              if (${JSON.stringify(scheduleParserError)} !== null) {
+                throw new Error(${JSON.stringify(scheduleParserError)});
+              }
               const schedule = parseMhtSchedule(Buffer.from(sourceText, "utf8"), {
                 timeZone: "Europe/Berlin",
               });
@@ -1142,6 +1148,76 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
       serializedLogs,
       /private provider failure detail|internal database host|query information|postgres:\/\//i,
     );
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("verbirgt interne Parserdetails in der Importvorschau", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const parserDetails = "private parser detail: /srv/import/parser.ts:42; token=secret-value";
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-admin-parser-error-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "admin-parser-error-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp({ scheduleParserError: parserDetails });
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-parser-error-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: "unparseable schedule",
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(result, {
+      error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private parser detail|parser\.ts|secret-value/);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);

@@ -502,7 +502,7 @@ router.post(
         return;
       }
       res.status(400).json({
-        error: error instanceof Error ? error.message : "Die MHT-Datei konnte nicht verarbeitet werden.",
+        error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
       });
     }
   },
