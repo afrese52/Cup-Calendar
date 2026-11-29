@@ -59,10 +59,11 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
 
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const authorization = new Headers(init?.headers).get("authorization") ?? "";
     if (url.startsWith(supabaseUrl)) {
-      if (/\/auth\/v1\/admin\/users(?:\/|$)/.test(url)) deletionRequests.push(url);
       if (/\/auth\/v1\/admin\/users(?:\/|$)/.test(url)) {
+        if (method === "DELETE") deletionRequests.push(url);
         return Response.json({
           id: authenticatedUserId,
           aud: "authenticated",
@@ -158,6 +159,24 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       deletionRequests.length,
       deletionsBeforeExpiredConfirmation,
       "Ein abgelaufener Bestätigungslink darf keine Kontolöschung auslösen.",
+    );
+
+    const expiredOldLink = createAccountDeletionToken(authenticatedUserId, previousSigningKey, 0);
+    assert.equal(verifyAccountDeletionToken(expiredOldLink.token, currentSigningKey, Date.now(), previousSigningKey), null);
+    const deletionsBeforeExpiredOldConfirmation = deletionRequests.length;
+    const expiredOldConfirmResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmationToken: expiredOldLink.token }),
+    });
+    assert.equal(expiredOldConfirmResponse.status, 400);
+    assert.deepEqual(await expiredOldConfirmResponse.json(), {
+      error: "Der Bestätigungslink ist ungültig oder abgelaufen. Fordere bitte einen neuen an.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeExpiredOldConfirmation,
+      "Ein abgelaufener, mit dem vorherigen Schlüssel signierter Link darf keinen Supabase-DELETE-Aufruf auslösen.",
     );
 
     const oldLink = createAccountDeletionToken(authenticatedUserId, previousSigningKey);
