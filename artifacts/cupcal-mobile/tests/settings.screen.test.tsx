@@ -2476,23 +2476,41 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
     requestEmailConfirmation: jest.Mock;
   };
   mockedSupabase.requestEmailConfirmation.mockImplementationOnce(async () => {
-    throw new Error('Email rate limit exceeded');
+    throw Object.assign(new Error('Too many requests'), {
+      code: 'over_email_send_rate_limit',
+      status: 429,
+    });
   });
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+  };
   const view = await openSettings();
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
 
   await fireEvent.press(view.getByTestId('resend-confirmation-button'));
 
-  expect(await view.findByText(
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(errorMessage.props.children).toBe(
     'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
-  )).toBeTruthy();
+  );
+  expect(view.queryByTestId('auth-success-message')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-cooldown-status')).toBeNull();
+  expect(view.queryByText(/Erneut senden in \d+ Sekunden/)).toBeNull();
+  expect(storageMock.__values.has(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY)).toBe(false);
+  const resendButton = view.getByTestId('resend-confirmation-button');
+  expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+  expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
 
-  await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+  await fireEvent.press(resendButton);
 
   expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
   expect(await view.findByText(
     'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
   )).toBeTruthy();
+  await act(async () => {
+    view.unmount();
+  });
 });
 
 test('sendet bei synchronen Mehrfachklicks vor dem nächsten Render nur eine Bestätigung', async () => {

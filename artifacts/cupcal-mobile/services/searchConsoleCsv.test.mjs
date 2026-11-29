@@ -349,6 +349,25 @@ test("Tabellenimport trennt Canonicals, Sonderzeichen und lange URLs korrekt", (
     && row[8] === "Unvollständig"));
 });
 
+test("erhält lange Canonical-Adressen unverändert im Tabellenexport", () => {
+  const longWebsiteCanonical = `https://www.cupcal.af-software.app/${"turnierkalender/".repeat(22)}europäische-meisterschaften/`;
+  const longGoogleCanonical = `https://cupcal.af-software.app/${"turnierkalender/".repeat(22)}europäische-meisterschaften/`;
+  const csv = buildSearchConsoleCsv([
+    reportItem([], longWebsiteCanonical, longGoogleCanonical),
+  ], periods);
+  const rows = parseGermanCsv(csv);
+  const canonicalRow = rows.find((row) => row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
+
+  assert.ok(longWebsiteCanonical.length > 300);
+  assert.ok(longGoogleCanonical.length > 300);
+  assert.ok(canonicalRow, "der Canonical-Datensatz bleibt als Tabellenzeile erhalten");
+  assert.equal(canonicalRow[6], longWebsiteCanonical);
+  assert.equal(canonicalRow[7], longGoogleCanonical);
+  assert.equal(canonicalRow[8], "Abweichend");
+  assert.ok(csv.includes(`"${longWebsiteCanonical}"`));
+  assert.ok(csv.includes(`"${longGoogleCanonical}"`));
+});
+
 test("kennzeichnet leere Zeiträume und schützt Suchbegriffe vor Tabellenformeln", () => {
   const csv = buildSearchConsoleCsv([
     reportItem([]),
