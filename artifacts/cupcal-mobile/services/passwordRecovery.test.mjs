@@ -412,6 +412,29 @@ test('erlaubt nach einem vorübergehenden Supabase-Fehlerobjekt denselben Link e
   assert.equal(recovery.isPending(), true);
 });
 
+test('erlaubt nach einem plainen Supabase-Fehlerobjekt mit temporärem HTTP-Status denselben Link erneut', async () => {
+  let exchangeAttempts = 0;
+  const temporaryError = { message: 'Service unavailable', status: 503 };
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => {
+      exchangeAttempts += 1;
+      if (exchangeAttempts === 1) return { error: temporaryError };
+      return { error: null };
+    },
+  }));
+
+  assert.equal(temporaryError instanceof Error, false);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error === temporaryError,
+  );
+  assert.equal(recovery.isPending(), false);
+
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(exchangeAttempts, 2);
+  assert.equal(recovery.isPending(), true);
+});
+
 test('erlaubt nach vorübergehenden HTTP-Fehlern denselben Link erneut', async (t) => {
   const cases = [
     ['Zeitüberschreitung', 408],
