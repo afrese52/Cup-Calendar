@@ -39,6 +39,52 @@ const mockGetRateLimitRetryAfterSeconds = (error: unknown) => {
     ? Math.ceil(seconds)
     : null;
 };
+const mockFriendlyAuthError = jest.fn((
+  error: unknown,
+  fallback: string,
+  options: { includeUnknownDetails?: boolean } = {},
+) => {
+  const details = error && typeof error === 'object'
+    ? error as { code?: unknown; status?: unknown; message?: unknown }
+    : {};
+  const message = error instanceof Error
+    ? error.message.toLowerCase()
+    : typeof details.message === 'string'
+      ? details.message.toLowerCase()
+      : '';
+  const code = typeof details.code === 'string' ? details.code.toLowerCase() : '';
+  if (message.includes('network')) {
+    return 'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
+  }
+  if (
+    code === 'over_request_rate_limit' ||
+    code === 'over_email_send_rate_limit' ||
+    message.includes('rate limit') ||
+    message.includes('too many requests') ||
+    details.status === 429
+  ) {
+    const retryAfter = mockGetRateLimitRetryAfterSeconds(error);
+    if (retryAfter !== null) {
+      return `Zu viele Versuche in kurzer Zeit. Bitte warte noch ${retryAfter} ${retryAfter === 1 ? 'Sekunde' : 'Sekunden'} und versuche es dann erneut.`;
+    }
+    return 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
+  }
+  if (
+    typeof details.status === 'number' &&
+    details.status >= 500 &&
+    details.status < 600
+  ) {
+    return 'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
+  }
+  if (code === 'weak_password' || message.includes('weak password')) {
+    return 'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.';
+  }
+  if (options.includeUnknownDetails === false) return fallback;
+  if (message || code || typeof details.status === 'number') {
+    return `Supabase hat die Anfrage abgelehnt: ${message} · Code: ${code} · HTTP ${details.status}`;
+  }
+  return fallback;
+});
 const mockUsePreventRemove = jest.fn(
   (preventRemove: boolean, callback?: (options: { data: { action: unknown }; repeat: () => void }) => void) => {
     mockPreventRemoveEnabled = preventRemove;
@@ -94,48 +140,10 @@ jest.mock('@/services/supabase', () => ({
   markPasswordRecoverySession: jest.fn(),
   restorePasswordRecoverySession: mockRestoreRecoverySession,
   handlePasswordResetUrl: mockHandlePasswordResetUrl,
+  friendlyPasswordResetError: (error: unknown, fallback: string) =>
+    mockFriendlyAuthError(error, fallback, { includeUnknownDetails: false }),
   PASSWORD_MIN_LENGTH: 6,
   saveNewPassword: mockSaveNewPassword,
-  friendlyAuthError: (error: unknown, fallback: string) => {
-    const message = error instanceof Error ? error.message.toLowerCase() : '';
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code).toLowerCase()
-        : '';
-    if (message.includes('network')) {
-      return 'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
-    }
-    if (
-      code === 'over_request_rate_limit' ||
-      code === 'over_email_send_rate_limit' ||
-      message.includes('rate limit') ||
-      message.includes('too many requests') ||
-      (typeof error === 'object' &&
-        error !== null &&
-        'status' in error &&
-        (error as { status?: unknown }).status === 429)
-    ) {
-      const retryAfter = mockGetRateLimitRetryAfterSeconds(error);
-      if (retryAfter !== null) {
-        return `Zu viele Versuche in kurzer Zeit. Bitte warte noch ${retryAfter} ${retryAfter === 1 ? 'Sekunde' : 'Sekunden'} und versuche es dann erneut.`;
-      }
-      return 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
-    }
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'status' in error &&
-      typeof (error as { status?: unknown }).status === 'number' &&
-      (error as { status: number }).status >= 500 &&
-      (error as { status: number }).status < 600
-    ) {
-      return 'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
-    }
-    if (code === 'weak_password' || message.includes('weak password')) {
-      return 'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.';
-    }
-    return fallback;
-  },
   getRateLimitRetryAfterSeconds: (error: unknown) => {
     return mockGetRateLimitRetryAfterSeconds(error);
   },
@@ -146,6 +154,7 @@ const { default: ResetPasswordScreen } = require('../app/auth/reset') as {
 };
 
 beforeEach(() => {
+  mockFriendlyAuthError.mockClear();
   mockSaveNewPassword.mockReset().mockRejectedValue(new Error('Network request failed'));
   mockSignOut.mockReset().mockResolvedValue({ error: null });
   mockRouterReplace.mockClear();
@@ -1015,18 +1024,33 @@ test.each([
   await act(async () => view.unmount());
 });
 
-test('gibt bei einem unerwarteten Speicherfehler eine zugängliche nächste Aktion aus', async () => {
-  mockSaveNewPassword.mockRejectedValue(new Error('Unexpected server error'));
+test('zeigt bei unerwarteten Serverfehlern nur einen sicheren Hinweis ohne Passwortdetails', async () => {
+  const password = 'Mein-geheimes-Passwort-314';
+  const rawServerMessage = `DB exception: failed to save password ${password}; internal host db-auth-01`;
+  const serverError = Object.assign(new Error(rawServerMessage), {
+    code: 'unexpected_auth_error',
+    status: 400,
+  });
+  mockSaveNewPassword.mockRejectedValue(serverError);
   const view = await render(<ResetPasswordScreen />);
 
   await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
-  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
-  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), password);
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), password);
   await fireEvent.press(view.getByTestId('reset-password-submit-button'));
 
-  const errorMessage = await view.findByText('Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.');
+  const fallback = 'Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.';
+  const errorMessage = await view.findByText(fallback);
   expect(errorMessage.props.accessibilityRole).toBe('text');
   expect(errorMessage.props.accessibilityLiveRegion).toBe(Platform.OS === 'android' ? 'assertive' : undefined);
+  expect(errorMessage.props.children).toBe(fallback);
+  expect(errorMessage.props.children).not.toContain(password);
+  expect(errorMessage.props.children).not.toContain(rawServerMessage);
+  expect(errorMessage.props.children).not.toContain('unexpected_auth_error');
+  expect(errorMessage.props.children).not.toContain('db-auth-01');
+  expect(mockFriendlyAuthError).toHaveBeenLastCalledWith(serverError, fallback, {
+    includeUnknownDetails: false,
+  });
   expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
   expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
 });

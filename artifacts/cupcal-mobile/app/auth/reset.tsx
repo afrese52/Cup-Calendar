@@ -19,7 +19,7 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { useColors } from '@/hooks/useColors';
 import { PASSWORD_LENGTH_POLICY_MESSAGE } from '@/services/passwordRecovery';
 import {
-  friendlyAuthError,
+  friendlyPasswordResetError,
   getRateLimitRetryAfterSeconds,
   handlePasswordResetUrl,
   isPasswordRecoveryPending,
@@ -87,7 +87,7 @@ const getRecoveryErrorPresentation = (error: unknown) => {
   return {
     isRateLimited,
     retryAfterSeconds: isRateLimited ? getRateLimitRetryAfterSeconds(error) : null,
-    message: friendlyAuthError(error, 'Der Wiederherstellungslink konnte nicht geprüft werden.'),
+    message: friendlyPasswordResetError(error, 'Der Wiederherstellungslink konnte nicht geprüft werden.'),
   };
 };
 
@@ -312,7 +312,7 @@ export default function ResetPasswordScreen() {
         ? 'Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Bitte fordere in den Einstellungen einen neuen Wiederherstellungslink an.'
         : retryAfterSeconds !== null
           ? `Zu viele Versuche in kurzer Zeit. Bitte warte noch ${formatRetryWait(retryAfterSeconds)} und versuche es dann erneut.`
-          : friendlyAuthError(error, 'Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.');
+          : friendlyPasswordResetError(error, 'Das Passwort konnte nicht gespeichert werden. Bitte versuche es erneut.');
       if (retryAfterSeconds !== null) {
         setRetryAvailableAt(Date.now() + retryAfterSeconds * 1_000);
         setRetryWaitSeconds(retryAfterSeconds);
