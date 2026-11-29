@@ -376,7 +376,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
         ));
         return;
       }
-      response.end(JSON.stringify([]));
+      response.end(JSON.stringify(storedRows));
       return;
     }
     response.statusCode = 404;
@@ -446,6 +446,32 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
       );
     }
     assert.deepEqual(requestedTypes, expectedTypes);
+
+    const allTypesResponse = await fetch(`${apiUrl}/v1/events?tournament_type=ALL`);
+    const allTypesResult = await allTypesResponse.json();
+    assert.equal(allTypesResponse.status, 200, JSON.stringify(allTypesResult));
+    assert.deepEqual(
+      allTypesResult.data.map((row) => row.id).sort(),
+      storedRows.map((row) => row.id).sort(),
+      "Der gültige Filter ALL lässt weiterhin alle importierten Termine durch.",
+    );
+
+    for (const invalidType of ["CashCup", "Unbekannter Cup"]) {
+      const response = await fetch(
+        `${apiUrl}/v1/events?tournament_type=${encodeURIComponent(invalidType)}`,
+      );
+      const result = await response.json();
+      assert.equal(response.status, 400, JSON.stringify(result));
+      assert.equal(
+        result.error,
+        "Ungültige Turnierart. Erlaubt sind FNCS, Cash Cup, Ranked Cup, Community oder ALL (alle Turnierarten).",
+      );
+    }
+    assert.deepEqual(
+      requestedTypes,
+      expectedTypes,
+      "Ungültige Turnierarten werden zurückgewiesen, bevor Supabase abgefragt wird.",
+    );
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
