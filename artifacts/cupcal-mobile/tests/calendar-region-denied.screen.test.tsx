@@ -153,7 +153,9 @@ test.each(['ios', 'android'] as const)(
       `Standortanbieterfehler bei ${coordinates.latitude}, ${coordinates.longitude}`,
     );
     let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
-    mockDeviceRegion.resolveDeviceRegion.mockRejectedValueOnce(providerError);
+    mockDeviceRegion.resolveDeviceRegion.mockImplementationOnce(async () => {
+      throw providerError;
+    });
     mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
       savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
     });
