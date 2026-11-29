@@ -760,6 +760,31 @@ test('behält die Wiederherstellungssitzung nach einer vorübergehenden Drosselu
   assert.equal(recovery.isPending(), false);
 });
 
+test('zeigt die Retry-After-Wartezeit und erlaubt danach denselben Wiederherstellungslink erneut', async () => {
+  let exchangeAttempts = 0;
+  const rateLimitError = Object.assign(new Error('Too many requests'), {
+    code: 'over_request_rate_limit',
+    status: 429,
+    headers: { 'Retry-After': '30' },
+  });
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => {
+      exchangeAttempts += 1;
+      return exchangeAttempts === 1 ? { error: rateLimitError } : { error: null };
+    },
+  }));
+
+  await assert.rejects(recovery.handlePasswordResetUrl(recoveryUrl), /Too many requests/i);
+  assert.equal(recovery.isPending(), false);
+  assert.equal(
+    friendlyAuthError(rateLimitError),
+    'Zu viele Versuche in kurzer Zeit. Bitte warte noch 30 Sekunden und versuche es dann erneut.',
+  );
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(exchangeAttempts, 2);
+  assert.equal(recovery.isPending(), true);
+});
+
 test('behält die Wiederherstellungssitzung bei einem vorübergehenden Sitzungs-Netzwerkfehler', async () => {
   let sessionAttempts = 0;
   const recovery = createPasswordRecovery(createAuth({

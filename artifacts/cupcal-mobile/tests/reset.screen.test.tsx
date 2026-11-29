@@ -10,15 +10,33 @@ const mockRouterReplace = jest.fn();
 let mockRecoveryPending = true;
 let mockPreventRemoveEnabled = false;
 let mockPreventRemoveCallback: ((options: { data: { action: unknown }; repeat: () => void }) => void) | undefined;
+const mockGetInitialURL = jest.fn(async () => null as string | null);
+const mockHandlePasswordResetUrl = jest.fn(async (_url: string) => false);
 const mockGetRateLimitRetryAfterSeconds = (error: unknown) => {
-  if (!error || typeof error !== 'object' || !('retryAfter' in error)) return null;
-  const value = (error as { retryAfter?: unknown }).retryAfter;
+  if (!error || typeof error !== 'object') return null;
+  const details = error as { retryAfter?: unknown; message?: unknown };
+  const value = details.retryAfter;
   if (typeof value === 'number') {
     return Number.isFinite(value) && value > 0 && value <= 86_400 ? Math.ceil(value) : null;
   }
-  if (typeof value !== 'string' || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
-  const seconds = Number(value.trim());
-  return Number.isFinite(seconds) && seconds > 0 && seconds <= 86_400 ? Math.ceil(seconds) : null;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) {
+    const seconds = Number(value.trim());
+    return Number.isFinite(seconds) && seconds > 0 && seconds <= 86_400 ? Math.ceil(seconds) : null;
+  }
+  const message = error instanceof Error
+    ? error.message
+    : typeof details.message === 'string'
+      ? details.message
+      : '';
+  const match = message.match(
+    /\bretry after\s+(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?)\b/i,
+  );
+  if (!match) return null;
+  const multiplier = /^(?:minutes?|mins?)$/i.test(match[2]) ? 60 : 1;
+  const seconds = Number(match[1]) * multiplier;
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 86_400
+    ? Math.ceil(seconds)
+    : null;
 };
 const mockUsePreventRemove = jest.fn(
   (preventRemove: boolean, callback?: (options: { data: { action: unknown }; repeat: () => void }) => void) => {
@@ -30,7 +48,7 @@ const mockUsePreventRemove = jest.fn(
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-linking', () => ({
-  getInitialURL: jest.fn(async () => null),
+  getInitialURL: mockGetInitialURL,
   addEventListener: () => ({ remove: jest.fn() }),
 }));
 jest.mock('expo-router', () => ({
@@ -73,7 +91,7 @@ jest.mock('@/services/supabase', () => ({
   },
   isPasswordRecoveryPending: () => mockRecoveryPending,
   markPasswordRecoverySession: jest.fn(),
-  handlePasswordResetUrl: jest.fn(async () => false),
+  handlePasswordResetUrl: mockHandlePasswordResetUrl,
   PASSWORD_MIN_LENGTH: 6,
   saveNewPassword: mockSaveNewPassword,
   friendlyAuthError: (error: unknown, fallback: string) => {
@@ -130,10 +148,57 @@ beforeEach(() => {
   mockSignOut.mockReset().mockResolvedValue({ error: null });
   mockRouterReplace.mockClear();
   mockRecoveryPending = true;
+  mockGetInitialURL.mockReset().mockResolvedValue(null);
+  mockHandlePasswordResetUrl.mockReset().mockResolvedValue(false);
   mockUsePreventRemove.mockClear();
   mockPreventRemoveEnabled = false;
   mockPreventRemoveCallback = undefined;
 });
+
+test.each([
+  [
+    'mit Retry-After',
+    Object.assign(new Error('Too many requests retry after 30 seconds'), {
+      code: 'over_request_rate_limit',
+      status: 429,
+    }),
+    'Zu viele Versuche in kurzer Zeit. Bitte warte noch 30 Sekunden und versuche es dann erneut.',
+    true,
+  ],
+  [
+    'ohne Retry-After',
+    Object.assign(new Error('Too many requests'), {
+      code: 'over_request_rate_limit',
+      status: 429,
+    }),
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+    false,
+  ],
+])(
+  'zeigt beim Prüfen des Wiederherstellungslinks die Serverwartezeit %s',
+  async (_case, error, expectedMessage, hasExactWait) => {
+    mockRecoveryPending = false;
+    mockGetInitialURL.mockResolvedValueOnce(
+      'cupcal-android://auth/reset?flow=cupcal-password-reset&code=retryable-code',
+    );
+    mockHandlePasswordResetUrl.mockRejectedValueOnce(error);
+
+    const view = await render(<ResetPasswordScreen />);
+
+    expect(await view.findByText(expectedMessage)).toBeTruthy();
+    expect(view.getByText(/Die Anfrage wurde vorübergehend begrenzt/)).toBeTruthy();
+    expect(view.queryByText(/ungültig, abgelaufen oder wurde bereits verwendet/)).toBeNull();
+    expect(mockHandlePasswordResetUrl).toHaveBeenCalledTimes(1);
+    if (hasExactWait) {
+      const countdownText = view
+        .getByTestId('reset-password-retry-countdown')
+        .props.children.join('');
+      expect(countdownText).toMatch(/^Du kannst es in \d+ Sekunden erneut versuchen\.$/);
+    } else {
+      expect(view.queryByTestId('reset-password-retry-countdown')).toBeNull();
+    }
+  },
+);
 
 test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
   const view = await render(<ResetPasswordScreen />);

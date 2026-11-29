@@ -47,6 +47,53 @@ test('übernimmt Retry-After aus einer echten Supabase-HTTP-Antwort', async () =
   );
 });
 
+test('stellt Retry-After für fehlgeschlagene Passwortlink-Anfragen bereit', async (t) => {
+  const cases = [
+    [
+      'mit Serverwartezeit',
+      { 'Retry-After': '30' },
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 30 Sekunden und versuche es dann erneut.',
+    ],
+    [
+      'ohne Serverwartezeit',
+      {},
+      'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+    ],
+  ];
+
+  for (const [name, responseHeaders, expectedMessage] of cases) {
+    await t.test(name, async () => {
+      const client = createCupCalSupabaseClient(
+        'https://retry-after.supabase.co',
+        'test-publishable-key',
+        {
+          getItem: async () => null,
+          setItem: async () => {},
+          removeItem: async () => {},
+        },
+        async () => new Response(JSON.stringify({
+          message: 'Too many requests',
+          code: 'over_email_send_rate_limit',
+        }), {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            ...responseHeaders,
+          },
+        }),
+      );
+
+      const { error } = await client.auth.resetPasswordForEmail(testEmail, {
+        redirectTo: 'cupcal-android://auth/reset',
+      });
+
+      assert.ok(error);
+      assert.equal(friendlyAuthError(error), expectedMessage);
+      await client.auth.dispose();
+    });
+  }
+});
+
 function encodeJwtPayload(payload) {
   return Buffer.from(JSON.stringify(payload)).toString('base64url');
 }
