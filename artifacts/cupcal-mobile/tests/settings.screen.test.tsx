@@ -2613,6 +2613,45 @@ test('zeigt bei einer beschädigten gespeicherten Sitzung sicher den Anmeldezust
   expect(view.queryByText('Turniertermine importieren')).toBeNull();
 });
 
+test('behält eine bestätigte Anmeldung bei verspäteter leerer Sitzungswiederherstellung', async () => {
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(finishSessionCheck).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession));
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('resend-confirmation-button')).toBeNull();
+
+  await act(async () => {
+    finishSessionCheck({ data: { session: null }, error: null });
+  });
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+});
+
 test.each([
   ['ios', 'angemeldete', testSession, 'Angemeldet'],
   ['ios', 'abgemeldete', null, 'Bei CupCal anmelden'],
