@@ -148,6 +148,48 @@ test("erhält Akzentzeichen und nichtlateinische Schrift im UTF-8-CSV", () => {
   assert.equal(queryRow.length, 9, "das Semikolon bleibt innerhalb einer CSV-Zelle");
 });
 
+test("erhält zusammengesetzte und kombinierte Akzente im CSV unverändert", () => {
+  const composedQuery = "café; déjà";
+  const decomposedQuery = "cafe\u0301; de\u0301ja\u0300";
+  assert.equal(composedQuery.normalize("NFD"), decomposedQuery);
+
+  const csv = buildSearchConsoleCsv([reportItem([
+    {
+      query: composedQuery,
+      currentClicks: 2,
+      currentImpressions: 8,
+      currentPosition: 3,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "new",
+    },
+    {
+      query: decomposedQuery,
+      currentClicks: 1,
+      currentImpressions: 4,
+      currentPosition: 5,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "new",
+    },
+  ])], periods);
+  const utf8RoundTrip = Buffer.from(csv, "utf8").toString("utf8");
+  const [headers, ...rows] = parseGermanCsv(utf8RoundTrip);
+  const composedRow = rows.find((row) => row[2] === composedQuery);
+  const decomposedRow = rows.find((row) => row[2] === decomposedQuery);
+
+  assert.equal(headers.length, 9);
+  assert.ok(composedRow, "der zusammengesetzte Suchbegriff bleibt unverändert");
+  assert.ok(decomposedRow, "die getrennten Kombinationszeichen bleiben unverändert");
+  assert.equal(composedRow[2], composedQuery);
+  assert.equal(decomposedRow[2], decomposedQuery);
+  assert.equal(composedRow.length, 9);
+  assert.equal(decomposedRow.length, 9);
+  assert.ok(rows.every((row) => row.length === 9), "jede CSV-Zeile hat neun Spalten");
+});
+
 test("exportiert übereinstimmende und abweichende Canonical-Adressen", () => {
   const matchingCanonical = "https://cupcal.af-software.app/";
   const mismatchedReport = reportItem(
