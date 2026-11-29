@@ -564,6 +564,6 @@ const styles = StyleSheet.create({
   emptyQueries: { fontSize: 13, lineHeight: 19, marginTop: 10 },
   queryList: { marginTop: 8 },
   queryRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
-  queryText: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  queryText: { fontSize: 13, fontWeight: '700', lineHeight: 18, writingDirection: 'auto' },
   queryMetrics: { fontSize: 11, lineHeight: 16, marginTop: 3 },
 });

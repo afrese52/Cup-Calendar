@@ -355,9 +355,25 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
   const queryNode = await view.findByLabelText(accessibilityLabel);
   expect(queryNode.props.accessibilityLabel).toBe(accessibilityLabel);
   expect(queryNode.props.children).toBe(query);
+  expect(queryNode.props.style).toEqual(expect.arrayContaining([
+    expect.objectContaining({ writingDirection: 'auto' }),
+  ]));
+  expect(await view.findByText(query)).toBeTruthy();
   expect(await view.findByText('Aktuell: 7 Klicks · 41 Impressionen')).toBeTruthy();
   expect(await view.findByText('Vergleich: 3 Klicks · 12 Impressionen')).toBeTruthy();
   expect(await view.findByText('In beiden Zeiträumen')).toBeTruthy();
+
+  await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+  await waitFor(() => {
+    expect(Sharing.shareAsync).toHaveBeenCalledWith(
+      expect.stringMatching(/^file:\/\/\/cache\/cupcal-suchbegriffe-.*\.csv$/),
+      expect.objectContaining({ mimeType: 'text/csv' }),
+    );
+  });
+  const mockedFile = (jest.requireMock('expo-file-system') as { File: jest.Mock }).File;
+  const fileInstance = mockedFile.mock.results.at(-1)?.value as { write: jest.Mock };
+  const escapedQueryCell = `"${query.replaceAll('"', '""')}"`;
+  expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(escapedQueryCell));
 });
 
 test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei zu überschreiben', async () => {
