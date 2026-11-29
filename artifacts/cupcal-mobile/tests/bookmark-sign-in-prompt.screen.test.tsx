@@ -720,14 +720,65 @@ test.each(['ios', 'android'] as const)(
         firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/),
       ).toBeTruthy(),
     );
+    await waitFor(() =>
+      expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded)
+        .toBe(true),
+    );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
 
-    expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' });
-    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
-      .toBe(true);
+    await waitFor(() => {
+      expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' });
+      expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+        .toBe(true);
+    });
     firstOpen.unmount();
   },
 );
+
+test('stellt manuelle Region nach erneutem Öffnen ohne Standortabfrage wieder her', async () => {
+  let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+  mockRegionPreference.loadCalendarRegionPreference.mockImplementation(async () =>
+    savedPreference as never,
+  );
+  mockRegionPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+    savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+  });
+  mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
+    status: 'services-disabled',
+    permission: {
+      granted: false,
+      status: 'undetermined',
+      canAskAgain: true,
+      expires: 'never',
+    },
+  } as never);
+
+  const firstOpen = await render(<CalendarScreen />);
+  await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
+  await waitFor(() =>
+    expect(firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/)).toBeTruthy(),
+  );
+  await waitFor(() =>
+    expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true),
+  );
+  await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
+  await waitFor(() =>
+    expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' }),
+  );
+  const detectionCallsBeforeRestart = mockDeviceRegion.resolveDeviceRegion.mock.calls.length;
+  firstOpen.unmount();
+
+  const reopened = await render(<CalendarScreen />);
+  await fireEvent.press(reopened.getByTestId('calendar-filter'));
+  await waitFor(() => {
+    expect(reopened.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true);
+    expect(reopened.getByText('Manuell ausgewählt · NAE')).toBeTruthy();
+    expect(reopened.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+  });
+  expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(detectionCallsBeforeRestart);
+  reopened.unmount();
+});
 
 test('zeigt globale Termine in regionalen Ansichten, filtert GLOBAL aber gezielt', () => {
   const euEvent = { ...event, region: 'EU' as const };

@@ -366,26 +366,31 @@ export default function SearchConsoleScreen() {
         ) : null}
 
         {reportMutation.data && loadedPeriods ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Suchbericht als CSV exportieren"
-            accessibilityState={{ disabled: exporting, busy: exporting }}
-            disabled={exporting}
-            onPress={() => void exportReport()}
-            style={({ pressed }) => [
-              styles.exportButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-              exporting && styles.disabled,
-            ]}
-          >
-            {exporting
-              ? <ActivityIndicator color={colors.primary} />
-              : <Feather name="download" size={17} color={colors.primary} />}
-            <Text style={[styles.exportButtonText, { color: colors.foreground }]}>
-              {exporting ? 'CSV wird vorbereitet …' : 'Suchbericht als CSV exportieren'}
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Suchbericht als CSV exportieren"
+              accessibilityState={{ disabled: exporting, busy: exporting }}
+              disabled={exporting}
+              onPress={() => void exportReport()}
+              style={({ pressed }) => [
+                styles.exportButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+                exporting && styles.disabled,
+              ]}
+            >
+              {exporting
+                ? <ActivityIndicator color={colors.primary} />
+                : <Feather name="download" size={17} color={colors.primary} />}
+              <Text style={[styles.exportButtonText, { color: colors.foreground }]}>
+                {exporting ? 'CSV wird vorbereitet …' : 'Suchbericht als CSV exportieren'}
+              </Text>
+            </Pressable>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              Positionen im CSV nutzen den Punkt (z. B. 3.5). Excel: Daten &gt; Aus Text/CSV; in Power Query bei „Position“ Typ ändern &gt; Mit Gebietsschema &gt; Dezimalzahl, Englisch (USA). Google Tabellen: vor dem Import unter Datei &gt; Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.
             </Text>
-          </Pressable>
+          </>
         ) : null}
 
         {results.map((result) => (

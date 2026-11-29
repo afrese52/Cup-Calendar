@@ -1,23 +1,25 @@
 # Standortablauf: Geräteprüfung
 
-**Stand:** 28. November 2026  
+**Stand:** 29. November 2026
 **Ergebnis:** Die native Geräteprüfung ist noch offen. Es wurden keine Ergebnisse für iOS- oder Android-Systemdialoge vorgetäuscht.
 
 ## Bereits geprüft
 
 - Der mobile Vorschau-Workflow startet nach einem Neustart mit dem verwalteten Replit-Expo-Login. Im aktuellen Startprotokoll ist keine abweichende Anmeldesitzung zu sehen.
 - Die Expo-JavaScript-Bundles lassen sich für iOS und Android erstellen.
-- Alle sieben Tests in `services/deviceRegion.test.mjs` bestehen.
-- Der Codepfad öffnet „Automatisch auswählen“ nach der Erklärung mit einer expliziten Berechtigungsabfrage. „Manuell wählen“ ruft die Standortauflösung nicht auf und speichert die manuelle Regionsauswahl. Das Verhalten ist auf Geräten noch nicht verifiziert.
+- Alle zwölf Tests in `services/deviceRegion.test.mjs` bestehen.
+- Die Bildschirmtests simulieren iOS und Android: Bei deaktivierten Standortdiensten wird der Grund angezeigt, eine manuelle Region gespeichert und nach erneutem Öffnen wiederhergestellt, ohne die Standortauflösung erneut aufzurufen.
+- `resolveDeviceRegion` prüft die systemweiten Standortdienste vor einer Berechtigungsanfrage. Der Dienstetest bestätigt, dass bei ausgeschalteten Diensten weder eine Berechtigungsanfrage noch eine Positionsabfrage erfolgt.
+- Die Bildschirm- und Dienstetests ersetzen keine Prüfung mit systemweit ausgeschalteten Standortdiensten auf echten Geräten.
 - Die gemeldete iOS-Laufzeitmeldung `ExpoAsset` konnte hier nicht reproduziert werden. `expo-asset` liegt im installierten Abhängigkeitsbaum; ein fehlendes Modul in der nativen Laufzeit ist damit nicht bestätigt.
 
 ## Noch nicht geprüft
 
-Es war kein physisches Gerät mit der Vorschau verbunden; auch die Liste der Cloud-Simulatoren war leer. Die Expo-Geräteautomatisierung meldete, dass ein Gerät oder eine Simulator-Sitzung benötigt wird. Daher fehlen weiterhin:
+Es ist derzeit keine Cloud-Simulator-Sitzung verfügbar. Die Expo-Geräteautomatisierung meldet außerdem keinen verbundenen Gerätetarget für den lokalen Tunnel. Daher fehlen weiterhin:
 
-- iOS: Kaltstart mit zurückgesetzter Standortfreigabe, Erklärung vor dem Systemdialog und erfolgreiche automatische Auswahl.
-- Android: Kaltstart mit zurückgesetzter Standortfreigabe, Erklärung vor dem Systemdialog und erfolgreiche automatische Auswahl.
-- Beide Plattformen: Manuelle Regionswahl ohne Standortabfrage sowie gespeicherte Auswahl nach erzwungenem App-Neustart.
+- iOS und Android: CupCal mit systemweit ausgeschalteten Standortdiensten öffnen und prüfen, dass keine unnötige Berechtigungsabfrage erscheint.
+- Beide Plattformen: Den erklärenden Hinweis prüfen, eine Region manuell wählen und nach erzwungenem App-Neustart dieselbe Auswahl wiederfinden.
+- Optionaler Kontrolllauf: Mit eingeschalteten Standortdiensten die Einwilligung und automatische Auswahl prüfen.
 
 ## Umgebungsbefunde
 
@@ -26,4 +28,4 @@ Es war kein physisches Gerät mit der Vorschau verbunden; auch die Liste der Clo
 
 ## Erforderlicher nächster Schritt
 
-Die Vorschau muss mit je einem erreichbaren iOS- und Android-Gerät geöffnet und der obige Ablauf wiederholt werden. Für jeden Lauf sind Plattform/OS-Version, Ergebnis der Dialogreihenfolge, manuelle Auswahl nach Neustart und etwaige Laufzeitfehler zu notieren. Erst danach lässt sich der Geräteprüfpunkt abschließen.
+Die Vorschau muss auf erreichbaren iOS- und Android-Geräten mit systemweit ausgeschalteten Standortdiensten geöffnet und der obige Ablauf wiederholt werden. Für jeden Lauf sind Plattform/OS-Version, sichtbare Erklärung, ausbleibende Berechtigungsabfrage, manuelle Auswahl nach Neustart und etwaige Laufzeitfehler zu notieren. Erst danach lässt sich der Geräteprüfpunkt abschließen.
