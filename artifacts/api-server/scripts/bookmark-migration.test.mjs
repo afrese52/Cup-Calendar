@@ -671,11 +671,28 @@ test("der Kontolösch-Endpunkt entfernt die Favoriten des gelöschten Kontos", a
 
     const url = new URL(requestUrl);
     if (url.pathname.endsWith("/auth/v1/user")) {
+      const requestHeaders = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      const usersByToken = {
+        "Bearer local-account-a-token": {
+          id: deletionAccountId,
+          email: "account-a@example.invalid",
+        },
+        "Bearer local-account-b-token": {
+          id: deletionOtherAccountId,
+          email: "account-b@example.invalid",
+        },
+      };
+      const signedInUser = usersByToken[requestHeaders.get("authorization") ?? ""];
+      if (!signedInUser) {
+        return Response.json({ message: "Ungültiges Testkonto" }, { status: 401 });
+      }
       return Response.json({
-        id: deletionAccountId,
+        id: signedInUser.id,
         aud: "authenticated",
         role: "authenticated",
-        email: "account-deletion-test@example.invalid",
+        email: signedInUser.email,
         app_metadata: { provider: "email", providers: ["email"] },
         user_metadata: {},
         identities: [],
@@ -729,17 +746,68 @@ test("der Kontolösch-Endpunkt entfernt die Favoriten des gelöschten Kontos", a
     }
 
     const apiUrl = `http://127.0.0.1:${apiPort}/api/v1/account/deletion`;
-    const headers = { Authorization: "Bearer local-authenticated-account-token" };
-    const requestResponse = await originalFetch(`${apiUrl}/request`, { method: "POST", headers });
+    const accountAHeaders = { Authorization: "Bearer local-account-a-token" };
+    const accountBHeaders = { Authorization: "Bearer local-account-b-token" };
+    const requestResponse = await originalFetch(`${apiUrl}/request`, {
+      method: "POST",
+      headers: accountAHeaders,
+    });
     assert.equal(requestResponse.status, 200, "Ein angemeldetes Konto muss einen Bestätigungslink erhalten.");
     const { confirmationToken } = await requestResponse.json();
     assert.equal(typeof confirmationToken, "string");
 
+    const accountsBeforeForeignConfirmation = psql(`
+      SELECT count(*)::text
+      FROM auth.users
+      WHERE id IN ('${deletionAccountId}', '${deletionOtherAccountId}');
+    `, legacyDatabase);
+    const bookmarksBeforeForeignConfirmation = psql(`
+      SELECT string_agg(
+        user_id::text || ':' || event_id || ':' || is_favorite::text || ':' ||
+          updated_at::text || ':' || revision::text,
+        '|' ORDER BY user_id, event_id
+      )
+      FROM public.user_event_bookmarks;
+    `, legacyDatabase);
     const confirmOptions = {
       method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
+      headers: { ...accountAHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ confirmationToken }),
     };
+    const foreignConfirmationResponse = await originalFetch(`${apiUrl}/confirm`, {
+      ...confirmOptions,
+      headers: { ...confirmOptions.headers, ...accountBHeaders },
+    });
+    assert.equal(
+      foreignConfirmationResponse.status,
+      403,
+      "Konto B darf den Bestätigungslink von Konto A nicht verwenden.",
+    );
+    assert.deepEqual(await foreignConfirmationResponse.json(), {
+      error: "Der Bestätigungslink gehört zu einem anderen Konto.",
+    });
+    assert.equal(
+      psql(`
+        SELECT count(*)::text
+        FROM auth.users
+        WHERE id IN ('${deletionAccountId}', '${deletionOtherAccountId}');
+      `, legacyDatabase),
+      accountsBeforeForeignConfirmation,
+      "Nach einer fremden Bestätigung müssen beide Konten bestehen bleiben.",
+    );
+    assert.equal(
+      psql(`
+        SELECT string_agg(
+          user_id::text || ':' || event_id || ':' || is_favorite::text || ':' ||
+            updated_at::text || ':' || revision::text,
+          '|' ORDER BY user_id, event_id
+        )
+        FROM public.user_event_bookmarks;
+      `, legacyDatabase),
+      bookmarksBeforeForeignConfirmation,
+      "Nach einer fremden Bestätigung müssen alle Favoriten unverändert bleiben.",
+    );
+
     const failedDeleteResponse = await originalFetch(`${apiUrl}/confirm`, confirmOptions);
     assert.equal(failedDeleteResponse.status, 503, "Ein Fehler beim Löschen muss als nicht verfügbar gemeldet werden.");
     assert.deepEqual(await failedDeleteResponse.json(), {
