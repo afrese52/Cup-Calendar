@@ -128,6 +128,7 @@ function setAuthState(isAuthenticated: boolean, bookmarkedIds: string[] = []) {
     isReady: true,
     bookmarkSyncError: null,
     bookmarkSyncStatus: 'local',
+    bookmarkRealtimeUnavailable: false,
     clearBookmarks: jest.fn(async () => undefined),
     retryBookmarkSync: jest.fn(async () => undefined),
     retryLocalBookmarkLoad: jest.fn(async () => undefined),
@@ -176,6 +177,20 @@ afterEach(() => {
     window: defaultWindowDimensions,
     screen: defaultScreenDimensions,
   });
+});
+
+test('zeigt den Ausfall der Live-Updates in der Merkliste verständlich an', async () => {
+  setAuthState(true, [event.id]);
+  mockContext.current.bookmarkRealtimeUnavailable = true;
+
+  const view = await render(<SavedScreen />);
+  expect(view.queryByTestId('agenda-realtime-unavailable')).toBeNull();
+  await fireEvent.press(view.getByTestId('agenda-bookmarked'));
+
+  expect(
+    view.getByText(/Live-Updates sind gerade nicht verfügbar/),
+  ).toBeTruthy();
+  expect(view.getByTestId('agenda-realtime-unavailable').props.accessibilityRole).toBe('alert');
 });
 
 test('zeigt im Kalender keinen Hinweis auf manuellen Import', async () => {

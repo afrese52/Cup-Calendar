@@ -30,6 +30,7 @@ interface AppContextValue {
   isRetryingLocalBookmarkLoad: boolean;
   bookmarkSyncStatus: 'local' | 'syncing' | 'synced' | 'pending';
   bookmarkSyncError: string | null;
+  bookmarkRealtimeUnavailable: boolean;
   legacyBookmarkImportCount: number;
   importLegacyBookmarks: () => Promise<void>;
   keepLegacyBookmarksLocal: () => Promise<void>;
@@ -51,6 +52,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [bookmarkSyncStatus, setBookmarkSyncStatus] =
     useState<AppContextValue['bookmarkSyncStatus']>('local');
   const [bookmarkSyncError, setBookmarkSyncError] = useState<string | null>(null);
+  const [bookmarkRealtimeUnavailable, setBookmarkRealtimeUnavailable] = useState(false);
   const [legacyBookmarkImport, setLegacyBookmarkImport] = useState<{
     userId: string;
     count: number;
@@ -70,6 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const syncingSessions = useRef(new Set<string>());
   const queuedSyncSessions = useRef(new Set<string>());
   const queuedAnnouncementSessions = useRef(new Set<string>());
+  const realtimeRecoverySessions = useRef(new Set<string>());
   const eventsQuery = useGetEvents(undefined, {
     query: {
       staleTime: 5 * 60 * 1000,
@@ -108,6 +111,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setCanRetryLocalBookmarkLoad(false);
         setBookmarkSyncStatus('local');
         setBookmarkSyncError(null);
+        setBookmarkRealtimeUnavailable(false);
+        realtimeRecoverySessions.current.clear();
       }
       currentUserId.current = nextUserId;
       setUserId(nextUserId);
@@ -186,6 +191,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       do {
         queuedSyncSessions.current.delete(sessionKey);
         if (!isCurrentSession()) break;
+        const isRealtimeRecoveryPass = realtimeRecoverySessions.current.has(sessionKey);
 
         setBookmarkSyncStatus('syncing');
         setBookmarkSyncError(null);
@@ -247,6 +253,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
                   ? getBookmarkSyncErrorMessage(writeError)
                   : 'Änderungen bleiben auf diesem Gerät gespeichert und werden später erneut synchronisiert.',
             );
+            if (
+              !hasPendingChanges &&
+              isRealtimeRecoveryPass &&
+              realtimeRecoverySessions.current.has(sessionKey)
+            ) {
+              realtimeRecoverySessions.current.delete(sessionKey);
+              setBookmarkRealtimeUnavailable(false);
+            }
           }
         } catch (error) {
           if (isCurrentSession()) {
@@ -329,10 +343,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           reconnectAttempt = 0;
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = undefined;
+          realtimeRecoverySessions.current.add(
+            `${userId}:${currentSessionVersion.current}`,
+          );
           retrySync();
           return;
         }
         if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT' && status !== 'CLOSED') return;
+        setBookmarkRealtimeUnavailable(true);
         if (reconnectTimer) return;
 
         const delay = Math.min(
@@ -528,6 +546,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isRetryingLocalBookmarkLoad,
       bookmarkSyncStatus,
       bookmarkSyncError,
+      bookmarkRealtimeUnavailable,
       legacyBookmarkImportCount: legacyBookmarkImport?.count ?? 0,
       importLegacyBookmarks,
       keepLegacyBookmarksLocal: keepLegacyBookmarks,
@@ -548,6 +567,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isRetryingLocalBookmarkLoad,
       bookmarkSyncStatus,
       bookmarkSyncError,
+      bookmarkRealtimeUnavailable,
       legacyBookmarkImport,
       importLegacyBookmarks,
       keepLegacyBookmarks,

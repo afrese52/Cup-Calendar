@@ -20,6 +20,7 @@ export default function SavedScreen() {
     isAuthenticated,
     bookmarkSyncError,
     bookmarkSyncStatus,
+    bookmarkRealtimeUnavailable,
     clearBookmarks,
     retryBookmarkSync,
     retryLocalBookmarkLoad,
@@ -174,6 +175,19 @@ export default function SavedScreen() {
                           : 'Lokal auf diesem Gerät gespeichert.'}
                   </Text>
                 </View>
+                {bookmarkRealtimeUnavailable ? (
+                  <View
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                    testID="agenda-realtime-unavailable"
+                    style={[styles.syncWarning, { borderColor: colors.warning }]}
+                  >
+                    <Feather name="wifi-off" size={16} color={colors.warning} />
+                    <Text style={[styles.syncWarningText, { color: colors.warning }]}>
+                      Live-Updates sind gerade nicht verfügbar. Deine Favoriten bleiben gespeichert und werden nach der Wiederverbindung abgeglichen.
+                    </Text>
+                  </View>
+                ) : null}
                 {bookmarkSyncStatus !== 'syncing' ? (
                   <Pressable
                     accessibilityRole="button"
@@ -251,6 +265,8 @@ const styles = StyleSheet.create({
   signInButton: { minHeight: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
   signInText: { fontSize: 12, fontWeight: '700' },
   syncCard: { borderWidth: 1, borderRadius: 16, padding: 13, marginTop: 14, gap: 11 },
+  syncWarning: { borderWidth: 1, borderRadius: 12, padding: 11, flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  syncWarningText: { flex: 1, fontSize: 12, lineHeight: 18 },
   errorCard: { borderWidth: 1, borderRadius: 16, padding: 13, marginTop: 14, gap: 8 },
   syncStatus: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   syncText: { flex: 1, fontSize: 12, lineHeight: 18 },
