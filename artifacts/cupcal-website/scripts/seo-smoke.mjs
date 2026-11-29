@@ -322,6 +322,7 @@ async function runSmokeTest() {
     const storeLinkTargets = [];
     let calendarAppAnchors = [];
     let homepageAnchors = [];
+    const pageAnchorsByPath = new Map();
     let organizationLogoChecked = false;
     let homeReleaseStatusChecked = false;
     let calendarAppReleaseStatusChecked = false;
@@ -334,6 +335,8 @@ async function runSmokeTest() {
       const html = await response.text();
       const isHomePage = sitemapPageUrl.pathname === '/';
       const isCalendarAppPage = sitemapPageUrl.pathname === '/turnierkalender-app/';
+      const anchors = extractAnchors(html);
+      pageAnchorsByPath.set(sitemapPageUrl.pathname, anchors);
       if (isHomePage || isCalendarAppPage) {
         assertPublishedReleaseStatus(
           html,
@@ -345,10 +348,10 @@ async function runSmokeTest() {
           },
         );
         if (isHomePage) homeReleaseStatusChecked = true;
-        if (isHomePage) homepageAnchors = extractAnchors(html);
+        if (isHomePage) homepageAnchors = anchors;
         if (isCalendarAppPage) {
           calendarAppReleaseStatusChecked = true;
-          calendarAppAnchors = extractAnchors(html);
+          calendarAppAnchors = anchors;
         }
       }
 
@@ -605,6 +608,27 @@ async function runSmokeTest() {
       }
 
       console.log(`SEO geprüft: ${sitemapPageUrl.pathname} (HTTP 200)`);
+    }
+
+    for (const topicPage of seoTopicPages) {
+      const targetUrl = new URL(topicPage.path, sitemapOrigin);
+      for (const sourcePath of topicPage.internalLinkSourcePaths) {
+        const sourceAnchors = pageAnchorsByPath.get(sourcePath) ?? [];
+        const hasInternalLink = sourceAnchors.some(({ href }) => {
+          if (!href) return false;
+          try {
+            const linkedUrl = new URL(href, new URL(sourcePath, sitemapOrigin));
+            return linkedUrl.origin === targetUrl.origin
+              && linkedUrl.pathname === targetUrl.pathname;
+          } catch {
+            return false;
+          }
+        });
+        assert.ok(
+          hasInternalLink,
+          `Fehlender interner SEO-Link: ${sourcePath} -> ${topicPage.path}.`,
+        );
+      }
     }
 
     const confirmationPath = deletionConfirmationPage.path;
