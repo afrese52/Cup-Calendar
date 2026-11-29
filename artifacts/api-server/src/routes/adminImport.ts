@@ -529,6 +529,10 @@ router.post(
         res.status(400).json({ error: "Der Snapshot-Zeitpunkt fehlt. Diese Datei kann nicht importiert werden." });
         return;
       }
+      if (preview.upcomingCount === 0) {
+        res.status(400).json({ error: "Im ausgewählten Zeitraum gibt es keine zukünftigen Termine zum Importieren." });
+        return;
+      }
       if (preview.importableEvents.length === 0) {
         res.status(400).json({ error: "Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren." });
         return;
