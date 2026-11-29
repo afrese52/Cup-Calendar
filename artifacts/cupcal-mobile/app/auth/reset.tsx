@@ -47,6 +47,9 @@ const isPasswordValidationError = (message: string | null) =>
 const isWeakPasswordError = (message: string | null) =>
   message === 'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.';
 
+const PASSWORD_RESET_SUCCESS_ANNOUNCEMENT =
+  'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.';
+
 const formatRetryWait = (seconds: number) => {
   if (seconds < 60) {
     return `${seconds} ${seconds === 1 ? 'Sekunde' : 'Sekunden'}`;
@@ -125,7 +128,11 @@ export default function ResetPasswordScreen() {
     if (!isSaved || Platform.OS === 'web') return;
 
     const reactTag = ReactNative.findNodeHandle(successMessageRef.current);
-    if (typeof reactTag === 'number') AccessibilityInfo.setAccessibilityFocus(reactTag);
+    if (typeof reactTag === 'number') {
+      AccessibilityInfo.setAccessibilityFocus(reactTag);
+    } else if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibility(PASSWORD_RESET_SUCCESS_ANNOUNCEMENT);
+    }
   }, [isSaved]);
 
   useEffect(() => {
@@ -395,7 +402,7 @@ export default function ResetPasswordScreen() {
           style={[styles.description, { color: colors.mutedForeground }]}
         >
           {isSaved
-            ? 'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.'
+            ? PASSWORD_RESET_SUCCESS_ANNOUNCEMENT
             : isCheckingLink
               ? 'Der Wiederherstellungslink wird geprüft …'
               : isRecoveryReady

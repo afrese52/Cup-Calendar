@@ -32,3 +32,14 @@ die synchrone Sperre, bevor `disabled` neu gerendert wird.
 **Why:** Der Button wird nach dem Start zwar sofort deaktiviert, aber die
 zusätzliche Ref-Sperre muss auch mehrere Ereignisse abweisen, die vor diesem
 Render bereits eingereiht wurden.
+
+Wenn ein Test asynchrone Accessibility-Effekte wie Fokus oder Screenreader-
+Ansagen prüft, diese Wirkung abwarten, bevor der Test endet oder ein Spy für den
+nächsten Screen gesetzt wird.
+
+**Why:** Verzögerte Effekte eines vorherigen Screens können sonst in den
+Accessibility-Spy des nächsten Tests laufen und plattformabhängig falsche
+Ergebnisse erzeugen.
+
+**How to apply:** Assertions direkt an die erwartete Fokus- oder Ansagewirkung
+binden und asynchrone Screen-Effekte vor dem nächsten Test auslaufen lassen.
