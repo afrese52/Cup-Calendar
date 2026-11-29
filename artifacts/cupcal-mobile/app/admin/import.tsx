@@ -343,7 +343,7 @@ export default function AdminImportScreen() {
     }
     Alert.alert(confirmedStaleSnapshot ? 'Veralteten Spielplan importieren?' : 'Termine importieren?', message, [
       { text: 'Abbrechen', style: 'cancel' },
-      { text: 'Importieren', onPress: () => void saveImport(confirmedStaleSnapshot, currentPreview) },
+      { text: 'Importieren', onPress: () => saveImport(confirmedStaleSnapshot, currentPreview) },
     ]);
   }
 
