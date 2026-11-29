@@ -1125,6 +1125,41 @@ test('behält nach bestätigter Sitzung trotz verspäteter Registrierungsantwort
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
 });
 
+test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sitzung', async () => {
+  let rejectSignUp!: (error: Error) => void;
+  auth.signUp.mockImplementation(
+    () => new Promise((_resolve, reject) => { rejectSignUp = reject; }),
+  );
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await waitFor(() => expect(rejectSignUp).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession);
+  });
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+
+  await act(async () => rejectSignUp(new Error('registration rejected after confirmation')));
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByText('Du bist angemeldet.')).toBeTruthy();
+  expect(view.queryByTestId('auth-error-message')).toBeNull();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+});
+
 test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Versandaktion', async () => {
   auth.signUp.mockResolvedValue({
     data: { session: testSession },
@@ -2338,12 +2373,70 @@ test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgrei
   }
 });
 
-test('fordert im Kontobereich einen neuen Bestätigungslink an', async () => {
+test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: { getItem: jest.Mock<(...args: unknown[]) => Promise<string | null>> };
+  };
+  storageMock.default.getItem.mockImplementation(async (key: unknown) => {
+    const storageKey = String(key);
+    if (storageKey === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      throw new Error('Wartezeit konnte nicht gelesen werden');
+    }
+    return storageMock.__values.get(storageKey) ?? null;
+  });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+
+  const view = await openSettings();
+  jest.useFakeTimers();
+
+  try {
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Die lokale Wartezeit konnte nicht geladen werden. Serverseitige Versandlimits gelten weiterhin.',
+    );
+
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    const button = view.getByTestId('resend-confirmation-button');
+    expect(button.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(button.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+
+    await fireEvent.press(button);
+
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      'test@example.invalid',
+      'cupcal-test://auth/confirm',
+    );
+    expect(await view.findByText(
+      'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+    )).toBeTruthy();
+    await waitFor(() => {
+      expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    });
+  } finally {
+    await act(async () => {
+      view.unmount();
+    });
+    jest.useRealTimers();
+    storageMock.default.getItem.mockImplementation(async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null);
+  }
+});
+
+test('zeigt und sendet im Kontobereich die bereinigte Bestätigungsadresse', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
   const view = await openSettings();
   await fireEvent.changeText(view.getByTestId('auth-email-input'), ' test@example.invalid ');
+
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    'test@example.invalid',
+    ' gesendet.',
+  ]);
 
   await fireEvent.press(view.getByTestId('resend-confirmation-button'));
 
@@ -2570,6 +2663,104 @@ test('zeigt bei einer beschädigten gespeicherten Sitzung sicher den Anmeldezust
   );
   expect(view.queryByTestId('sign-out-button')).toBeNull();
   expect(view.queryByText('Turniertermine importieren')).toBeNull();
+});
+
+test('behält eine bestätigte Anmeldung bei verspäteter leerer Sitzungswiederherstellung', async () => {
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(finishSessionCheck).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession));
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('resend-confirmation-button')).toBeNull();
+
+  await act(async () => {
+    finishSessionCheck({ data: { session: null }, error: null });
+  });
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+});
+
+test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart nicht wieder her', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: { getItem: jest.Mock };
+  };
+  storageMock.__values.set(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, 'old@example.invalid');
+
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+
+  let finishPendingEmailLoad!: (value: string | null) => void;
+  storageMock.default.getItem.mockImplementation((...args: unknown[]) => {
+    const key = String(args[0] ?? '');
+    if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+      return new Promise((resolve) => {
+        finishPendingEmailLoad = resolve;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(key) ?? null);
+  });
+
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(finishSessionCheck).toBeDefined());
+  await act(async () => finishSessionCheck({ data: { session: null }, error: null }));
+  await waitFor(() => expect(finishPendingEmailLoad).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession);
+    finishPendingEmailLoad('old@example.invalid');
+  });
+  storageMock.default.getItem.mockImplementation(async (...args) => {
+    const key = String(args[0] ?? '');
+    return storageMock.__values.get(key) ?? null;
+  });
+
+  await waitFor(() => {
+    expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
+  });
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(view.queryByText(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+  )).toBeNull();
 });
 
 test.each([

@@ -334,14 +334,24 @@ export default function SettingsScreen() {
       };
     }
 
+    const sessionSwitchRevision = sessionSwitchRevisionRef.current;
     void loadPendingAccountConfirmationEmail().then((pendingEmail) => {
-      if (!active || !pendingEmail) return;
+      if (
+        !active
+        || sessionSwitchRevisionRef.current !== sessionSwitchRevision
+        || sessionRef.current
+        || !pendingEmail
+      ) return;
       setRegistrationConfirmationEmail(pendingEmail);
       setAuthMessage(
         'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
       );
     }).catch(() => {
-      if (!active) return;
+      if (
+        !active
+        || sessionSwitchRevisionRef.current !== sessionSwitchRevision
+        || sessionRef.current
+      ) return;
       reportAuthError('Die ausstehende Bestätigungsadresse konnte nicht geladen werden.');
     });
 
@@ -406,6 +416,14 @@ export default function SettingsScreen() {
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
     setAuthMessage(null);
+    const preserveConfirmedRegistrationSession = () => {
+      if (submittedMode !== 'sign-up' || !sessionRef.current) return false;
+      setAuthMessage('Du bist angemeldet.');
+      setRegistrationConfirmationEmail(null);
+      setPassword('');
+      void clearPendingAccountConfirmationEmail().catch(() => {});
+      return true;
+    };
     try {
       const result = await submitAccountAuth(supabase.auth, {
         mode: submittedMode,
@@ -418,13 +436,7 @@ export default function SettingsScreen() {
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
       ) return;
-      if (submittedMode === 'sign-up' && sessionRef.current) {
-        setAuthMessage('Du bist angemeldet.');
-        setRegistrationConfirmationEmail(null);
-        setPassword('');
-        void clearPendingAccountConfirmationEmail().catch(() => {});
-        return;
-      }
+      if (preserveConfirmedRegistrationSession()) return;
       if (result.ok) {
         if (result.emailConfirmationRequired) {
           setRegistrationConfirmationEmail(normalizedEmail);
@@ -464,6 +476,7 @@ export default function SettingsScreen() {
         );
       }
     } catch (error) {
+      if (preserveConfirmedRegistrationSession()) return;
       if (
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
