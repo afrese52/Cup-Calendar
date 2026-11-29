@@ -143,3 +143,41 @@ test.each(['ios', 'android'] as const)(
     firstOpen.unmount();
   },
 );
+
+test.each(['ios', 'android'] as const)(
+  'zeigt nach einem Anbieterfehler auf %s eine neutrale Meldung und erlaubt die manuelle Regionswahl',
+  async (platform) => {
+    setPlatformOS(platform);
+    const coordinates = { latitude: '37.4219983', longitude: '-122.0840001' };
+    const providerError = new Error(
+      `Standortanbieterfehler bei ${coordinates.latitude}, ${coordinates.longitude}`,
+    );
+    let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+    mockDeviceRegion.resolveDeviceRegion.mockRejectedValueOnce(providerError);
+    mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+      savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+    });
+
+    const view = await render(<CalendarScreen />);
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    const neutralMessage = await view.findByText(
+      'Standort konnte nicht ermittelt werden. Du kannst die Region manuell wählen.',
+    );
+    const renderedContent = JSON.stringify(view.toJSON());
+
+    expect(neutralMessage).toBeTruthy();
+    expect(renderedContent).not.toContain(providerError.message);
+    expect(renderedContent).not.toContain(coordinates.latitude);
+    expect(renderedContent).not.toContain(coordinates.longitude);
+    expect(view.getByTestId('calendar-filter-region-NAE')).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+    await waitFor(() =>
+      expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' }),
+    );
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
+    view.unmount();
+  },
+);
