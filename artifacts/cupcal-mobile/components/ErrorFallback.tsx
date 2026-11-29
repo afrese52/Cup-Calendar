@@ -18,6 +18,18 @@ export type ErrorFallbackProps = {
   resetError: () => void;
 };
 
+function redactGpsCoordinates(text: string): string {
+  return text
+    .replace(
+      /\b(lat(?:itude)?|lon(?:gitude)?|lng)\b(\s*[:=]\s*|\s+)[+-]?\d{1,3}(?:\.\d+)?/gi,
+      '$1$2[redacted]',
+    )
+    .replace(
+      /(?<![\w.])[+-]?\d{1,3}(?:\.\d+)?\s*,\s*[+-]?\d{1,3}(?:\.\d+)?(?![\w.])/g,
+      '[GPS coordinates redacted]',
+    );
+}
+
 export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -34,9 +46,9 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   };
 
   const formatErrorDetails = (): string => {
-    let details = `Error: ${error.message}\n\n`;
+    let details = `Error: ${redactGpsCoordinates(error.message)}\n\n`;
     if (error.stack) {
-      details += `Stack Trace:\n${error.stack}`;
+      details += `Stack Trace:\n${redactGpsCoordinates(error.stack)}`;
     }
     return details;
   };
