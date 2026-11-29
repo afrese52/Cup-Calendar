@@ -35,9 +35,14 @@ CREATE TABLE public.fortnite_events (
 );
 
 CREATE TABLE public.user_event_bookmarks (
-    user_id UUID NOT NULL REFERENCES public.user_profiles(id) ON DELETE CASCADE,
-    event_id TEXT NOT NULL REFERENCES public.fortnite_events(id) ON DELETE CASCADE,
-    PRIMARY KEY (user_id, event_id)
+    user_id UUID NOT NULL,
+    event_id TEXT NOT NULL,
+    is_favorite BOOLEAN NOT NULL DEFAULT TRUE,
+    PRIMARY KEY (user_id, event_id),
+    CONSTRAINT bookmark_owner_legacy_profile_constraint
+        FOREIGN KEY (user_id) REFERENCES public.user_profiles(id) ON DELETE CASCADE,
+    CONSTRAINT bookmark_legacy_event_link_constraint
+        FOREIGN KEY (event_id) REFERENCES public.fortnite_events(id) ON DELETE CASCADE
 );
 
 INSERT INTO auth.users (id) VALUES
@@ -53,6 +58,6 @@ INSERT INTO public.fortnite_events (id, title) VALUES
     ('legacy-event-one', 'Älteres Turnier'),
     ('legacy-event-two', 'Weiteres älteres Turnier');
 
-INSERT INTO public.user_event_bookmarks (user_id, event_id) VALUES
-    ('10000000-0000-0000-0000-000000000001', 'legacy-event-one'),
-    ('20000000-0000-0000-0000-000000000002', 'legacy-event-two');
+INSERT INTO public.user_event_bookmarks (user_id, event_id, is_favorite) VALUES
+    ('10000000-0000-0000-0000-000000000001', 'legacy-event-one', TRUE),
+    ('20000000-0000-0000-0000-000000000002', 'legacy-event-two', FALSE);
