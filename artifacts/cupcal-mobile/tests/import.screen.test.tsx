@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterAll, beforeEach, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Alert, Platform } from 'react-native';
 import AdminImportScreen from '../app/admin/import';
 
@@ -607,6 +607,92 @@ test('aktualisiert eine zunächst frische Vorschau und verlangt Bestätigung, we
   }));
   expect(mockPreviewImport).toHaveBeenCalledTimes(3);
   alertSpy.mockRestore();
+});
+
+test('holt nach einem 409-Konflikt eine neue Vorschau ein und verlangt vor confirmStaleSnapshot eine erneute Freigabe', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const freshPreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-12T12:00:00.000Z',
+    snapshotAgeMs: 23 * 60 * 60 * 1000,
+    isSnapshotStale: false,
+  };
+  const stalePreview = {
+    ...freshPreview,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  mockPreviewImport
+    .mockResolvedValueOnce(freshPreview)
+    .mockResolvedValueOnce(freshPreview)
+    .mockResolvedValueOnce(freshPreview)
+    .mockResolvedValueOnce(stalePreview)
+    .mockResolvedValueOnce(stalePreview);
+  mockImportSchedule
+    .mockRejectedValueOnce({ status: 409 })
+    .mockResolvedValue({
+      importedCount: 1,
+      insertedCount: 1,
+      updatedCount: 0,
+      skippedWarningCount: 0,
+      skippedPastCount: 0,
+      skippedInvalidCount: 0,
+      skippedCount: 0,
+    });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const screen = await openImportScreen();
+
+  try {
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+    const firstImportButton = alertSpy.mock.calls[0]?.[2]
+      ?.find((button) => button.text === 'Importieren');
+    expect(firstImportButton).toBeTruthy();
+    await act(async () => {
+      await firstImportButton?.onPress?.();
+    });
+    expect(alertSpy).toHaveBeenCalledTimes(2);
+    expect(mockPreviewImport).toHaveBeenCalledTimes(4);
+    expect(alertSpy).toHaveBeenNthCalledWith(
+      2,
+      'Veralteten Spielplan importieren?',
+      expect.stringContaining('Achtung: Der Snapshot ist inzwischen älter als 24 Stunden.'),
+      expect.any(Array),
+    );
+    expect(mockImportSchedule).toHaveBeenCalledTimes(1);
+    expect(mockImportSchedule).toHaveBeenNthCalledWith(1, {
+      data: 'MIME-Version: 1.0\n',
+      params: {
+        startDate: '2026-11-12',
+        endDate: '2026-11-12',
+        confirmStaleSnapshot: false,
+      },
+    });
+
+    const renewedImportButton = alertSpy.mock.calls[1]?.[2]
+      ?.find((button) => button.text === 'Importieren');
+    expect(renewedImportButton).toBeTruthy();
+    await act(async () => {
+      await renewedImportButton?.onPress?.();
+    });
+    expect(mockImportSchedule).toHaveBeenCalledTimes(2);
+    expect(mockPreviewImport).toHaveBeenCalledTimes(5);
+    expect(mockImportSchedule).toHaveBeenNthCalledWith(2, {
+      data: 'MIME-Version: 1.0\n',
+      params: {
+        startDate: '2026-11-12',
+        endDate: '2026-11-12',
+        confirmStaleSnapshot: true,
+      },
+    });
+  } finally {
+    alertSpy.mockRestore();
+  }
 });
 
 test('zeigt auf iOS die aktuelle Veraltung im nativen Dialog und übermittelt die Bestätigung', async () => {

@@ -43,3 +43,13 @@ Ergebnisse erzeugen.
 
 **How to apply:** Assertions direkt an die erwartete Fokus- oder Ansagewirkung
 binden und asynchrone Screen-Effekte vor dem nächsten Test auslaufen lassen.
+
+Wenn ein asynchroner Ablauf nur über eine native Alert-Schaltfläche ausgelöst
+wird, muss der Handler sein Promise zurückgeben, damit der Test die Aktion
+innerhalb von `act()` vollständig abwarten kann.
+
+**Why:** Ein verworfenes Promise lässt spätere React-Zustandsänderungen nach
+dem Test-`act()` laufen und erzeugt ungebundene Update-Warnungen.
+
+**How to apply:** In Bildschirmtests den Alert-Handler innerhalb eines
+asynchronen `act()`-Blocks aufrufen und sein Promise abwarten.

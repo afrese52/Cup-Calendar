@@ -2356,6 +2356,28 @@ test('fordert im Kontobereich einen neuen Bestätigungslink an', async () => {
   )).toBeTruthy();
 });
 
+test.each([
+  ['leerer', ''],
+  ['nur aus Leerzeichen bestehender', '   '],
+])('fordert ohne %s Eingabe keinen Bestätigungslink an', async (_case, email) => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), email);
+
+  const resendButton = view.getByTestId('resend-confirmation-button');
+  expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(resendButton.props.accessibilityLabel).toBe(
+    'Gib zuerst eine E-Mail-Adresse ein, um den Bestätigungslink erneut zu senden',
+  );
+  expect(view.getByText('Zuerst E-Mail-Adresse eingeben')).toBeTruthy();
+
+  await fireEvent.press(resendButton);
+
+  expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
+});
+
 test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
@@ -3428,6 +3450,15 @@ test('stellt die Bestätigungsadresse nach einem App-Neustart wieder her und ent
   const cooldownRestartedView = await openSettings();
   const button = cooldownRestartedView.getByTestId('resend-confirmation-button');
   expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+  expect(button.props.accessibilityLabel).toBe(
+    'Gib zuerst eine E-Mail-Adresse ein, um den Bestätigungslink erneut zu senden',
+  );
+  expect(cooldownRestartedView.getByText('Zuerst E-Mail-Adresse eingeben')).toBeTruthy();
+
+  await fireEvent.changeText(
+    cooldownRestartedView.getByTestId('auth-email-input'),
+    'test@example.invalid',
+  );
   expect(button.props.accessibilityLabel).toMatch(
     /^Bestätigungslink erneut senden\. Gesperrt\. Noch \d+ Sekunden Wartezeit\.$/,
   );

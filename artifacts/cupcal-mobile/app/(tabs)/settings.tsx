@@ -167,9 +167,13 @@ export default function SettingsScreen() {
   const confirmationResendSecondsLeft = confirmationResendAvailableAt === null
     ? 0
     : Math.max(0, Math.ceil((confirmationResendAvailableAt - confirmationResendClock) / 1000));
-  const confirmationResendEmail = registrationConfirmationEmail ?? email.trim();
+  const confirmationResendEmail = (registrationConfirmationEmail ?? email).trim();
+  const confirmationResendHasEmail = confirmationResendEmail.length > 0;
   const confirmationResendDisabled =
-    isSubmittingAuth || !confirmationResendCooldownLoaded || confirmationResendSecondsLeft > 0;
+    !confirmationResendHasEmail ||
+    isSubmittingAuth ||
+    !confirmationResendCooldownLoaded ||
+    confirmationResendSecondsLeft > 0;
   const confirmationResendCountdownLabel = confirmationResendSecondsLeft === 1
     ? 'Erneut senden in 1 Sekunde'
     : `Erneut senden in ${confirmationResendSecondsLeft} Sekunden`;
@@ -180,9 +184,11 @@ export default function SettingsScreen() {
     ? 'Bestätigungslink wird gesendet'
     : !confirmationResendCooldownLoaded
       ? 'Bestätigungswartezeit wird geladen'
-      : confirmationResendSecondsLeft > 0
-        ? `Bestätigungslink erneut senden. Gesperrt. ${confirmationResendRemainingTimeLabel}.`
-        : 'Bestätigungslink erneut senden';
+      : !confirmationResendHasEmail
+        ? 'Gib zuerst eine E-Mail-Adresse ein, um den Bestätigungslink erneut zu senden'
+        : confirmationResendSecondsLeft > 0
+          ? `Bestätigungslink erneut senden. Gesperrt. ${confirmationResendRemainingTimeLabel}.`
+          : 'Bestätigungslink erneut senden';
 
   useEffect(() => {
     let active = true;
@@ -482,6 +488,7 @@ export default function SettingsScreen() {
   const resendConfirmation = async () => {
     if (
       !supabase ||
+      !confirmationResendHasEmail ||
       isResendingConfirmationRef.current ||
       !confirmationResendCooldownLoaded ||
       confirmationResendSecondsLeft > 0
@@ -1027,9 +1034,11 @@ export default function SettingsScreen() {
                         ? 'Bestätigungslink wird gesendet'
                         : !confirmationResendCooldownLoaded
                           ? 'Bestätigungswartezeit wird geladen'
-                          : confirmationResendSecondsLeft > 0
-                          ? confirmationResendCountdownLabel
-                          : 'Bestätigungslink erneut senden'}
+                          : !confirmationResendHasEmail
+                            ? 'Zuerst E-Mail-Adresse eingeben'
+                            : confirmationResendSecondsLeft > 0
+                              ? confirmationResendCountdownLabel
+                              : 'Bestätigungslink erneut senden'}
                     </Text>
                   </Pressable>
                 </>
@@ -1128,9 +1137,11 @@ export default function SettingsScreen() {
                         ? 'Bestätigungslink wird gesendet'
                         : !confirmationResendCooldownLoaded
                           ? 'Bestätigungswartezeit wird geladen'
-                          : confirmationResendSecondsLeft > 0
-                          ? confirmationResendCountdownLabel
-                          : 'Bestätigungslink erneut senden'}
+                          : !confirmationResendHasEmail
+                            ? 'Zuerst E-Mail-Adresse eingeben'
+                            : confirmationResendSecondsLeft > 0
+                              ? confirmationResendCountdownLabel
+                              : 'Bestätigungslink erneut senden'}
                     </Text>
                   </Pressable>
                 </>
