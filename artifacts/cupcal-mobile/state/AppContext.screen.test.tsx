@@ -39,6 +39,12 @@ jest.mock('@/services/localEventStore', () => ({
   saveEventsToCache: jest.fn(async () => undefined),
 }));
 
+jest.mock('@/services/calendarFilterPreference', () => ({
+  clearCalendarFilterPreference: jest.fn(async () => undefined),
+  loadCalendarFilterPreference: jest.fn(async () => null),
+  saveCalendarFilterPreference: jest.fn(async () => undefined),
+}));
+
 jest.mock('@/services/localBookmarkStore', () => ({
   getAnonymousBookmarksForImport: jest.fn(async () => []),
   importAnonymousBookmarksForUser: jest.fn(async () => []),
@@ -163,11 +169,47 @@ function BookmarkState() {
   );
 }
 
+function CalendarFilterState() {
+  const {
+    calendarCategoryFilter,
+    calendarGameFeatureFilter,
+    setCalendarCategoryFilter,
+    setCalendarGameFeatureFilter,
+    resetCalendarFilters,
+  } = useCupCal();
+  return (
+    <>
+      <Text testID="calendar-category-filter">{calendarCategoryFilter}</Text>
+      <Text testID="calendar-game-feature-filter">{calendarGameFeatureFilter}</Text>
+      <Pressable
+        testID="select-calendar-category"
+        onPress={() => setCalendarCategoryFilter('Liga')}
+      >
+        <Text>Terminart auswählen</Text>
+      </Pressable>
+      <Pressable
+        testID="select-calendar-game-feature"
+        onPress={() => setCalendarGameFeatureFilter('Zero Build')}
+      >
+        <Text>Spielmerkmal auswählen</Text>
+      </Pressable>
+      <Pressable testID="reset-calendar-filters" onPress={resetCalendarFilters}>
+        <Text>Kalenderfilter zurücksetzen</Text>
+      </Pressable>
+    </>
+  );
+}
+
 const bookmarkStore = jest.requireMock('@/services/localBookmarkStore') as {
   loadBookmarksForUser: jest.Mock<(...args: any[]) => any>;
   prepareBookmarksForSync: jest.Mock<(...args: any[]) => any>;
   reconcileBookmarks: jest.Mock<(...args: any[]) => any>;
   setBookmarksFavorite: jest.Mock<(...args: any[]) => any>;
+};
+const calendarFilterPreference = jest.requireMock('@/services/calendarFilterPreference') as {
+  clearCalendarFilterPreference: jest.Mock<(...args: any[]) => any>;
+  loadCalendarFilterPreference: jest.Mock<(...args: any[]) => any>;
+  saveCalendarFilterPreference: jest.Mock<(...args: any[]) => any>;
 };
 const mockedSupabase = jest.requireMock('@/services/supabase') as {
   __emitAuthStateChange: (event: string, session: { user: { id: string } } | null) => void;
@@ -204,7 +246,42 @@ async function emitUser(userId: string) {
   });
 }
 
+test('stellt gespeicherte Kalenderfilter wieder her und löscht sie beim Zurücksetzen', async () => {
+  calendarFilterPreference.loadCalendarFilterPreference.mockResolvedValue({
+    category: 'Liga',
+    gameFeature: 'Reload',
+  });
+
+  const view = await render(
+    <AppProvider>
+      <CalendarFilterState />
+    </AppProvider>,
+  );
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-category-filter').props.children).toBe('Liga');
+    expect(view.getByTestId('calendar-game-feature-filter').props.children).toBe('Reload');
+  });
+
+  await fireEvent.press(view.getByTestId('select-calendar-game-feature'));
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-game-feature-filter').props.children).toBe('Zero Build');
+    expect(calendarFilterPreference.saveCalendarFilterPreference)
+      .toHaveBeenCalledWith({ category: 'Liga', gameFeature: 'Zero Build' });
+  });
+
+  await fireEvent.press(view.getByTestId('reset-calendar-filters'));
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-category-filter').props.children).toBe('Alle Termine');
+    expect(view.getByTestId('calendar-game-feature-filter').props.children)
+      .toBe('Alle Spielmerkmale');
+    expect(calendarFilterPreference.clearCalendarFilterPreference).toHaveBeenCalledTimes(1);
+  });
+});
+
 beforeEach(() => {
+  calendarFilterPreference.clearCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
+  calendarFilterPreference.loadCalendarFilterPreference.mockReset().mockResolvedValue(null);
+  calendarFilterPreference.saveCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
   bookmarkStore.loadBookmarksForUser.mockReset().mockResolvedValue([]);
   bookmarkStore.reconcileBookmarks.mockReset().mockImplementation(
     async (_userId: string, remote: RemoteBookmark[]) => ({

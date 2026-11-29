@@ -60,7 +60,26 @@ jest.mock('@/hooks/useColors', () => ({
   }),
 }));
 jest.mock('@/state/AppContext', () => ({
-  useCupCal: () => mockContext.current,
+  useCupCal: () => {
+    const React = require('react');
+    const [calendarCategoryFilter, setCalendarCategoryFilter] = React.useState(
+      mockContext.current.calendarCategoryFilter ?? 'Alle Termine',
+    );
+    const [calendarGameFeatureFilter, setCalendarGameFeatureFilter] = React.useState(
+      mockContext.current.calendarGameFeatureFilter ?? 'Alle Spielmerkmale',
+    );
+    return {
+      ...mockContext.current,
+      calendarCategoryFilter,
+      calendarGameFeatureFilter,
+      setCalendarCategoryFilter,
+      setCalendarGameFeatureFilter,
+      resetCalendarFilters: () => {
+        setCalendarCategoryFilter('Alle Termine');
+        setCalendarGameFeatureFilter('Alle Spielmerkmale');
+      },
+    };
+  },
 }));
 jest.mock('@/components/MonthCalendar', () => {
   const React = require('react');
@@ -93,6 +112,8 @@ beforeEach(() => {
     events: [],
     bookmarkedIds: [],
     toggleBookmark: jest.fn(async () => undefined),
+    calendarCategoryFilter: 'Alle Termine',
+    calendarGameFeatureFilter: 'Alle Spielmerkmale',
     eventError: null,
     storageError: null,
   };

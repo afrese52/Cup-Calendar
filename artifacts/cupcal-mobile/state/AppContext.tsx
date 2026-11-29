@@ -3,7 +3,17 @@ import { useGetEvents } from '@workspace/api-client-react';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
-import { getAvailableEvents, type TournamentEvent } from '@/data/events';
+import {
+  getAvailableEvents,
+  type CalendarCategoryFilter,
+  type CalendarGameFeatureFilter,
+  type TournamentEvent,
+} from '@/data/events';
+import {
+  clearCalendarFilterPreference,
+  loadCalendarFilterPreference,
+  saveCalendarFilterPreference,
+} from '@/services/calendarFilterPreference';
 import { loadCachedEvents, saveEventsToCache } from '@/services/localEventStore';
 import {
   getAnonymousBookmarksForImport,
@@ -20,6 +30,8 @@ import { fetchRemoteBookmarks, saveRemoteBookmark, supabase } from '@/services/s
 
 interface AppContextValue {
   events: TournamentEvent[];
+  calendarCategoryFilter: CalendarCategoryFilter;
+  calendarGameFeatureFilter: CalendarGameFeatureFilter;
   bookmarkedIds: string[];
   isReady: boolean;
   authReady: boolean;
@@ -38,6 +50,9 @@ interface AppContextValue {
   retryLocalBookmarkLoad: () => Promise<void>;
   retryBookmarkSync: () => Promise<void>;
   clearBookmarks: () => Promise<void>;
+  setCalendarCategoryFilter: (category: CalendarCategoryFilter) => void;
+  setCalendarGameFeatureFilter: (gameFeature: CalendarGameFeatureFilter) => void;
+  resetCalendarFilters: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -53,6 +68,10 @@ function isInvalidAuthSessionError(error: unknown): boolean {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<TournamentEvent[]>([]);
+  const [calendarCategoryFilter, setCalendarCategoryFilterState] =
+    useState<CalendarCategoryFilter>('Alle Termine');
+  const [calendarGameFeatureFilter, setCalendarGameFeatureFilterState] =
+    useState<CalendarGameFeatureFilter>('Alle Spielmerkmale');
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   const [authReady, setAuthReady] = useState(!supabase);
   const [userId, setUserId] = useState<string | null>(null);
@@ -73,6 +92,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const hasLoadedServerEvents = useRef(false);
   const eventsRef = useRef(events);
   eventsRef.current = events;
+  const calendarFiltersRef = useRef({
+    category: calendarCategoryFilter,
+    gameFeature: calendarGameFeatureFilter,
+  });
+  const calendarFiltersChanged = useRef(false);
+  const calendarFilterWriteQueue = useRef(Promise.resolve());
   const currentBookmarkIds = useRef<string[]>([]);
   const currentUserId = useRef<string | null>(null);
   const currentSessionVersion = useRef(0);
@@ -90,6 +115,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const isReady = authReady && eventsReady;
   const isAuthenticated = Boolean(userId);
+
+  useEffect(() => {
+    let isMounted = true;
+    void loadCalendarFilterPreference()
+      .then((preference) => {
+        if (!isMounted || calendarFiltersChanged.current || !preference) return;
+        calendarFiltersRef.current = preference;
+        setCalendarCategoryFilterState(preference.category);
+        setCalendarGameFeatureFilterState(preference.gameFeature);
+      })
+      .catch(() => undefined);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const queueCalendarFilterWrite = useCallback(
+    (operation: () => Promise<void>) => {
+      calendarFilterWriteQueue.current = calendarFilterWriteQueue.current
+        .catch(() => undefined)
+        .then(operation)
+        .catch(() => undefined);
+    },
+    [],
+  );
+
+  const setCalendarCategoryFilter = useCallback((category: CalendarCategoryFilter) => {
+    calendarFiltersChanged.current = true;
+    calendarFiltersRef.current = { ...calendarFiltersRef.current, category };
+    setCalendarCategoryFilterState(category);
+    queueCalendarFilterWrite(() => saveCalendarFilterPreference(calendarFiltersRef.current));
+  }, [queueCalendarFilterWrite]);
+
+  const setCalendarGameFeatureFilter = useCallback(
+    (gameFeature: CalendarGameFeatureFilter) => {
+      calendarFiltersChanged.current = true;
+      calendarFiltersRef.current = { ...calendarFiltersRef.current, gameFeature };
+      setCalendarGameFeatureFilterState(gameFeature);
+      queueCalendarFilterWrite(() => saveCalendarFilterPreference(calendarFiltersRef.current));
+    },
+    [queueCalendarFilterWrite],
+  );
+
+  const resetCalendarFilters = useCallback(() => {
+    calendarFiltersChanged.current = true;
+    calendarFiltersRef.current = {
+      category: 'Alle Termine',
+      gameFeature: 'Alle Spielmerkmale',
+    };
+    setCalendarCategoryFilterState('Alle Termine');
+    setCalendarGameFeatureFilterState('Alle Spielmerkmale');
+    queueCalendarFilterWrite(() => clearCalendarFilterPreference());
+  }, [queueCalendarFilterWrite]);
 
   useEffect(() => {
     const expirationTimer = setInterval(() => {
@@ -633,6 +711,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       events,
+      calendarCategoryFilter,
+      calendarGameFeatureFilter,
       bookmarkedIds,
       isReady,
       authReady,
@@ -651,9 +731,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       retryLocalBookmarkLoad,
       retryBookmarkSync,
       clearBookmarks,
+      setCalendarCategoryFilter,
+      setCalendarGameFeatureFilter,
+      resetCalendarFilters,
     }),
     [
       events,
+      calendarCategoryFilter,
+      calendarGameFeatureFilter,
       bookmarkedIds,
       isReady,
       authReady,
@@ -672,6 +757,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       retryLocalBookmarkLoad,
       retryBookmarkSync,
       clearBookmarks,
+      setCalendarCategoryFilter,
+      setCalendarGameFeatureFilter,
+      resetCalendarFilters,
     ],
   );
 
