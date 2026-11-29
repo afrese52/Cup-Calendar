@@ -83,6 +83,30 @@ test("exportiert beide Zeiträume mit Position und verständlichen Hinweisen", (
   assert.ok(csv.includes("Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus."));
 });
 
+test("hält die Positionsspalte numerisch und erklärt den Import mit deutscher Region", () => {
+  const csv = buildSearchConsoleCsv([reportItem([{
+    query: "cupcal kalender",
+    currentClicks: 1,
+    currentImpressions: 10,
+    currentPosition: 3.5,
+    comparisonClicks: null,
+    comparisonImpressions: null,
+    comparisonPosition: null,
+    status: "new",
+  }])], periods);
+  const [headers, ...rows] = parseGermanCsv(csv);
+  const positionIndex = headers.indexOf("Position");
+  const positionCells = rows.map((row) => row[positionIndex]).filter(Boolean);
+
+  assert.deepEqual(positionCells, ["3.5"]);
+  assert.ok(positionCells.every((value) => Number.isFinite(Number(value))));
+  assert.ok(rows.some((row) => row[2].includes("Excel: Daten > Aus Text/CSV")));
+  assert.ok(rows.some((row) => row[2].includes("Google Tabellen: vor dem Import")));
+  assert.ok(rows.every((row) => row[2].includes("Positionen verwenden den Dezimalpunkt")
+    ? row[positionIndex] === ""
+    : true));
+});
+
 test("erhält ä, ö, ü und ß im Suchbegriff samt CSV-Formatierung", () => {
   const query = 'Bär, zwölf, grün, süß; "Finale"';
   const csv = buildSearchConsoleCsv([reportItem([{

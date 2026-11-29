@@ -19,7 +19,9 @@ const CSV_HEADERS = [
   'Canonical-Status',
 ];
 const HIDDEN_QUERIES_NOTICE =
-  'Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Die Liste kann unvollständig sein.';
+  'Hinweis: Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Die Liste kann unvollständig sein.';
+const POSITION_IMPORT_NOTICE =
+  'Importhinweis: Positionen verwenden den Dezimalpunkt (z. B. 3.5). Excel: Daten > Aus Text/CSV; in Power Query bei „Position“ Typ ändern > Mit Gebietsschema > Dezimalzahl, Englisch (USA). Google Tabellen: vor dem Import unter Datei > Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.';
 
 function canonicalCsvValues(item: SearchConsoleReportItem): [string, string, string] {
   const websiteCanonical = item.indexing?.userCanonical?.trim() || null;
@@ -114,10 +116,19 @@ export function buildSearchConsoleCsv(
     rows.push(csvRow([
       item.url,
       '',
-      'Hinweis',
-      '',
-      '',
       HIDDEN_QUERIES_NOTICE,
+      null,
+      null,
+      null,
+      ...canonicalValues,
+    ]));
+    rows.push(csvRow([
+      item.url,
+      '',
+      POSITION_IMPORT_NOTICE,
+      null,
+      null,
+      null,
       ...canonicalValues,
     ]));
   }

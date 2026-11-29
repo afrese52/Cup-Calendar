@@ -233,6 +233,7 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   expect(await view.findByText('Vergleich: 3 Klicks · 50 Impressionen')).toBeTruthy();
   expect(await view.findByText('Neu')).toBeTruthy();
   expect(view.getByText(/anonymisierte Suchanfragen möglicherweise aus/)).toBeTruthy();
+  expect(view.getByText(/Positionen im CSV nutzen den Punkt/)).toBeTruthy();
   await waitFor(() => {
     const reportCall = mockFetch.mock.calls[1];
     const reportRequest = reportCall?.[1];
