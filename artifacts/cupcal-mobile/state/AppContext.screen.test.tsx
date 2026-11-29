@@ -248,7 +248,7 @@ test('zeigt beim Kaltstart erst nach der Sitzungsprüfung die Favoriten des ange
   expect(bookmarkStore.loadBookmarksForUser).not.toHaveBeenCalledWith(null);
 });
 
-test('zeigt ohne gespeicherte Sitzung weiterhin nur lokale Gastfavoriten', async () => {
+test('blendet verbliebene Kontofavoriten beim Neustart ohne Sitzung aus', async () => {
   const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
   bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
     Promise.resolve(userId === null ? ['gast-favorit'] : ['konto-favorit']),

@@ -340,3 +340,37 @@ test('entfernt gelöschte Kontofavoriten dauerhaft, ohne andere lokale Listen zu
   assert.equal(JSON.parse(localStorage.getItem('cupcal.bookmarks.v2')).accounts['gelöschtes-konto'], undefined);
   assert.deepEqual(await loadBookmarksForUser('gelöschtes-konto'), []);
 });
+
+test('zeigt nach fehlgeschlagener Kontobereinigung beim sitzungslosen Neustart nur Gastfavoriten', async () => {
+  const deletedUserId = 'konto-mit-fehlgeschlagener-bereinigung';
+  localStorage.setItem('cupcal.bookmarks.v2', JSON.stringify({
+    anonymousIds: ['gast-favorit'],
+    anonymousImportDeclinedUserIds: [],
+    accounts: {
+      [deletedUserId]: {
+        eventIds: ['konto-favorit'],
+        pending: {
+          'konto-favorit': {
+            isFavorite: true,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+        initialized: true,
+      },
+    },
+  }));
+  storageFailures.set = true;
+
+  await assert.rejects(
+    removeBookmarksForDeletedUser(deletedUserId),
+    /device storage write failed/,
+  );
+
+  storageFailures.set = false;
+  const persistedStore = JSON.parse(localStorage.getItem('cupcal.bookmarks.v2'));
+  assert.deepEqual(persistedStore.accounts[deletedUserId].eventIds, ['konto-favorit']);
+
+  // Ein Start ohne Sitzung liest nur den getrennten Gastbereich, auch wenn
+  // die fehlgeschlagene Bereinigung alte Kontodaten im Gerätespeicher lässt.
+  assert.deepEqual(await loadBookmarksForUser(null), ['gast-favorit']);
+});

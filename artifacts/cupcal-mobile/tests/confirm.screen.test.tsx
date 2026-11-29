@@ -728,6 +728,9 @@ test('meldet sich auch ab, wenn lokale Favoriten nach erfolgreicher Löschung ni
   expect(await view.findByText('Konto gelöscht')).toBeTruthy();
   expect(view.getByText(/lokalen Favoriten konnten nicht vollständig entfernt werden/)).toBeTruthy();
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(removeBookmarksForDeletedUser.mock.invocationCallOrder[0]).toBeLessThan(
+    supabase.auth.signOut.mock.invocationCallOrder[0],
+  );
 });
 
 test('übernimmt die aktuelle Flow-ID eines nativen Löschlinks in den Codeaustausch', async () => {
