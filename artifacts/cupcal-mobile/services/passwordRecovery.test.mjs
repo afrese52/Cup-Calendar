@@ -286,6 +286,14 @@ test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', as
       url: 'cupcal-android://auth/reset#code=must-not-exchange&error_code=otp_expired',
     },
     {
+      name: 'alleinstehendes error in Query',
+      url: 'cupcal-android://auth/reset?code=must-not-exchange&error=access_denied',
+    },
+    {
+      name: 'alleinstehendes error im Fragment',
+      url: 'cupcal-android://auth/reset#access_token=must-not-set&refresh_token=must-not-set&error=access_denied',
+    },
+    {
       name: 'leere error_description vor error_code in Query',
       url: 'cupcal-android://auth/reset?code=must-not-exchange&error_description=&error_code=otp_expired',
     },
@@ -1168,10 +1176,14 @@ test('verarbeitet ältere Reset-Links mit Code im auth/reset-Pfad', async () => 
 });
 
 test('ignoriert Codes auf anderen Deep-Link-Routen', async () => {
-  let exchangeCalled = false;
+  const calls = { exchangeCodeForSession: 0, setSession: 0 };
   const recovery = createPasswordRecovery(createAuth({
     exchangeCodeForSession: async () => {
-      exchangeCalled = true;
+      calls.exchangeCodeForSession += 1;
+      return { error: null };
+    },
+    setSession: async () => {
+      calls.setSession += 1;
       return { error: null };
     },
   }));
@@ -1184,7 +1196,11 @@ test('ignoriert Codes auf anderen Deep-Link-Routen', async () => {
     await recovery.handlePasswordResetUrl('cupcal-android://auth/confirm#error_code=otp_expired'),
     false,
   );
-  assert.equal(exchangeCalled, false);
+  assert.equal(
+    await recovery.handlePasswordResetUrl('cupcal-android://auth/confirm?error=access_denied'),
+    false,
+  );
+  assert.deepEqual(calls, { exchangeCodeForSession: 0, setSession: 0 });
 });
 
 test('verarbeitet Supabase-Recovery-Sitzungen in URL-Fragmenten ohne CupCal-Flow-Parameter', async () => {
