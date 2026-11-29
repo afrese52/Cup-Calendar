@@ -120,6 +120,8 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState('');
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
+  const showPendingRegistrationConfirmation =
+    registrationConfirmationEmail !== null && !session && authMode !== 'forgot-password';
   const [password, setPassword] = useState('');
   const [submittingAction, setSubmittingAction] = useState<AuthAction | null>(null);
   const isSubmittingAuthRef = useRef(false);
@@ -268,7 +270,6 @@ export default function SettingsScreen() {
       recoveryErrorEmailRef.current = null;
       setAuthMessage(null);
       setPassword('');
-      setRegistrationConfirmationEmail(null);
       return;
     }
 
@@ -399,7 +400,6 @@ export default function SettingsScreen() {
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
     setAuthMessage(null);
-    setRegistrationConfirmationEmail(null);
     try {
       const result = await submitAccountAuth(supabase.auth, {
         mode: submittedMode,
@@ -989,7 +989,6 @@ export default function SettingsScreen() {
                     setAuthMode('forgot-password');
                     setAuthError(null);
                     setAuthMessage(null);
-                    setRegistrationConfirmationEmail(null);
                   }}
                   style={styles.modeToggle}
                 >
@@ -1057,7 +1056,6 @@ export default function SettingsScreen() {
                   setAuthMode(authMode === 'forgot-password' || authMode === 'sign-up' ? 'sign-in' : 'sign-up');
                   setAuthError(null);
                   setAuthMessage(null);
-                  setRegistrationConfirmationEmail(null);
                 }}
                 style={styles.modeToggle}
               >
@@ -1078,7 +1076,7 @@ export default function SettingsScreen() {
                 accessibilityRole={
                   isSessionStatusSuccessMessage
                     || isConfirmationResendSuccessMessage
-                    || (registrationConfirmationEmail !== null && !session)
+                    || showPendingRegistrationConfirmation
                     ? 'text'
                     : 'alert'
                 }
@@ -1086,12 +1084,12 @@ export default function SettingsScreen() {
                   isSessionStatusSuccessMessage
                     || (isConfirmationResendSuccessMessage && Platform.OS === 'ios')
                     ? 'none'
-                    : registrationConfirmationEmail && Platform.OS === 'ios'
+                    : showPendingRegistrationConfirmation && Platform.OS === 'ios'
                       ? 'none'
                       : 'polite'
                 }
                 accessibilityLabel={
-                  registrationConfirmationEmail && !session
+                  showPendingRegistrationConfirmation
                     ? `${authMessage} Der Bestätigungslink wird an ${registrationConfirmationEmail} gesendet.`
                     : undefined
                 }
@@ -1100,7 +1098,7 @@ export default function SettingsScreen() {
               >
                 {authMessage}
               </Text>
-              {registrationConfirmationEmail && !session ? (
+              {showPendingRegistrationConfirmation ? (
                 <>
                   <Text
                     testID="confirmation-resend-recipient"

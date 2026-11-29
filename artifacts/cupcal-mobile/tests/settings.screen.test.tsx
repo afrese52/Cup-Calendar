@@ -668,6 +668,44 @@ test('registriert ein Konto und zeigt die Bestätigungsmeldung', async () => {
   expect(view.getByTestId('auth-password-input').props.value).toBe('');
 });
 
+test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel und sendet an die gespeicherte Adresse', async () => {
+  const registeredEmail = 'first.registration@example.invalid';
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), registeredEmail);
+  await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await view.findByTestId('registration-resend-confirmation-button');
+
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    registeredEmail,
+    ' gesendet.',
+  ]);
+  expect(view.getByTestId('resend-confirmation-button')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'different@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    registeredEmail,
+    ' gesendet.',
+  ]);
+  await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+
+  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+    registeredEmail,
+    'cupcal-test://auth/confirm',
+  );
+});
+
 test('hält Registrierungsadresse und erneutes Senden bei 200 Prozent Schrift auf kleinem Display lesbar', async () => {
   const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
   Dimensions.set({
