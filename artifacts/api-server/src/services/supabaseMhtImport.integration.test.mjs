@@ -123,7 +123,7 @@ function createConcurrentPostgresAtomicImportAdmin(pool, expectedCalls) {
   };
 }
 
-test("wiederholter Import aktualisiert denselben Termin und erhält Admin-Felder und Snapshot-Einträge", async () => {
+test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Admin-Felder", async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-mht-import-db-test-"));
   const dataDir = path.join(tempDir, "data");
   const port = await findAvailablePort();
@@ -268,6 +268,19 @@ test("wiederholter Import aktualisiert denselben Termin und erhält Admin-Felder
        WHERE id = $1`,
       [importedEvent.id, "Von der Administration gepflegte Notiz"],
     );
+    await pool.query(
+      `INSERT INTO public.user_event_bookmarks (user_id, event_id, is_favorite)
+       VALUES ($1, $2, TRUE)`,
+      [adminUserId, importedEvent.id],
+    );
+    const favoriteBeforeImport = await pool.query(
+      `SELECT user_id, event_id, is_favorite, updated_at::text AS updated_at,
+              revision::integer AS revision
+       FROM public.user_event_bookmarks
+       WHERE user_id = $1 AND event_id = $2`,
+      [adminUserId, importedEvent.id],
+    );
+    assert.equal(favoriteBeforeImport.rowCount, 1, "Vor dem erneuten Import muss ein Favorit existieren.");
 
     const repeatedEvent = {
       ...importedEvent,
@@ -275,7 +288,29 @@ test("wiederholter Import aktualisiert denselben Termin und erhält Admin-Felder
       start_time: "2026-11-12T18:30:00.000Z",
       end_time: "2026-11-12T20:30:00.000Z",
     };
-    await upsertMhtEvents([repeatedEvent], admin);
+    const repeatedImport = await commitMhtImport(
+      [repeatedEvent],
+      {
+        adminUserId,
+        adminEmail: "admin@cupcal.test",
+        sourceHint: "repeat-import-with-favorite",
+        startDate: "2026-11-12",
+        endDate: "2026-11-12",
+        insertedCount: 0,
+        updatedCount: 1,
+        skippedCount: 0,
+        skippedWarningCount: 0,
+        skippedPastCount: 0,
+        skippedInvalidCount: 0,
+        skippedCards: [],
+      },
+      createPostgresAtomicImportAdmin(pool),
+    );
+    assert.deepEqual(
+      repeatedImport,
+      { insertedCount: 0, updatedCount: 1 },
+      "Der echte MHT-Commit muss das vorhandene Turnier aktualisieren.",
+    );
 
     const finalRows = await pool.query(
       `SELECT id, title, start_time, is_featured, custom_admin_note
@@ -300,6 +335,19 @@ test("wiederholter Import aktualisiert denselben Termin und erhält Admin-Felder
         custom_admin_note: null,
       },
     ], "Der zweite Import muss dieselbe Zeile aktualisieren, Admin-Felder erhalten und fehlende Snapshot-Einträge behalten.");
+    const favoriteAfterImport = await pool.query(
+      `SELECT user_id, event_id, is_favorite, updated_at::text AS updated_at,
+              revision::integer AS revision
+       FROM public.user_event_bookmarks
+       WHERE user_id = $1 AND event_id = $2`,
+      [adminUserId, importedEvent.id],
+    );
+    assert.equal(favoriteAfterImport.rowCount, 1, "Der Favorit muss nach dem Import erhalten bleiben.");
+    assert.deepEqual(
+      favoriteAfterImport.rows,
+      favoriteBeforeImport.rows,
+      "Der erneute MHT-Import darf Favoritenstatus, Revision oder Zeitstempel nicht verändern.",
+    );
 
     const atomicEvent = {
       ...importedEvent,
@@ -329,7 +377,8 @@ test("wiederholter Import aktualisiert denselben Termin und erhält Admin-Felder
               history.inserted_count, history.skipped_cards
        FROM public.fortnite_events AS event
        CROSS JOIN public.admin_import_history AS history
-       WHERE event.id = $1`,
+       WHERE event.id = $1
+         AND history.source_hint = 'fortnite.com'`,
       [atomicEvent.id],
     );
     assert.deepEqual(committed.rows, [{
