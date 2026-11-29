@@ -80,7 +80,12 @@ function createPostgresUpsertAdmin(pool) {
 }
 
 function createPostgresAtomicImportAdmin(pool) {
+  let lastError;
+
   return {
+    get lastError() {
+      return lastError;
+    },
     async rpc(name, args) {
       assert.equal(name, "commit_mht_import");
       try {
@@ -88,8 +93,10 @@ function createPostgresAtomicImportAdmin(pool) {
           "SELECT public.commit_mht_import($1::jsonb, $2::jsonb) AS result",
           [JSON.stringify(args.p_events), JSON.stringify(args.p_history)],
         );
+        lastError = undefined;
         return { data: result.rows[0].result, error: null };
       } catch (error) {
+        lastError = error;
         return { error };
       }
     },
@@ -420,6 +427,90 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       skipped_past_count: 3,
       skipped_invalid_count: 5,
     }], "Der echte atomare Import muss alle drei Ausschlusszahlen exakt in der Historie speichern.");
+
+    const invalidExclusionCounts = [
+      {
+        field: "skippedWarningCount",
+        column: "skipped_warning_count",
+        sourceHint: "negative-warning-count",
+      },
+      {
+        field: "skippedPastCount",
+        column: "skipped_past_count",
+        sourceHint: "negative-past-count",
+      },
+      {
+        field: "skippedInvalidCount",
+        column: "skipped_invalid_count",
+        sourceHint: "negative-invalid-count",
+      },
+    ];
+    for (const { field, column, sourceHint } of invalidExclusionCounts) {
+      const failedNewEvent = {
+        ...atomicEvent,
+        id: `epic:cup:${sourceHint}`,
+        title: `Darf bei ${field} nicht gespeichert werden`,
+      };
+      const historyBeforeFailure = await pool.query(
+        "SELECT count(*)::integer AS count FROM public.admin_import_history",
+      );
+      const existingEventBeforeFailure = await pool.query(
+        "SELECT id, title, start_time FROM public.fortnite_events WHERE id = $1",
+        [atomicEvent.id],
+      );
+
+      await assert.rejects(
+        commitMhtImport(
+          [
+            { ...atomicEvent, title: `Änderung bei ${field} muss zurückgerollt werden` },
+            failedNewEvent,
+          ],
+          {
+            ...history,
+            sourceHint,
+            [field]: -1,
+          },
+          atomicAdmin,
+        ),
+        (error) => error.name === "MhtImportTransactionError",
+        `Ein negativer Wert in ${field} muss den atomaren Import ablehnen.`,
+      );
+      assert.equal(
+        atomicAdmin.lastError?.code,
+        "23514",
+        `Die Datenbank muss ${column} mit einer CHECK-Verletzung ablehnen.`,
+      );
+
+      const eventsAfterFailure = await pool.query(
+        `SELECT id, title, start_time
+         FROM public.fortnite_events
+         WHERE id = ANY($1::text[])
+         ORDER BY id`,
+        [[atomicEvent.id, failedNewEvent.id]],
+      );
+      assert.deepEqual(
+        eventsAfterFailure.rows,
+        existingEventBeforeFailure.rows,
+        `Der fehlgeschlagene Import für ${field} darf weder Termine ändern noch neue Termine hinterlassen.`,
+      );
+      const historyAfterFailure = await pool.query(
+        "SELECT count(*)::integer AS count FROM public.admin_import_history",
+      );
+      assert.equal(
+        historyAfterFailure.rows[0].count,
+        historyBeforeFailure.rows[0].count,
+        `Der fehlgeschlagene Import für ${field} darf keinen Historieneintrag hinterlassen.`,
+      );
+      const failedHistory = await pool.query(
+        "SELECT id FROM public.admin_import_history WHERE source_hint = $1",
+        [sourceHint],
+      );
+      assert.deepEqual(
+        failedHistory.rows,
+        [],
+        `Für den abgelehnten Wert in ${field} darf keine Importhistorie gespeichert werden.`,
+      );
+    }
 
     const warnedExistingEvent = {
       ...repeatedEvent,
