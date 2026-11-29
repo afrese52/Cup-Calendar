@@ -14,25 +14,54 @@ const originalDomain = process.env.EXPO_PUBLIC_DOMAIN;
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-file-system', () => {
-  const files = new Map<string, string>();
+  const files = new Map<string, { content: string; lastModified: number }>();
+  const fileInstances = new Map<string, object>();
   const File = jest.fn().mockImplementation((_directory, filename) => {
     const uri = `file:///cache/${String(filename)}`;
-    return {
+    const file = {
       uri,
+      name: String(filename),
       create: jest.fn((options: { overwrite?: boolean } = {}) => {
         if (files.has(uri) && !options.overwrite) {
           throw new Error('File already exists');
         }
-        files.set(uri, '');
+        files.set(uri, { content: '', lastModified: Date.now() });
       }),
-      write: jest.fn((contents: string) => files.set(uri, contents)),
+      write: jest.fn((contents: string) => {
+        const existingFile = files.get(uri);
+        if (existingFile) {
+          files.set(uri, { content: contents, lastModified: Date.now() });
+        }
+      }),
+      delete: jest.fn(() => files.delete(uri)),
       get content() {
-        return files.get(uri);
+        return files.get(uri)?.content;
+      },
+      get lastModified() {
+        return files.get(uri)?.lastModified ?? null;
+      },
+      get exists() {
+        return files.has(uri);
       },
     };
+    Object.setPrototypeOf(file, File.prototype);
+    fileInstances.set(uri, file);
+    return file;
   });
-  Object.assign(File, { resetFiles: () => files.clear() });
-  return { File, Paths: { cache: {} } };
+  const Directory = jest.fn().mockImplementation(() => ({
+    list: () => [...fileInstances.values()],
+  }));
+  Object.assign(File, {
+    resetFiles: () => {
+      files.clear();
+      fileInstances.clear();
+    },
+    setLastModified: (uri: string, timestamp: number) => {
+      const existingFile = files.get(uri);
+      if (existingFile) files.set(uri, { ...existingFile, lastModified: timestamp });
+    },
+  });
+  return { Directory, File, Paths: { cache: {} } };
 });
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-router', () => ({
@@ -438,6 +467,98 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
     pendingShares.forEach((resolve) => resolve());
     fixedNow.mockRestore();
   }
+});
+
+test('bereinigt nur abgelaufene CSV-Berichte nach erfolgreichem Teilen', async () => {
+  const retentionMs = 7 * 24 * 60 * 60 * 1000;
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      resetFiles: () => void;
+      setLastModified: (uri: string, timestamp: number) => void;
+    };
+    Directory: jest.Mock;
+  };
+  const expiredFile = new mockFileModule.File({}, 'cupcal-suchbegriffe-alt.csv') as {
+    uri: string;
+    create: () => void;
+    exists: boolean;
+  };
+  expiredFile.create();
+  mockFileModule.File.setLastModified(expiredFile.uri, Date.now() - retentionMs - 1);
+
+  const recentFile = new mockFileModule.File({}, 'cupcal-suchbegriffe-neu.csv') as {
+    uri: string;
+    create: () => void;
+    exists: boolean;
+  };
+  recentFile.create();
+  mockFileModule.File.setLastModified(recentFile.uri, Date.now() - retentionMs + 60_000);
+
+  const unrelatedFile = new mockFileModule.File({}, 'anderer-export.csv') as {
+    uri: string;
+    create: () => void;
+    exists: boolean;
+  };
+  unrelatedFile.create();
+  mockFileModule.File.setLastModified(unrelatedFile.uri, Date.now() - retentionMs - 1);
+
+  let completeShare!: () => void;
+  jest.mocked(Sharing.shareAsync).mockImplementationOnce(
+    () => new Promise<void>((resolve) => { completeShare = resolve; }),
+  );
+
+  const exportPromise = shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  });
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+
+  expect(expiredFile.exists).toBe(true);
+  completeShare();
+  const result = await exportPromise;
+  const currentFile = mockFileModule.File.mock.results.find(
+    (call) => (call.value as { uri?: string }).uri === result.uri,
+  )?.value as { exists: boolean } | undefined;
+
+  expect(expiredFile.exists).toBe(false);
+  expect(recentFile.exists).toBe(true);
+  expect(unrelatedFile.exists).toBe(true);
+  expect(currentFile?.exists).toBe(true);
+});
+
+test('behält den Bericht und überspringt die Bereinigung, wenn das Teilen fehlschlägt', async () => {
+  const retentionMs = 7 * 24 * 60 * 60 * 1000;
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      setLastModified: (uri: string, timestamp: number) => void;
+    };
+  };
+  const expiredFile = new mockFileModule.File({}, 'cupcal-suchbegriffe-abgelaufen.csv') as {
+    uri: string;
+    create: () => void;
+    exists: boolean;
+  };
+  expiredFile.create();
+  mockFileModule.File.setLastModified(expiredFile.uri, Date.now() - retentionMs - 1);
+  jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('Teilen abgebrochen'));
+
+  await expect(shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  })).rejects.toThrow('Teilen abgebrochen');
+
+  const currentFile = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & { mock: { results: Array<{ value: { exists: boolean } }> } };
+  };
+  const currentInstance = currentFile.File.mock.results.at(-1)?.value as unknown as
+    | { exists: boolean }
+    | undefined;
+  expect(currentInstance?.exists).toBe(true);
+  expect(expiredFile.exists).toBe(true);
 });
 
 test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
