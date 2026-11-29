@@ -334,14 +334,24 @@ export default function SettingsScreen() {
       };
     }
 
+    const sessionSwitchRevision = sessionSwitchRevisionRef.current;
     void loadPendingAccountConfirmationEmail().then((pendingEmail) => {
-      if (!active || !pendingEmail) return;
+      if (
+        !active
+        || sessionSwitchRevisionRef.current !== sessionSwitchRevision
+        || sessionRef.current
+        || !pendingEmail
+      ) return;
       setRegistrationConfirmationEmail(pendingEmail);
       setAuthMessage(
         'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
       );
     }).catch(() => {
-      if (!active) return;
+      if (
+        !active
+        || sessionSwitchRevisionRef.current !== sessionSwitchRevision
+        || sessionRef.current
+      ) return;
       reportAuthError('Die ausstehende Bestätigungsadresse konnte nicht geladen werden.');
     });
 

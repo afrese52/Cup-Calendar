@@ -2376,7 +2376,7 @@ test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgrei
 test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
-    default: { getItem: jest.Mock };
+    default: { getItem: jest.Mock<(...args: unknown[]) => Promise<string | null>> };
   };
   storageMock.default.getItem.mockImplementation(async (key: unknown) => {
     const storageKey = String(key);
@@ -2702,6 +2702,65 @@ test('behält eine bestätigte Anmeldung bei verspäteter leerer Sitzungswiederh
   expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
   expect(view.queryByTestId('resend-confirmation-button')).toBeNull();
   expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+});
+
+test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart nicht wieder her', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: { getItem: jest.Mock };
+  };
+  storageMock.__values.set(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, 'old@example.invalid');
+
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+
+  let finishPendingEmailLoad!: (value: string | null) => void;
+  storageMock.default.getItem.mockImplementation((...args: unknown[]) => {
+    const key = String(args[0] ?? '');
+    if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+      return new Promise((resolve) => {
+        finishPendingEmailLoad = resolve;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(key) ?? null);
+  });
+
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(finishSessionCheck).toBeDefined());
+  await act(async () => finishSessionCheck({ data: { session: null }, error: null }));
+  await waitFor(() => expect(finishPendingEmailLoad).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession);
+    finishPendingEmailLoad('old@example.invalid');
+  });
+  storageMock.default.getItem.mockImplementation(async (...args) => {
+    const key = String(args[0] ?? '');
+    return storageMock.__values.get(key) ?? null;
+  });
+
+  await waitFor(() => {
+    expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
+  });
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(view.queryByText(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+  )).toBeNull();
 });
 
 test.each([
