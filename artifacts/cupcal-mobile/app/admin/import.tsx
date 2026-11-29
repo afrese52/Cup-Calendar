@@ -465,6 +465,7 @@ export default function AdminImportScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
       <KeyboardAwareScrollViewCompat
+        testID="admin-import-screen-scroll-view"
         contentContainerStyle={[
           styles.content,
           { paddingTop: Platform.OS === 'web' ? 67 : 12, paddingBottom: Platform.OS === 'web' ? 100 : 40 },
@@ -1001,11 +1002,13 @@ export default function AdminImportScreen() {
                     </View>
                     {(entry.skippedCards ?? []).length > 0 ? (
                       <View
-                        accessibilityLabel={`${entry.skippedCards?.length ?? 0} übersprungene Karten mit Titel, Kennung und Prüfgrund`}
                         testID={`import-history-skipped-cards-${entry.id}`}
                         style={styles.skippedCards}
                       >
-                        <Text style={[styles.historySkippedHeading, { color: colors.foreground }]}>
+                        <Text
+                          accessibilityRole="header"
+                          style={[styles.historySkippedHeading, { color: colors.foreground }]}
+                        >
                           Übersprungene Karten
                         </Text>
                         {(entry.skippedCards ?? []).map((card, index) => (
@@ -1013,13 +1016,34 @@ export default function AdminImportScreen() {
                             key={`${card.id ?? 'ohne-kennung'}-${index}`}
                             style={[styles.skippedCard, { borderLeftColor: colors.border }]}
                           >
-                            <Text allowFontScaling style={[styles.historyReason, { color: colors.foreground }]}>
+                            <Text
+                              accessible
+                              allowFontScaling
+                              accessibilityRole="text"
+                              accessibilityLabel={`Titel: ${card.title ?? 'Titel nicht erkannt'}`}
+                              testID={`import-history-skipped-card-title-${entry.id}-${index}`}
+                              style={[styles.historyReason, styles.skippedCardText, { color: colors.foreground }]}
+                            >
                               {card.title ?? 'Titel nicht erkannt'}
                             </Text>
-                            <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                            <Text
+                              accessible
+                              allowFontScaling
+                              accessibilityRole="text"
+                              accessibilityLabel={`Kennung: ${card.id ?? 'nicht erkannt'}`}
+                              testID={`import-history-skipped-card-id-${entry.id}-${index}`}
+                              style={[styles.historyReason, styles.skippedCardText, { color: colors.mutedForeground }]}
+                            >
                               Kennung: {card.id ?? 'nicht erkannt'}
                             </Text>
-                            <Text allowFontScaling style={[styles.historyReason, { color: colors.mutedForeground }]}>
+                            <Text
+                              accessible
+                              allowFontScaling
+                              accessibilityRole="text"
+                              accessibilityLabel={`Prüfgrund: ${card.reason}`}
+                              testID={`import-history-skipped-card-reason-${entry.id}-${index}`}
+                              style={[styles.historyReason, styles.skippedCardText, { color: colors.mutedForeground }]}
+                            >
                               Prüfgrund: {card.reason}
                             </Text>
                           </View>
@@ -1103,6 +1127,7 @@ const styles = StyleSheet.create({
   skippedCards: { gap: 8, marginTop: 6 },
   historySkippedHeading: { fontSize: 12, fontWeight: '700' },
   skippedCard: { gap: 2, paddingLeft: 10, borderLeftWidth: 2 },
+  skippedCardText: { flexShrink: 1 },
   stats: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 10 },
   stat: { flex: 1, minWidth: 0, paddingVertical: 10, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center' },
   statValue: { fontSize: 19, fontWeight: '800' },

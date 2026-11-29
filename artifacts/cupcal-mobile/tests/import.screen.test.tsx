@@ -1,7 +1,7 @@
 import React from 'react';
-import { afterAll, beforeEach, expect, jest, test } from '@jest/globals';
+import { afterAll, afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Alert, Platform } from 'react-native';
+import { Alert, Dimensions, Platform, StyleSheet } from 'react-native';
 import AdminImportScreen from '../app/admin/import';
 
 const mockGetDocumentAsync = jest.fn<(...args: any[]) => Promise<any>>();
@@ -15,6 +15,8 @@ const mockSaveTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any
 const mockInvalidateQueries = jest.fn<(...args: any[]) => Promise<void>>();
 let mockNativeFileSize: number | null = null;
 const originalPlatformOS = Platform.OS;
+const defaultWindowDimensions = Dimensions.get('window');
+const defaultScreenDimensions = Dimensions.get('screen');
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-router', () => ({
@@ -208,6 +210,13 @@ beforeEach(() => {
 });
 
 afterAll(() => setPlatformOS(originalPlatformOS));
+
+afterEach(() => {
+  Dimensions.set({
+    window: defaultWindowDimensions,
+    screen: defaultScreenDimensions,
+  });
+});
 
 test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Terminansicht', async () => {
   const storedEvent = {
@@ -1553,9 +1562,14 @@ test.each(['android', 'ios'])(
 );
 
 test.each(['android', 'ios'])(
-  'zeigt Importanzahl und alle Gründe auf %s getrennt und mitskalierbar',
+  'zeigt übersprungene Kartendetails auf kleinen %s-Bildschirmen getrennt und mitskalierbar',
   async (platform) => {
     setPlatformOS(platform);
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
     mockImportHistory.mockReturnValue({
       data: {
         entries: [{
@@ -1584,6 +1598,12 @@ test.each(['android', 'ios'])(
     });
     const screen = await openImportScreen();
 
+    expect(Dimensions.get('window')).toEqual(compactDimensions);
+    const scrollView = screen.getByTestId('admin-import-screen-scroll-view');
+    expect(scrollView.props.scrollEnabled).not.toBe(false);
+    expect(StyleSheet.flatten(scrollView.props.contentContainerStyle)).toMatchObject({
+      paddingHorizontal: 20,
+    });
     expect(screen.getByTestId('admin-import-history')).toBeTruthy();
     expect(screen.getByText('Admin: admin@example.org')).toBeTruthy();
     expect(screen.getByText('fortnite.com')).toBeTruthy();
@@ -1607,9 +1627,44 @@ test.each(['android', 'ios'])(
     });
     const skippedCards = screen.getByTestId('import-history-skipped-cards-19');
     expect(skippedCards).toBeTruthy();
-    expect(screen.getByText('Battle Royale Duos Cash Cup')).toBeTruthy();
-    expect(screen.getByText('Kennung: epic:warning-cup:round-2')).toBeTruthy();
-    expect(screen.getByText('Prüfgrund: Zuordnung manuell prüfen')).toBeTruthy();
+    expect(skippedCards.props.accessibilityLabel).toBeUndefined();
+    const title = screen.getByTestId('import-history-skipped-card-title-19-0');
+    const identifier = screen.getByTestId('import-history-skipped-card-id-19-0');
+    const reason = screen.getByTestId('import-history-skipped-card-reason-19-0');
+    expect(title.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Titel: Battle Royale Duos Cash Cup',
+      allowFontScaling: true,
+      children: 'Battle Royale Duos Cash Cup',
+    });
+    expect(identifier.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Kennung: epic:warning-cup:round-2',
+      allowFontScaling: true,
+      children: ['Kennung: ', 'epic:warning-cup:round-2'],
+    });
+    expect(reason.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Prüfgrund: Zuordnung manuell prüfen',
+      allowFontScaling: true,
+      children: ['Prüfgrund: ', 'Zuordnung manuell prüfen'],
+    });
+    expect(title.parent).toBe(identifier.parent);
+    expect(identifier.parent).toBe(reason.parent);
+    expect(title.parent?.props.accessible).not.toBe(true);
+    expect(title.parent?.children.indexOf(title)).toBeLessThan(
+      title.parent?.children.indexOf(identifier) ?? -1,
+    );
+    expect(identifier.parent?.children.indexOf(identifier)).toBeLessThan(
+      identifier.parent?.children.indexOf(reason) ?? -1,
+    );
+    for (const detail of [title, identifier, reason]) {
+      expect(detail.props.numberOfLines).toBeUndefined();
+      expect(StyleSheet.flatten(detail.props.style).flexShrink).toBe(1);
+    }
   },
 );
 
