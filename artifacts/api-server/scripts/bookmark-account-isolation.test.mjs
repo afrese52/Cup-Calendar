@@ -1282,6 +1282,78 @@ test("RLS blockiert Upserts auf vorhandene Favoriten eines fremden Kontos", asyn
   });
 });
 
+test("direkte Favoritenänderungen können Revision und Serverzeit nicht vortäuschen", async () => {
+  await withTestAccounts(async (account) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `server-managed-revision-${randomUUID()}`;
+    const forgedTimestamp = new Date(0).toISOString();
+    const readState = () => admin
+      .from("user_event_bookmarks")
+      .select("is_favorite, revision, updated_at")
+      .eq("user_id", account.id)
+      .eq("event_id", eventId)
+      .single();
+
+    const inserted = await account.client
+      .from("user_event_bookmarks")
+      .insert({
+        user_id: account.id,
+        event_id: eventId,
+        is_favorite: true,
+        updated_at: forgedTimestamp,
+        revision: 900,
+      });
+    assert.ifError(inserted.error);
+
+    const afterInsert = await readState();
+    assert.ifError(afterInsert.error);
+    assert.equal(Number(afterInsert.data?.revision), 1);
+    assert.equal(afterInsert.data?.is_favorite, true);
+    assert.ok(
+      Date.parse(afterInsert.data?.updated_at ?? "") > Date.parse(forgedTimestamp),
+      "Ein direkter INSERT muss den serverseitigen Zeitstempel verwenden.",
+    );
+
+    const directUpdate = await account.client
+      .from("user_event_bookmarks")
+      .update({
+        is_favorite: false,
+        updated_at: forgedTimestamp,
+        revision: 900,
+      })
+      .eq("user_id", account.id)
+      .eq("event_id", eventId);
+    assert.ifError(directUpdate.error);
+
+    const afterDirectUpdate = await readState();
+    assert.ifError(afterDirectUpdate.error);
+    assert.equal(Number(afterDirectUpdate.data?.revision), 2);
+    assert.equal(afterDirectUpdate.data?.is_favorite, false);
+    assert.ok(
+      Date.parse(afterDirectUpdate.data?.updated_at ?? "") > Date.parse(forgedTimestamp),
+      "Ein direkter UPDATE muss Revision und Zeitstempel serverseitig vergeben lassen.",
+    );
+
+    const synced = await account.client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: true,
+      p_updated_at: forgedTimestamp,
+    });
+    assert.ifError(synced.error);
+
+    const afterRpc = await readState();
+    assert.ifError(afterRpc.error);
+    assert.equal(Number(afterRpc.data?.revision), 3);
+    assert.equal(afterRpc.data?.is_favorite, true);
+    assert.ok(
+      Date.parse(afterRpc.data?.updated_at ?? "") > Date.parse(forgedTimestamp),
+      "Der unterstützte RPC muss ebenfalls den serverseitigen Zeitstempel nutzen.",
+    );
+  });
+});
+
 test("gleichzeitige RPC-Aufrufe erhöhen die Revision atomar und behalten den zuletzt angenommenen Status", async () => {
   await withTestAccounts(async (accountA) => {
     const secondDevice = createClient(supabaseUrl, anonKey, {

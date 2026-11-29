@@ -520,6 +520,38 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
     RESET ROLE;
   `);
 
+  psql(`
+    SET ROLE authenticated;
+    SET request.jwt.claim.sub = '${accountId}';
+    UPDATE public.user_event_bookmarks
+    SET is_favorite = FALSE,
+        updated_at = '1900-01-01 00:00:00+00'::timestamptz,
+        revision = 900
+    WHERE user_id = '${accountId}' AND event_id = 'fresh-database-event';
+    RESET ROLE;
+  `);
+  assert.equal(
+    psql(`
+      SELECT is_favorite::text || ':' || revision::text || ':'
+        || (updated_at > '1900-01-01 00:00:00+00'::timestamptz)::text
+      FROM public.user_event_bookmarks
+      WHERE user_id = '${accountId}' AND event_id = 'fresh-database-event';
+    `),
+    "false:2:true",
+    "Ein direkter Tabellen-UPDATE darf die Revision oder den Zeitstempel nicht vortäuschen.",
+  );
+
+  psql(`
+    SET ROLE authenticated;
+    SET request.jwt.claim.sub = '${accountId}';
+    SELECT public.sync_user_event_bookmark(
+      'fresh-database-event',
+      TRUE,
+      '1900-01-01 00:00:00+00'::timestamptz
+    );
+    RESET ROLE;
+  `);
+
   assert.equal(
     psql(`
       SELECT NOT has_table_privilege('anon', 'public.user_event_bookmarks', 'SELECT')
@@ -648,8 +680,8 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
       SELECT user_id::text || ':' || event_id || ':' || is_favorite::text || ':' || revision::text
       FROM public.user_event_bookmarks;
     `),
-    `${accountId}:fresh-database-event:true:1`,
-    "Die Favoriten-RPC muss auf dem frisch angelegten Schema funktionieren.",
+    `${accountId}:fresh-database-event:true:3`,
+    "Direkte Tabellenänderungen dürfen die Revision nicht fälschen, und die Favoriten-RPC muss weiter korrekt hochzählen.",
   );
 
   console.info(`Erfolgreich angewendet: ${migrationFiles.join(", ")}`);
