@@ -117,10 +117,27 @@ for (const { testId, placement } of availabilityCtas) {
     await act(async () => cta.click());
 
     assert.deepEqual(trackedEvents, [
-      ['availability_cta_click', { placement }],
+      ['availability_cta_click', { placement, destination: 'availability_status' }],
     ]);
   });
 }
+
+test('Store-Öffnungen melden Plattform und Platzierung getrennt vom Statusklick', async () => {
+  const { trackStoreOpenClick } = await vite.ssrLoadModule('/src/lib/analytics.ts');
+
+  for (const [platform, placement] of [
+    ['android', 'header'],
+    ['ios', 'calendar_app_topic'],
+  ]) {
+    trackedEvents.length = 0;
+    trackStoreOpenClick(platform, placement);
+
+    assert.deepEqual(trackedEvents, [
+      ['availability_cta_click', { placement, destination: 'store', platform }],
+      ['store_open_click', { platform, placement }],
+    ]);
+  }
+});
 
 test('Bereichsansichten vor dem Klick bleiben ohne CTA-Zuordnung', async () => {
   autoIntersect = false;

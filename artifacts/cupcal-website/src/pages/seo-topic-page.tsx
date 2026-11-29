@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarDays, Clock3, Download, Filter } from 'lucide-react';
-import { trackEvent, trackTopicNavigationClick } from '../lib/analytics';
+import { trackEvent, trackStoreOpenClick, trackTopicNavigationClick } from '../lib/analytics';
 import { seoTopicPages, type SeoTopicPage } from '../content/seo-pages';
 
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
@@ -89,10 +89,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="link-topic-google-play"
-                  onClick={() => trackEvent('availability_cta_click', {
-                    placement: 'calendar_app_topic',
-                    platform: 'android',
-                  })}
+                  onClick={() => trackStoreOpenClick('android', 'calendar_app_topic')}
                 >
                   <Download aria-hidden="true" /> Android bei Google Play herunterladen <ArrowRight aria-hidden="true" />
                 </a>
@@ -104,10 +101,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="link-topic-app-store"
-                  onClick={() => trackEvent('availability_cta_click', {
-                    placement: 'calendar_app_topic',
-                    platform: 'ios',
-                  })}
+                  onClick={() => trackStoreOpenClick('ios', 'calendar_app_topic')}
                 >
                   <Download aria-hidden="true" /> CupCal im App Store laden <ArrowRight aria-hidden="true" />
                 </a>

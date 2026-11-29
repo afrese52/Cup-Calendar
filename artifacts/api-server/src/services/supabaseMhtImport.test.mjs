@@ -368,15 +368,38 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
     if (request.url?.startsWith("/rest/v1/fortnite_events")) {
       const url = new URL(request.url, "http://supabase.test");
       const tournamentTypeFilter = url.searchParams.get("tournament_type");
+      const regionFilter = url.searchParams.get("region")?.replace(/^eq\./, "");
       if (tournamentTypeFilter) {
         const requestedType = tournamentTypeFilter.replace(/^eq\./, "");
         requestedTypes.push(requestedType);
-        response.end(JSON.stringify(
-          storedRows.filter((row) => row.tournament_type === requestedType),
-        ));
-        return;
       }
-      response.end(JSON.stringify(storedRows));
+      const parseTimeFilter = (filter) => {
+        if (!filter) return null;
+        const separator = filter.indexOf(".");
+        if (separator < 0) return null;
+        return {
+          operator: filter.slice(0, separator),
+          timestamp: Date.parse(filter.slice(separator + 1)),
+        };
+      };
+      const endTimeFilter = parseTimeFilter(url.searchParams.get("end_time"));
+      const startTimeFilter = parseTimeFilter(url.searchParams.get("start_time"));
+      const matchingRows = storedRows.filter((row) => {
+        if (tournamentTypeFilter && row.tournament_type !== tournamentTypeFilter.replace(/^eq\./, "")) {
+          return false;
+        }
+        if (regionFilter && row.region !== regionFilter) return false;
+        if (endTimeFilter) {
+          const eventEndTime = Date.parse(row.end_time);
+          if (endTimeFilter.operator === "gte" && eventEndTime < endTimeFilter.timestamp) return false;
+          if (endTimeFilter.operator === "gt" && eventEndTime <= endTimeFilter.timestamp) return false;
+        }
+        if (startTimeFilter?.operator === "lte" && Date.parse(row.start_time) > startTimeFilter.timestamp) {
+          return false;
+        }
+        return true;
+      });
+      response.end(JSON.stringify(matchingRows));
       return;
     }
     response.statusCode = 404;
@@ -429,7 +452,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
 
     for (const tournamentType of expectedTypes) {
       const response = await fetch(
-        `${apiUrl}/v1/events?tournament_type=${encodeURIComponent(tournamentType)}`,
+        `${apiUrl}/v1/events?tournament_type=${encodeURIComponent(tournamentType)}&from=1900-01-01T00%3A00%3A00.000Z&to=2100-01-01T00%3A00%3A00.000Z`,
       );
       const result = await response.json();
       const expectedRows = storedRows.filter((row) => row.tournament_type === tournamentType);
@@ -447,7 +470,35 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
     }
     assert.deepEqual(requestedTypes, expectedTypes);
 
-    const allTypesResponse = await fetch(`${apiUrl}/v1/events?tournament_type=ALL`);
+    const selectedEvent = storedRows.find((row) => row.tournament_type && row.region && row.start_time);
+    assert.ok(selectedEvent, "Das Fixture enthält einen Termin mit Turnierart, Region und Startzeit.");
+    const combinedTime = new Date(selectedEvent.start_time).toISOString();
+    const combinedQuery = new URLSearchParams({
+      tournament_type: selectedEvent.tournament_type,
+      region: selectedEvent.region,
+      from: combinedTime,
+      to: combinedTime,
+    });
+    const combinedResponse = await fetch(`${apiUrl}/v1/events?${combinedQuery}`);
+    const combinedResult = await combinedResponse.json();
+    const expectedCombinedRows = storedRows.filter((row) => (
+      row.tournament_type === selectedEvent.tournament_type
+      && row.region === selectedEvent.region
+      && Date.parse(row.end_time) >= Date.parse(combinedTime)
+      && Date.parse(row.start_time) <= Date.parse(combinedTime)
+    ));
+    assert.equal(combinedResponse.status, 200, JSON.stringify(combinedResult));
+    assert.ok(expectedCombinedRows.length > 0, "Der kombinierte Filter enthält mindestens den ausgewählten Termin.");
+    assert.deepEqual(
+      combinedResult.data.map((row) => row.id).sort(),
+      expectedCombinedRows.map((row) => row.id).sort(),
+      "Alle zurückgegebenen Termine erfüllen Turnierart, Region und beide Zeitgrenzen.",
+    );
+    assert.equal(requestedTypes.at(-1), selectedEvent.tournament_type);
+
+    const allTypesResponse = await fetch(
+      `${apiUrl}/v1/events?tournament_type=ALL&from=1900-01-01T00%3A00%3A00.000Z&to=2100-01-01T00%3A00%3A00.000Z`,
+    );
     const allTypesResult = await allTypesResponse.json();
     assert.equal(allTypesResponse.status, 200, JSON.stringify(allTypesResult));
     assert.deepEqual(
@@ -456,6 +507,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
       "Der gültige Filter ALL lässt weiterhin alle importierten Termine durch.",
     );
 
+    const requestedTypesBeforeInvalid = [...requestedTypes];
     for (const invalidType of ["CashCup", "Unbekannter Cup"]) {
       const response = await fetch(
         `${apiUrl}/v1/events?tournament_type=${encodeURIComponent(invalidType)}`,
@@ -469,7 +521,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
     }
     assert.deepEqual(
       requestedTypes,
-      expectedTypes,
+      requestedTypesBeforeInvalid,
       "Ungültige Turnierarten werden zurückgewiesen, bevor Supabase abgefragt wird.",
     );
   } finally {
