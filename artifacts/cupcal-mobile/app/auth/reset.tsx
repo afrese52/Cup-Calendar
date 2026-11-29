@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   type TextInstance,
+  type TextInputInstance,
   View,
 } from 'react-native';
 import * as ReactNative from 'react-native';
@@ -29,6 +30,8 @@ import {
   saveNewPassword,
   supabase,
 } from '@/services/supabase';
+
+type PasswordSelection = { start: number; end: number };
 
 const getPasswordValidationError = (password: string, confirmPassword: string) => {
   if (!password && !confirmPassword) {
@@ -100,6 +103,16 @@ export default function ResetPasswordScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isConfirmPasswordVisible, setIsConfirmPasswordVisible] = useState(false);
+  const passwordInputRef = useRef<TextInputInstance>(null);
+  const confirmPasswordInputRef = useRef<TextInputInstance>(null);
+  const passwordSelectionRef = useRef<PasswordSelection>({ start: 0, end: 0 });
+  const confirmPasswordSelectionRef = useRef<PasswordSelection>({ start: 0, end: 0 });
+  const [passwordSelection, setPasswordSelection] = useState<PasswordSelection>({ start: 0, end: 0 });
+  const [confirmPasswordSelection, setConfirmPasswordSelection] = useState<PasswordSelection>({ start: 0, end: 0 });
+  const passwordInputFocusedRef = useRef(false);
+  const confirmPasswordInputFocusedRef = useRef(false);
+  const restorePasswordFocusRef = useRef(false);
+  const restoreConfirmPasswordFocusRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const isSavingRef = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
@@ -356,6 +369,30 @@ export default function ResetPasswordScreen() {
     );
   };
 
+  const togglePasswordVisibility = () => {
+    setIsPasswordVisible((visible) => !visible);
+    if (!restorePasswordFocusRef.current) return;
+    restorePasswordFocusRef.current = false;
+    requestAnimationFrame(() => {
+      const input = passwordInputRef.current;
+      if (!input) return;
+      TextInput.State.focusTextInput(input.getNativeRef());
+      input.setSelection?.(passwordSelectionRef.current.start, passwordSelectionRef.current.end);
+    });
+  };
+
+  const toggleConfirmPasswordVisibility = () => {
+    setIsConfirmPasswordVisible((visible) => !visible);
+    if (!restoreConfirmPasswordFocusRef.current) return;
+    restoreConfirmPasswordFocusRef.current = false;
+    requestAnimationFrame(() => {
+      const input = confirmPasswordInputRef.current;
+      if (!input) return;
+      TextInput.State.focusTextInput(input.getNativeRef());
+      input.setSelection?.(confirmPasswordSelectionRef.current.start, confirmPasswordSelectionRef.current.end);
+    });
+  };
+
   const returnFromReset = async () => {
     if (!isSaved) {
       router.replace('/(tabs)/settings?authMode=forgot-password&focusAccount=true');
@@ -429,6 +466,7 @@ export default function ResetPasswordScreen() {
             </Text>
             <View style={[styles.inputRow, { backgroundColor: colors.input, borderColor: colors.border }]}>
               <TextInput
+                ref={passwordInputRef}
                 accessibilityLabel="Neues Passwort"
                 testID="reset-password-input"
                 autoCapitalize="none"
@@ -438,10 +476,21 @@ export default function ResetPasswordScreen() {
                 returnKeyType="next"
                 secureTextEntry={!isPasswordVisible}
                 selectionColor={colors.primary}
+                selection={passwordSelection}
+                onSelectionChange={({ nativeEvent }) => {
+                  passwordSelectionRef.current = nativeEvent.selection;
+                  setPasswordSelection(nativeEvent.selection);
+                }}
                 textContentType="newPassword"
                 value={password}
                 editable={!isSaving}
                 onChangeText={updatePassword}
+                onFocus={() => {
+                  passwordInputFocusedRef.current = true;
+                }}
+                onBlur={() => {
+                  passwordInputFocusedRef.current = false;
+                }}
                 style={[styles.input, { color: colors.foreground }]}
               />
               <Pressable
@@ -449,7 +498,10 @@ export default function ResetPasswordScreen() {
                 accessibilityLabel={isPasswordVisible ? 'Neues Passwort verbergen' : 'Neues Passwort anzeigen'}
                 accessibilityState={{ checked: isPasswordVisible }}
                 testID="reset-password-visibility-toggle"
-                onPress={() => setIsPasswordVisible((visible) => !visible)}
+                onPressIn={() => {
+                  restorePasswordFocusRef.current = passwordInputFocusedRef.current;
+                }}
+                onPress={togglePasswordVisibility}
                 style={styles.visibilityToggle}
               >
                 <Feather name={isPasswordVisible ? 'eye-off' : 'eye'} size={20} color={colors.mutedForeground} />
@@ -457,6 +509,7 @@ export default function ResetPasswordScreen() {
             </View>
             <View style={[styles.inputRow, { backgroundColor: colors.input, borderColor: colors.border }]}>
               <TextInput
+                ref={confirmPasswordInputRef}
                 accessibilityLabel="Neues Passwort bestätigen"
                 testID="reset-password-confirm-input"
                 autoCapitalize="none"
@@ -466,11 +519,22 @@ export default function ResetPasswordScreen() {
                 returnKeyType="done"
                 secureTextEntry={!isConfirmPasswordVisible}
                 selectionColor={colors.primary}
+                selection={confirmPasswordSelection}
+                onSelectionChange={({ nativeEvent }) => {
+                  confirmPasswordSelectionRef.current = nativeEvent.selection;
+                  setConfirmPasswordSelection(nativeEvent.selection);
+                }}
                 textContentType="newPassword"
                 value={confirmPassword}
                 editable={!isSaving}
                 onChangeText={updateConfirmPassword}
                 onSubmitEditing={() => void submitNewPassword()}
+                onFocus={() => {
+                  confirmPasswordInputFocusedRef.current = true;
+                }}
+                onBlur={() => {
+                  confirmPasswordInputFocusedRef.current = false;
+                }}
                 style={[styles.input, { color: colors.foreground }]}
               />
               <Pressable
@@ -480,7 +544,10 @@ export default function ResetPasswordScreen() {
                 }
                 accessibilityState={{ checked: isConfirmPasswordVisible }}
                 testID="reset-password-confirm-visibility-toggle"
-                onPress={() => setIsConfirmPasswordVisible((visible) => !visible)}
+                onPressIn={() => {
+                  restoreConfirmPasswordFocusRef.current = confirmPasswordInputFocusedRef.current;
+                }}
+                onPress={toggleConfirmPasswordVisibility}
                 style={styles.visibilityToggle}
               >
                 <Feather name={isConfirmPasswordVisible ? 'eye-off' : 'eye'} size={20} color={colors.mutedForeground} />

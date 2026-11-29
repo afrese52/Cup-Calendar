@@ -438,6 +438,69 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'behält bei langen Passwörtern auf %s Cursorposition und aktives Feld beim Einblenden',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const focusTextInputSpy = jest
+      .spyOn(ReactNative.TextInput.State, 'focusTextInput')
+      .mockImplementation(() => {});
+    const longPassword = `CupCal-${'LangUndSicher-123'.repeat(8)}-Ende!`;
+    const selection = { start: 84, end: 84 };
+
+    try {
+      const view = await render(<ResetPasswordScreen />);
+      await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+
+      const passwordInput = view.getByTestId('reset-password-input');
+      await fireEvent.changeText(passwordInput, longPassword);
+      await fireEvent(passwordInput, 'focus');
+      await fireEvent(passwordInput, 'selectionChange', { nativeEvent: { selection } });
+      const passwordToggle = view.getByTestId('reset-password-visibility-toggle');
+      await fireEvent(passwordToggle, 'pressIn');
+      await fireEvent(passwordInput, 'blur');
+      await fireEvent.press(passwordToggle);
+
+      await waitFor(() => expect(view.getByTestId('reset-password-input').props.secureTextEntry).toBe(false));
+      await waitFor(() => expect(focusTextInputSpy).toHaveBeenCalledTimes(1));
+      expect(view.getByTestId('reset-password-input').props.value).toBe(longPassword);
+      expect(view.getByTestId('reset-password-input').props.selection).toEqual(selection);
+      const continuedPassword = `${longPassword.slice(0, selection.start)}X${longPassword.slice(selection.end)}`;
+      const continuedSelection = { start: selection.start + 1, end: selection.start + 1 };
+      await fireEvent.changeText(view.getByTestId('reset-password-input'), continuedPassword);
+      await fireEvent(view.getByTestId('reset-password-input'), 'selectionChange', {
+        nativeEvent: { selection: continuedSelection },
+      });
+      expect(view.getByTestId('reset-password-input').props.value).toBe(continuedPassword);
+      expect(view.getByTestId('reset-password-input').props.selection).toEqual(continuedSelection);
+
+      const confirmInput = view.getByTestId('reset-password-confirm-input');
+      await fireEvent.changeText(confirmInput, longPassword);
+      await fireEvent(confirmInput, 'focus');
+      await fireEvent(confirmInput, 'selectionChange', { nativeEvent: { selection } });
+      const confirmToggle = view.getByTestId('reset-password-confirm-visibility-toggle');
+      await fireEvent(confirmToggle, 'pressIn');
+      await fireEvent(confirmInput, 'blur');
+      await fireEvent.press(confirmToggle);
+
+      await waitFor(() => expect(view.getByTestId('reset-password-confirm-input').props.secureTextEntry).toBe(false));
+      await waitFor(() => expect(focusTextInputSpy).toHaveBeenCalledTimes(2));
+      expect(view.getByTestId('reset-password-confirm-input').props.value).toBe(longPassword);
+      expect(view.getByTestId('reset-password-confirm-input').props.selection).toEqual(selection);
+      await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), continuedPassword);
+      await fireEvent(view.getByTestId('reset-password-confirm-input'), 'selectionChange', {
+        nativeEvent: { selection: continuedSelection },
+      });
+      expect(view.getByTestId('reset-password-confirm-input').props.value).toBe(continuedPassword);
+      expect(view.getByTestId('reset-password-confirm-input').props.selection).toEqual(continuedSelection);
+    } finally {
+      focusTextInputSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('vergleicht Passwörter nach dem Sichtbar-Schalten weiterhin vor dem Speichern', async () => {
   mockSaveNewPassword.mockResolvedValue(undefined);
   const view = await render(<ResetPasswordScreen />);
