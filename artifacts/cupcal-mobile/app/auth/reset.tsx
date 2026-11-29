@@ -53,6 +53,23 @@ const isPasswordValidationError = (message: string | null) =>
 const isWeakPasswordError = (message: string | null) =>
   message === 'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.';
 
+const getPasswordErrorAfterChange = (
+  currentMessage: string | null,
+  nextPassword: string,
+  nextConfirmPassword: string,
+  changedField: 'password' | 'confirmation',
+) => {
+  if (isPasswordValidationError(currentMessage)) {
+    return getPasswordValidationError(nextPassword, nextConfirmPassword);
+  }
+
+  if (isWeakPasswordError(currentMessage) && changedField === 'password') {
+    return getPasswordValidationError(nextPassword, nextConfirmPassword);
+  }
+
+  return currentMessage;
+};
+
 const PASSWORD_RESET_SUCCESS_ANNOUNCEMENT =
   'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.';
 
@@ -359,9 +376,7 @@ export default function ResetPasswordScreen() {
     if (isSavingRef.current) return;
     setPassword(nextPassword);
     setErrorMessage((currentMessage) =>
-      isPasswordValidationError(currentMessage) || isWeakPasswordError(currentMessage)
-        ? getPasswordValidationError(nextPassword, confirmPassword)
-        : currentMessage,
+      getPasswordErrorAfterChange(currentMessage, nextPassword, confirmPassword, 'password'),
     );
   };
 
@@ -369,9 +384,7 @@ export default function ResetPasswordScreen() {
     if (isSavingRef.current) return;
     setConfirmPassword(nextConfirmPassword);
     setErrorMessage((currentMessage) =>
-      isPasswordValidationError(currentMessage)
-        ? getPasswordValidationError(password, nextConfirmPassword)
-        : currentMessage,
+      getPasswordErrorAfterChange(currentMessage, password, nextConfirmPassword, 'confirmation'),
     );
   };
 
