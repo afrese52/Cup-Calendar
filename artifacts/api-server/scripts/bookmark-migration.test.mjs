@@ -560,6 +560,53 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
     "Ein erneuter Turnierimport darf den gespeicherten Favoritenstatus nicht verändern.",
   );
 
+  const unfavoritedStateBeforeEventRefresh = psql(`
+    SELECT is_favorite::text || ':' || updated_at::text || ':' || revision::text
+    FROM public.user_event_bookmarks
+    WHERE user_id = '${otherAccountId}' AND event_id = 'legacy-event-two';
+  `, legacyDatabase);
+  assert.ok(
+    unfavoritedStateBeforeEventRefresh.startsWith("false:"),
+    "Der Legacy-Test braucht vor dem Reimport einen ausdrücklich abgewählten Favoriten.",
+  );
+
+  psql(`
+    DELETE FROM public.fortnite_events
+    WHERE id = 'legacy-event-two';
+  `, legacyDatabase);
+  assert.equal(
+    psql(`
+      SELECT count(*)::text
+      FROM public.user_event_bookmarks
+      WHERE user_id = '${otherAccountId}' AND event_id = 'legacy-event-two';
+    `, legacyDatabase),
+    "1",
+    "Das Entfernen des Turniers darf den gespeicherten false-Status nicht löschen.",
+  );
+
+  psql(`
+    INSERT INTO public.fortnite_events (id, title)
+    VALUES ('legacy-event-two', 'Erneut importiertes abgewähltes Turnier');
+  `, legacyDatabase);
+  assert.equal(
+    psql(`
+      SELECT title
+      FROM public.fortnite_events
+      WHERE id = 'legacy-event-two';
+    `, legacyDatabase),
+    "Erneut importiertes abgewähltes Turnier",
+    "Das abgewählte Turnier muss mit derselben ID erneut angelegt worden sein.",
+  );
+  assert.equal(
+    psql(`
+      SELECT is_favorite::text || ':' || updated_at::text || ':' || revision::text
+      FROM public.user_event_bookmarks
+      WHERE user_id = '${otherAccountId}' AND event_id = 'legacy-event-two';
+    `, legacyDatabase),
+    unfavoritedStateBeforeEventRefresh,
+    "Der Reimport darf den gespeicherten false-Status, Zeitstempel oder Revision nicht verändern.",
+  );
+
   assert.equal(
     psql(`
       DELETE FROM auth.users
