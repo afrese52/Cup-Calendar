@@ -225,6 +225,52 @@ test("erhält zusammengesetzte und kombinierte Akzente im CSV unverändert", () 
   assert.ok(rows.every((row) => row.length === 9), "jede CSV-Zeile hat neun Spalten");
 });
 
+test("hält Zeilenumbrüche im Suchbegriff innerhalb eines CSV-Feldes", () => {
+  const query = 'fortnite\nmeisterschaft\r\n"Finale"; live';
+  const nextQuery = "cupcal kalender nächstes Jahr";
+  const csv = buildSearchConsoleCsv([
+    reportItem([{
+      query,
+      currentClicks: 7,
+      currentImpressions: 41,
+      currentPosition: 3.5,
+      comparisonClicks: 2,
+      comparisonImpressions: 15,
+      comparisonPosition: 5.2,
+      status: "both",
+    }], "https://cupcal.af-software.app/", "https://cupcal.af-software.app/"),
+    reportItem([{
+      query: nextQuery,
+      currentClicks: 4,
+      currentImpressions: 20,
+      currentPosition: 6,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "new",
+    }]),
+  ], periods);
+  const [headers, ...rows] = parseGermanCsv(csv);
+  const queryRows = rows.filter((row) => row[2] === query);
+  const followingRow = rows.find((row) => row[2] === nextQuery);
+
+  assert.ok(csv.includes(`;"${query.replaceAll('"', '""')}"`));
+  assert.equal(headers.length, 9);
+  assert.equal(queryRows.length, 2, "der mehrzeilige Suchbegriff bleibt je Zeitraum ein Feld");
+  assert.ok(queryRows.every((row) => row.length === 9), "beide Zeitraumzeilen behalten neun Spalten");
+  assert.deepEqual(queryRows.map((row) => [row[3], row[4], row[5]]), [
+    ["7", "41", "3.5"],
+    ["2", "15", "5.2"],
+  ]);
+  assert.ok(followingRow, "der folgende Bericht bleibt als eigene Zeile erhalten");
+  assert.equal(followingRow.length, 9);
+  assert.equal(followingRow[0], "https://cupcal.af-software.app/turnierkalender-app/");
+  assert.equal(followingRow[3], "4");
+  assert.equal(followingRow[4], "20");
+  assert.equal(followingRow[5], "6");
+  assert.ok(rows.every((row) => row.length === 9), "jede importierte Berichtszeile hat neun Spalten");
+});
+
 test("exportiert übereinstimmende und abweichende Canonical-Adressen", () => {
   const matchingCanonical = "https://cupcal.af-software.app/";
   const mismatchedReport = reportItem(
