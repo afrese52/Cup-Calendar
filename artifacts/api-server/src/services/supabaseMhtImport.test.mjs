@@ -846,11 +846,24 @@ test("zeigt Turnierartkorrekturen vorab und speichert nur den geprüften Feldwec
     if (request.url?.startsWith("/rest/v1/fortnite_events")) {
       const url = new URL(request.url, "http://supabase.test");
       if (request.method === "GET") {
+        const requestedId = url.searchParams.get("id");
+        const titleFilter = url.searchParams.get("title");
+        const titlePattern = titleFilter?.replace(/^ilike\./i, "");
+        const titleSearch = titlePattern
+          ?.replace(/^%|%$/g, "")
+          .replace(/\\([\\%_])/g, "$1");
+        const matchesId = requestedId === `eq.${storedEvent.id}`;
+        const matchesTitle = Boolean(
+          titleSearch
+          && storedEvent.title.toLowerCase().includes(titleSearch.toLowerCase()),
+        );
         response.end(JSON.stringify(
-          url.searchParams.get("id") === `eq.${storedEvent.id}`
+          matchesId || matchesTitle
             ? [{
                 id: storedEvent.id,
                 title: storedEvent.title,
+                region: storedEvent.region,
+                start_time: storedEvent.start_time,
                 tournament_type: storedEvent.tournament_type,
               }]
             : [],
@@ -885,6 +898,40 @@ test("zeigt Turnierartkorrekturen vorab und speichert nur den geprüften Feldwec
       Authorization: "Bearer valid-type-correction-token",
       "Content-Type": "application/json",
     };
+    const searchUrl = `${baseUrl}/search`;
+    const titleSearchResponse = await fetch(`${searchUrl}?q=Community`, { headers });
+    assert.equal(titleSearchResponse.status, 200);
+    assert.equal(titleSearchResponse.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await titleSearchResponse.json(), {
+      events: [{
+        id: storedEvent.id,
+        title: storedEvent.title,
+        region: storedEvent.region,
+        startTime: storedEvent.start_time,
+        tournamentType: "FNCS",
+      }],
+    });
+
+    const idSearchResponse = await fetch(`${searchUrl}?q=${encodeURIComponent(storedEvent.id)}`, { headers });
+    assert.equal(idSearchResponse.status, 200);
+    assert.deepEqual(await idSearchResponse.json(), {
+      events: [{
+        id: storedEvent.id,
+        title: storedEvent.title,
+        region: storedEvent.region,
+        startTime: storedEvent.start_time,
+        tournamentType: "FNCS",
+      }],
+    });
+
+    const shortSearchResponse = await fetch(`${searchUrl}?q=a`, { headers });
+    assert.equal(shortSearchResponse.status, 400);
+
+    const unauthorizedSearchResponse = await fetch(`${searchUrl}?q=Community`, {
+      headers: { Authorization: "Bearer valid-ordinary-type-correction-token" },
+    });
+    assert.equal(unauthorizedSearchResponse.status, 403);
+
     const previewResponse = await fetch(`${baseUrl}/preview`, {
       method: "POST",
       headers,

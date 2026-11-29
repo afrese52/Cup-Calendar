@@ -28,6 +28,7 @@ import type {
   AccountDeletionConfirmation,
   AccountDeletionRequest,
   AdminImportAccess,
+  AdminTournamentTypeEventSearchResponse,
   EventListResponse,
   GetEventsParams,
   HealthStatus,
@@ -37,9 +38,14 @@ import type {
   MhtImportResult,
   MhtScheduleFile,
   PreviewMhtImportParams,
+  SearchAdminTournamentTypeEventsParams,
   SearchConsoleReportRequest,
   SearchConsoleReportResponse,
-  SearchConsoleStatusResponse
+  SearchConsoleStatusResponse,
+  TournamentTypeCorrectionInput,
+  TournamentTypeCorrectionPreview,
+  TournamentTypeCorrectionPreviewInput,
+  TournamentTypeCorrectionResult
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -379,6 +385,290 @@ export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdm
 
 
 
+
+export const getSearchAdminTournamentTypeEventsUrl = (params: SearchAdminTournamentTypeEventsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/admin/events/tournament-type/search?${stringifiedParams}` : `/api/v1/admin/events/tournament-type/search`
+}
+
+/**
+ * @summary Search stored events for tournament type correction
+ */
+export const searchAdminTournamentTypeEvents = async (params: SearchAdminTournamentTypeEventsParams, options?: Parameters<typeof customFetch>[1]): Promise<AdminTournamentTypeEventSearchResponse> => {
+
+  return customFetch<AdminTournamentTypeEventSearchResponse>(getSearchAdminTournamentTypeEventsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchAdminTournamentTypeEventsQueryKey = (params?: SearchAdminTournamentTypeEventsParams,) => {
+    return [
+    `/api/v1/admin/events/tournament-type/search`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchAdminTournamentTypeEventsQueryOptions = <TData = Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError = ErrorType<void>>(params: SearchAdminTournamentTypeEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchAdminTournamentTypeEventsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>> = ({ signal }) => searchAdminTournamentTypeEvents(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SearchAdminTournamentTypeEventsQueryResult = NonNullable<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>>
+export type SearchAdminTournamentTypeEventsQueryError = ErrorType<void>
+
+
+export function useSearchAdminTournamentTypeEvents<TData = Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError = ErrorType<void>>(
+ params: SearchAdminTournamentTypeEventsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>,
+          TError,
+          Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSearchAdminTournamentTypeEvents<TData = Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError = ErrorType<void>>(
+ params: SearchAdminTournamentTypeEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>,
+          TError,
+          Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSearchAdminTournamentTypeEvents<TData = Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError = ErrorType<void>>(
+ params: SearchAdminTournamentTypeEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Search stored events for tournament type correction
+ */
+
+export function useSearchAdminTournamentTypeEvents<TData = Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError = ErrorType<void>>(
+ params: SearchAdminTournamentTypeEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchAdminTournamentTypeEvents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSearchAdminTournamentTypeEventsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPreviewTournamentTypeCorrectionUrl = () => {
+
+
+
+
+  return `/api/v1/admin/events/tournament-type/preview`
+}
+
+/**
+ * @summary Preview a tournament type correction for a stored event
+ */
+export const previewTournamentTypeCorrection = async (tournamentTypeCorrectionPreviewInput: TournamentTypeCorrectionPreviewInput, options?: Parameters<typeof customFetch>[1]): Promise<TournamentTypeCorrectionPreview> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TournamentTypeCorrectionPreview>(getPreviewTournamentTypeCorrectionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tournamentTypeCorrectionPreviewInput)
+  }
+);}
+
+
+
+
+
+export const getPreviewTournamentTypeCorrectionMutationKey = () => ['previewTournamentTypeCorrection'] as const;
+
+export const getPreviewTournamentTypeCorrectionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewTournamentTypeCorrection>>, TError,PreviewTournamentTypeCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewTournamentTypeCorrection>>, TError,PreviewTournamentTypeCorrectionMutationVariables, TContext> => {
+
+const mutationKey = getPreviewTournamentTypeCorrectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewTournamentTypeCorrection>>, PreviewTournamentTypeCorrectionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewTournamentTypeCorrection(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewTournamentTypeCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof previewTournamentTypeCorrection>>>
+    export type PreviewTournamentTypeCorrectionMutationBody = BodyType<TournamentTypeCorrectionPreviewInput>
+    export type PreviewTournamentTypeCorrectionMutationError = ErrorType<void>
+    export type PreviewTournamentTypeCorrectionMutationVariables = {data: BodyType<TournamentTypeCorrectionPreviewInput>}
+
+    /**
+ * @summary Preview a tournament type correction for a stored event
+ */
+export const usePreviewTournamentTypeCorrection = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewTournamentTypeCorrection>>, TError,PreviewTournamentTypeCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewTournamentTypeCorrection>>,
+        TError,
+        PreviewTournamentTypeCorrectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewTournamentTypeCorrectionMutationOptions(options), queryClient);
+    }
+
+export const getUpdateTournamentTypeCorrectionUrl = () => {
+
+
+
+
+  return `/api/v1/admin/events/tournament-type`
+}
+
+/**
+ * @summary Save a reviewed tournament type correction
+ */
+export const updateTournamentTypeCorrection = async (tournamentTypeCorrectionInput: TournamentTypeCorrectionInput, options?: Parameters<typeof customFetch>[1]): Promise<TournamentTypeCorrectionResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TournamentTypeCorrectionResult>(getUpdateTournamentTypeCorrectionUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(tournamentTypeCorrectionInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateTournamentTypeCorrectionMutationKey = () => ['updateTournamentTypeCorrection'] as const;
+
+export const getUpdateTournamentTypeCorrectionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTournamentTypeCorrection>>, TError,UpdateTournamentTypeCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateTournamentTypeCorrection>>, TError,UpdateTournamentTypeCorrectionMutationVariables, TContext> => {
+
+const mutationKey = getUpdateTournamentTypeCorrectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateTournamentTypeCorrection>>, UpdateTournamentTypeCorrectionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateTournamentTypeCorrection(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateTournamentTypeCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof updateTournamentTypeCorrection>>>
+    export type UpdateTournamentTypeCorrectionMutationBody = BodyType<TournamentTypeCorrectionInput>
+    export type UpdateTournamentTypeCorrectionMutationError = ErrorType<void>
+    export type UpdateTournamentTypeCorrectionMutationVariables = {data: BodyType<TournamentTypeCorrectionInput>}
+
+    /**
+ * @summary Save a reviewed tournament type correction
+ */
+export const useUpdateTournamentTypeCorrection = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTournamentTypeCorrection>>, TError,UpdateTournamentTypeCorrectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateTournamentTypeCorrection>>,
+        TError,
+        UpdateTournamentTypeCorrectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateTournamentTypeCorrectionMutationOptions(options), queryClient);
+    }
 
 export const getPreviewMhtImportUrl = (params?: PreviewMhtImportParams,) => {
   const normalizedParams = new URLSearchParams();

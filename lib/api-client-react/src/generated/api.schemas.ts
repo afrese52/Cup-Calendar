@@ -138,6 +138,61 @@ export interface AdminImportAccess {
   reason: AdminImportAccessReason;
 }
 
+export type TournamentType = typeof TournamentType[keyof typeof TournamentType];
+
+
+export const TournamentType = {
+  FNCS: 'FNCS',
+  Cash_Cup: 'Cash Cup',
+  Ranked_Cup: 'Ranked Cup',
+  Community: 'Community',
+} as const;
+
+export interface AdminTournamentTypeEventSearchResult {
+  id: string;
+  title: string;
+  region: string;
+  startTime: string;
+  tournamentType: TournamentType;
+}
+
+export interface AdminTournamentTypeEventSearchResponse {
+  /** @maxItems 20 */
+  events: AdminTournamentTypeEventSearchResult[];
+}
+
+export interface TournamentTypeCorrectionPreviewInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  eventId: string;
+  tournamentType: TournamentType;
+}
+
+export interface TournamentTypeCorrectionPreview {
+  eventId: string;
+  title: string;
+  previousTournamentType: TournamentType;
+  tournamentType: TournamentType;
+}
+
+export interface TournamentTypeCorrectionInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  eventId: string;
+  expectedTournamentType: TournamentType;
+  tournamentType: TournamentType;
+}
+
+export interface TournamentTypeCorrectionResult {
+  eventId: string;
+  previousTournamentType: TournamentType;
+  tournamentType: TournamentType;
+}
+
 export interface AccountDeletionRequest {
   confirmationToken: string;
   expiresAt: string;
@@ -560,6 +615,15 @@ export const GetEventsTournamentType = {
   Community: 'Community',
   ALL: 'ALL',
 } as const;
+
+export type SearchAdminTournamentTypeEventsParams = {
+/**
+ * Search stored event titles or an exact event ID
+ * @minLength 2
+ * @maxLength 255
+ */
+q: string;
+};
 
 export type PreviewMhtImportParams = {
 /**

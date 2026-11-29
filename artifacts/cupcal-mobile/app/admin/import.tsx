@@ -12,9 +12,11 @@ import { File as ExpoFile } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { TournamentTypeCorrectionPanel } from '@/components/TournamentTypeCorrectionPanel';
 import { useColors } from '@/hooks/useColors';
 import { watchAuthSession } from '@/services/accountAuth';
 import { supabase } from '@/services/supabase';
@@ -462,12 +464,14 @@ export default function AdminImportScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
         contentContainerStyle={[
           styles.content,
           { paddingTop: Platform.OS === 'web' ? 67 : 12, paddingBottom: Platform.OS === 'web' ? 100 : 40 },
         ]}
         showsVerticalScrollIndicator={false}
+        keyboardDismissMode="interactive"
+        bottomOffset={20}
       >
         <Pressable
           accessibilityRole="button"
@@ -527,6 +531,8 @@ export default function AdminImportScreen() {
           </View>
         ) : (
           <>
+            <TournamentTypeCorrectionPanel accessToken={accessToken} />
+
             <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={[styles.uploadIcon, { backgroundColor: colors.accent }]}>
                 <Feather name="file-plus" size={20} color={colors.primary} />
@@ -1030,7 +1036,7 @@ export default function AdminImportScreen() {
             </View>
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
     </SafeAreaView>
   );
 }
