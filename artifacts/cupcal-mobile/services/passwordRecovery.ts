@@ -37,6 +37,11 @@ function getResetUrlParams(url: string): {
   };
 }
 
+function hasOAuthErrorParams(query: URLSearchParams, hash: URLSearchParams): boolean {
+  return ['error', 'error_description', 'error_code']
+    .some((parameter) => query.has(parameter) || hash.has(parameter));
+}
+
 function isPasswordResetRoute(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -179,9 +184,7 @@ export function createPasswordRecovery(
     const isRecoveryType = getParameter('type') === 'recovery';
     const code = getParameter('code');
     const isCupCalReset = getParameter('flow') === passwordResetFlowMarker;
-    const hasLinkError = Boolean(
-      getParameter('error_description') || getParameter('error_code'),
-    );
+    const hasLinkError = hasOAuthErrorParams(query, hash);
     return {
       query,
       hash,
@@ -202,7 +205,7 @@ export function createPasswordRecovery(
     const code = getParameter('code');
     const isCupCalReset = getParameter('flow') === passwordResetFlowMarker;
     const isResetRoute = isPasswordResetRoute(url);
-    const hasLinkError = Boolean(getParameter('error_description') || getParameter('error_code'));
+    const hasLinkError = hasOAuthErrorParams(query, hash);
     if (
       !isCupCalReset
       && !isRecoveryType
@@ -212,8 +215,7 @@ export function createPasswordRecovery(
       return false;
     }
 
-    const linkError = getParameter('error_description') || getParameter('error_code');
-    if (linkError) {
+    if (hasLinkError) {
       throw new Error('Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.');
     }
 
