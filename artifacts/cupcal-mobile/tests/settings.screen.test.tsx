@@ -2373,6 +2373,58 @@ test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgrei
   }
 });
 
+test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: { getItem: jest.Mock };
+  };
+  storageMock.default.getItem.mockImplementation(async (key: unknown) => {
+    const storageKey = String(key);
+    if (storageKey === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      throw new Error('Wartezeit konnte nicht gelesen werden');
+    }
+    return storageMock.__values.get(storageKey) ?? null;
+  });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+
+  const view = await openSettings();
+  jest.useFakeTimers();
+
+  try {
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Die lokale Wartezeit konnte nicht geladen werden. Serverseitige Versandlimits gelten weiterhin.',
+    );
+
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    const button = view.getByTestId('resend-confirmation-button');
+    expect(button.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(button.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+
+    await fireEvent.press(button);
+
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      'test@example.invalid',
+      'cupcal-test://auth/confirm',
+    );
+    expect(await view.findByText(
+      'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+    )).toBeTruthy();
+    await waitFor(() => {
+      expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    });
+  } finally {
+    await act(async () => {
+      view.unmount();
+    });
+    jest.useRealTimers();
+    storageMock.default.getItem.mockImplementation(async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null);
+  }
+});
+
 test('zeigt und sendet im Kontobereich die bereinigte Bestätigungsadresse', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
