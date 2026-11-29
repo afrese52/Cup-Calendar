@@ -114,7 +114,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       .map((key) => [key, process.env[key]]),
   );
   const previousRequire = globalThis.require;
-  let eventDatabaseQueryCount = 0;
+  const databaseOperations = [];
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
@@ -149,9 +149,28 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       response.end(JSON.stringify(user));
       return;
     }
-    if (request.url?.startsWith("/rest/v1/fortnite_events")) {
-      eventDatabaseQueryCount += 1;
-      response.end("[]");
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({
+        method: request.method,
+        path: request.url,
+      });
+      if (request.url.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+        response.end(JSON.stringify([{
+          id: "epic:PreviewAgeCup:PreviewAgeRound",
+          title: "Battle Royale Solo Cash Cup",
+          game_mode: "Battle Royale",
+          game_ruleset: null,
+          tournament_series: null,
+          team_format: "Solo",
+          tournament_type: null,
+          category: null,
+          start_time: null,
+          end_time: null,
+        }]));
+        return;
+      }
+      response.statusCode = 405;
+      response.end(JSON.stringify({ message: "Unexpected database operation" }));
       return;
     }
     response.statusCode = 404;
@@ -256,6 +275,12 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.ok(fresh.result.snapshotAgeMs >= fresh.startedAt - freshSnapshot);
     assert.ok(fresh.result.snapshotAgeMs <= fresh.completedAt - freshSnapshot);
     assert.ok(fresh.result.snapshotAgeMs <= MAX_SNAPSHOT_AGE_MS);
+    assert.equal(fresh.result.updateCount, 1);
+    assert.equal(fresh.result.newCount, 0);
+    assert.equal(
+      fresh.result.events.find((event) => event.id === "epic:PreviewAgeCup:PreviewAgeRound").willUpdate,
+      true,
+    );
 
     const staleDate = new Date(Date.now() - MAX_SNAPSHOT_AGE_MS - 5_000).toUTCString();
     const stale = await preview(staleDate);
@@ -270,7 +295,19 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.equal(timeless.result.snapshotAgeMs, null);
     assert.equal(timeless.result.isSnapshotStale, false);
 
-    const queriesBeforeNonAdminPreview = eventDatabaseQueryCount;
+    assert.equal(databaseOperations.length, 2, "Vorschauen mit importierbaren Terminen prüfen den gespeicherten Kalender.");
+    assert.ok(
+      databaseOperations.every((operation) => operation.method === "GET"),
+      `Die Vorschau darf keine Datenbank-Schreiboperation ausführen: ${JSON.stringify(databaseOperations)}`,
+    );
+    assert.ok(databaseOperations.every((operation) => operation.path.startsWith("/rest/v1/fortnite_events?")));
+    assert.ok(databaseOperations.every((operation) => (
+      new URL(operation.path, fakeSupabaseUrl).searchParams
+        .get("id")
+        ?.includes("epic:PreviewAgeCup:PreviewAgeRound")
+    )));
+
+    const operationsBeforeNonAdminPreview = databaseOperations.length;
     const deniedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -282,9 +319,9 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     const deniedResult = await deniedResponse.json();
     assert.equal(deniedResponse.status, 403, JSON.stringify(deniedResult));
     assert.equal(deniedResult.authorized, false);
-    assert.equal(eventDatabaseQueryCount, queriesBeforeNonAdminPreview);
+    assert.equal(databaseOperations.length, operationsBeforeNonAdminPreview);
 
-    const queriesBeforeAuthOutagePreview = eventDatabaseQueryCount;
+    const operationsBeforeAuthOutagePreview = databaseOperations.length;
     const unavailableResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -298,9 +335,9 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.deepEqual(unavailableResult, {
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
-    assert.equal(eventDatabaseQueryCount, queriesBeforeAuthOutagePreview);
+    assert.equal(databaseOperations.length, operationsBeforeAuthOutagePreview);
 
-    const queriesBeforeAuthDisconnectPreview = eventDatabaseQueryCount;
+    const operationsBeforeAuthDisconnectPreview = databaseOperations.length;
     const disconnectedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -314,7 +351,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.deepEqual(disconnectedResult, {
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
-    assert.equal(eventDatabaseQueryCount, queriesBeforeAuthDisconnectPreview);
+    assert.equal(databaseOperations.length, operationsBeforeAuthDisconnectPreview);
 
     const importAccessUnavailableResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
       headers: {
