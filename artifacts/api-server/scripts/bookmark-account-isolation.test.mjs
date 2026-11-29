@@ -84,11 +84,11 @@ async function withTestAccounts(run) {
   });
   const schema = await admin
     .from("user_event_bookmarks")
-    .select("user_id, event_id, is_favorite, updated_at, revision, realtime_id")
+    .select("user_id, event_id, is_favorite, updated_at, revision")
     .limit(0);
   if (["42703", "PGRST204", "PGRST205"].includes(schema.error?.code)) {
     throw new Error(
-      "Die Bookmark-Tabelle ist nicht aktuell. Führe die Migrationen 0002, 0003 und 0015 aus.",
+      "Die Bookmark-Tabelle ist nicht aktuell. Führe die Migrationen 0002 und 0003 aus.",
     );
   }
   assert.ifError(schema.error);
@@ -833,6 +833,14 @@ test("Realtime-Löschmeldungen verraten keine fremden Favoritendetails", async (
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    const realtimeSchema = await admin
+      .from("user_event_bookmarks")
+      .select("realtime_id")
+      .limit(0);
+    if (["42703", "PGRST204", "PGRST205"].includes(realtimeSchema.error?.code)) {
+      throw new Error("Die sichere Realtime-Löschidentität fehlt. Führe zuerst Migration 0015 aus.");
+    }
+    assert.ifError(realtimeSchema.error);
     const eventId = `foreign-delete-realtime-${randomUUID()}`;
     const seed = await accountA.client.from("user_event_bookmarks").insert({
       user_id: accountA.id,
