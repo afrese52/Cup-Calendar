@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking';
 import { router, usePreventRemove } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   AccessibilityInfo,
   Alert,
   Platform,
@@ -150,7 +151,13 @@ export default function ResetPasswordScreen() {
     };
     updateWait();
     const interval = setInterval(updateWait, 1_000);
-    return () => clearInterval(interval);
+    const appStateSubscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') updateWait();
+    });
+    return () => {
+      clearInterval(interval);
+      appStateSubscription?.remove();
+    };
   }, [retryAvailableAt]);
 
   useEffect(() => {

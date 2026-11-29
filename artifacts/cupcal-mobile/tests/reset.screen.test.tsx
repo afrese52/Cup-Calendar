@@ -2,7 +2,8 @@ import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as ReactNative from 'react-native';
-import { AccessibilityInfo, Alert, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Platform } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 
 const mockSaveNewPassword = jest.fn(async (_password: string) => {});
 const mockSignOut = jest.fn(async (_options: { scope: 'local' }) => ({ error: null as Error | null }));
@@ -883,6 +884,86 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('berechnet die Passwort-Wartezeit nach einer längeren App-Pause neu', async () => {
+  let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+  const appStateSubscription = { remove: jest.fn() };
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    (event, listener) => {
+      if (event === 'change') notifyAppStateChange = listener;
+      return appStateSubscription;
+    },
+  );
+  mockSaveNewPassword
+    .mockReset()
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Too many requests'), {
+        code: 'over_request_rate_limit',
+        status: 429,
+        retryAfter: 45,
+      }),
+    )
+    .mockResolvedValueOnce(undefined);
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  jest.useFakeTimers({ now: Date.now() });
+
+  try {
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+    expect(view.getByTestId('reset-password-retry-countdown').props.children.join('')).toBe(
+      'Du kannst es in 45 Sekunden erneut versuchen.',
+    );
+    expect(notifyAppStateChange).toBeDefined();
+    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+
+    await act(async () => {
+      notifyAppStateChange?.('background');
+      jest.setSystemTime(Date.now() + 17_000);
+      notifyAppStateChange?.('active');
+    });
+
+    expect(view.getByTestId('reset-password-retry-countdown').props.children.join('')).toBe(
+      'Du kannst es in 28 Sekunden erneut versuchen.',
+    );
+    expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      notifyAppStateChange?.('background');
+      jest.setSystemTime(Date.now() + 28_000);
+      notifyAppStateChange?.('active');
+    });
+
+    expect(view.queryByTestId('reset-password-retry-countdown')).toBeNull();
+    expect(view.getByTestId('reset-password-retry-ready').props.children).toBe(
+      'Die Wartezeit ist abgelaufen. Du kannst es jetzt erneut versuchen.',
+    );
+    expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+    expect(await view.findByText('Passwort geändert')).toBeTruthy();
+    expect(mockSaveNewPassword).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => view.unmount());
+    expect(appStateSubscription.remove).toHaveBeenCalled();
+    addAppStateListener.mockRestore();
+    jest.useRealTimers();
+  }
+});
 
 test('hält das Speichern bis zur exakten abgerundeten Ablaufgrenze gesperrt und behält beide Eingaben', async () => {
   mockSaveNewPassword
