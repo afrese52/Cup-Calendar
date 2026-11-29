@@ -3,8 +3,10 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
+import type { SearchConsoleReportItem } from '@workspace/api-client-react';
 import * as Sharing from 'expo-sharing';
 import SearchConsoleScreen from '../app/admin/search-console';
+import { shareSearchConsoleCsv } from '../services/share-search-console-csv';
 
 const mockRouter = { back: jest.fn() };
 const mockFetch = jest.fn<typeof fetch>();
@@ -351,6 +353,91 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
   expect(secondFile!.content).toContain('zweiter Bericht');
   expect(jest.mocked(Sharing.shareAsync).mock.calls[0]?.[0]).toBe(firstFile!.uri);
   expect(jest.mocked(Sharing.shareAsync).mock.calls[1]?.[0]).toBe(secondFile!.uri);
+});
+
+test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten Dateien', async () => {
+  const periods = {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  };
+  const reportFor = (url: string, query: string): SearchConsoleReportItem => ({
+    url,
+    indexing: {
+      verdict: null,
+      coverageState: null,
+      robotsTxtState: null,
+      indexingState: null,
+      lastCrawlTime: null,
+      pageFetchState: null,
+      googleCanonical: null,
+      userCanonical: url,
+      canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+    },
+    performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+    queries: [],
+    queryComparisons: [{
+      query,
+      currentClicks: 1,
+      currentImpressions: 2,
+      currentPosition: 3,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: 'new',
+    }],
+    countries: [],
+    devices: [],
+  });
+  const pendingShares: Array<() => void> = [];
+  const holdShare = () => new Promise<void>((resolve) => pendingShares.push(resolve));
+  const fixedNow = jest.spyOn(Date, 'now').mockReturnValue(1_764_000_000_000);
+  jest.mocked(Sharing.shareAsync)
+    .mockImplementationOnce(holdShare)
+    .mockImplementationOnce(holdShare);
+
+  try {
+    const firstExport = shareSearchConsoleCsv(
+      [reportFor('https://cupcal.af-software.app/erste-seite/', 'erster paralleler Bericht')],
+      periods,
+    );
+    const secondExport = shareSearchConsoleCsv(
+      [reportFor('https://cupcal.af-software.app/zweite-seite/', 'zweiter paralleler Bericht')],
+      periods,
+    );
+    const exports = Promise.all([firstExport, secondExport]);
+
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+
+    const mockFileModule = jest.requireMock('expo-file-system') as {
+      File: jest.Mock & { mock: { results: Array<{ value: { uri: string; content: string } }> } };
+    };
+    const firstFile = mockFileModule.File.mock.results[0]?.value;
+    const secondFile = mockFileModule.File.mock.results[1]?.value;
+    expect(firstFile).toBeDefined();
+    expect(secondFile).toBeDefined();
+    expect(firstFile!.uri).not.toBe(secondFile!.uri);
+
+    const firstContents = firstFile!.content;
+    const secondContents = secondFile!.content;
+    expect(firstContents).toContain('erste-seite');
+    expect(firstContents).toContain('erster paralleler Bericht');
+    expect(secondContents).toContain('zweite-seite');
+    expect(secondContents).toContain('zweiter paralleler Bericht');
+    expect(jest.mocked(Sharing.shareAsync).mock.calls.map(([uri]) => uri).sort()).toEqual(
+      [firstFile!.uri, secondFile!.uri].sort(),
+    );
+
+    pendingShares.forEach((resolve) => resolve());
+    await exports;
+
+    expect(firstFile!.content).toBe(firstContents);
+    expect(secondFile!.content).toBe(secondContents);
+  } finally {
+    pendingShares.forEach((resolve) => resolve());
+    fixedNow.mockRestore();
+  }
 });
 
 test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
