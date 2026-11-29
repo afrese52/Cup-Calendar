@@ -2373,6 +2373,59 @@ test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgrei
   }
 });
 
+test('sperrt das erneute Senden, solange die gespeicherte Wartezeit noch geladen wird', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      getItem: jest.Mock<(...args: unknown[]) => Promise<string | null>>;
+    };
+  };
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  let finishCooldownRead: ((value: string | null) => void) | undefined;
+  storageMock.default.getItem.mockImplementation((key: unknown) => {
+    if (String(key) === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      return new Promise((resolve) => {
+        finishCooldownRead = resolve;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(String(key)) ?? null);
+  });
+
+  const view = await render(<SettingsScreen />);
+
+  try {
+    await waitFor(() => expect(view.getByText('Bei CupCal anmelden')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+
+    const button = view.getByTestId('resend-confirmation-button');
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    expect(button.props.accessibilityLabel).toBe('Bestätigungswartezeit wird geladen');
+    expect(view.getByText('Bestätigungswartezeit wird geladen')).toBeTruthy();
+
+    await fireEvent.press(button);
+    expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishCooldownRead?.(null);
+    });
+    await waitFor(() => {
+      expect(view.getByTestId('resend-confirmation-button').props.accessibilityLabel)
+        .toBe('Bestätigungslink erneut senden');
+    });
+    expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      finishCooldownRead?.(null);
+      view.unmount();
+    });
+    storageMock.default.getItem.mockImplementation(originalGetItem ?? (async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null));
+  }
+});
+
 test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
@@ -2824,7 +2877,10 @@ test.each([
       expect(resolvedStatus.props.accessibilityLiveRegion).toBe(
         platform === 'android' ? 'polite' : 'none',
       );
-      if (session) expect(view.getByText('test@example.invalid')).toBeTruthy();
+      if (session) {
+        expect(resolvedStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+        expect(view.getByText('test@example.invalid')).toBeTruthy();
+      }
       if (platform === 'ios') {
         expect(announceForAccessibility).toHaveBeenCalledTimes(2);
         expect(announceForAccessibility).toHaveBeenLastCalledWith(
@@ -2881,6 +2937,27 @@ test.each(['ios', 'android'] as const)(
           1,
           'Angemeldet. test@example.invalid',
         );
+        expect(announceForAccessibility).toHaveBeenNthCalledWith(
+          2,
+          'Abgemeldet. Bei CupCal anmelden.',
+        );
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+
+      await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_OUT', null));
+
+      const repeatedSignedOutStatus = view.getByTestId('account-session-status');
+      expect(repeatedSignedOutStatus.props.children).toBe('Bei CupCal anmelden');
+      expect(repeatedSignedOutStatus.props.accessible).toBe(true);
+      expect(repeatedSignedOutStatus.props.accessibilityRole).toBe('header');
+      expect(repeatedSignedOutStatus.props.accessibilityLiveRegion).toBe(
+        platform === 'android' ? 'polite' : 'none',
+      );
+      expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      if (platform === 'ios') {
+        expect(announceForAccessibility).toHaveBeenCalledTimes(2);
         expect(announceForAccessibility).toHaveBeenNthCalledWith(
           2,
           'Abgemeldet. Bei CupCal anmelden.',
@@ -2983,6 +3060,58 @@ test.each(['ios', 'android'] as const)(
         expect(announceForAccessibility).toHaveBeenCalledTimes(1);
         expect(announceForAccessibility).toHaveBeenCalledWith(
           'Angemeldet. second@example.invalid',
+        );
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'kündigt bei schnellem Kontowechsel auf %s nur den letzten Status an',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+      const view = await render(<SettingsScreen />);
+      await waitFor(() => {
+        expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+          .toBe('Angemeldet. test@example.invalid');
+      });
+      announceForAccessibility.mockClear();
+
+      const intermediateAccount = {
+        ...testSession,
+        user: { id: 'intermediate-user', email: 'intermediate@example.invalid' },
+      };
+      const finalAccount = {
+        ...testSession,
+        user: { id: 'final-user', email: 'final@example.invalid' },
+      };
+
+      await act(async () => {
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', intermediateAccount);
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', finalAccount);
+      });
+
+      const status = view.getByTestId('account-session-status');
+      expect(status.props.accessibilityLabel).toBe('Angemeldet. final@example.invalid');
+      expect(status.props.accessibilityLiveRegion).toBe(
+        platform === 'android' ? 'polite' : 'none',
+      );
+      expect(view.getByText('final@example.invalid')).toBeTruthy();
+      expect(view.queryByText('intermediate@example.invalid')).toBeNull();
+      expect(view.queryByText('test@example.invalid')).toBeNull();
+
+      if (platform === 'ios') {
+        expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+        expect(announceForAccessibility).toHaveBeenCalledWith(
+          'Angemeldet. final@example.invalid',
         );
       } else {
         expect(announceForAccessibility).not.toHaveBeenCalled();

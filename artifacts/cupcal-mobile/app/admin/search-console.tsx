@@ -3,6 +3,7 @@ import {
   useGetSearchConsoleReport,
   useGetSearchConsoleStatus,
 } from '@workspace/api-client-react';
+import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -115,6 +116,14 @@ function CanonicalComparison({
   colors: ReturnType<typeof useColors>;
 }) {
   const comparison = compareCanonicals(userCanonical, googleCanonical);
+  const copyCanonical = async (value: string | null, label: string) => {
+    if (!value) return;
+    try {
+      await Clipboard.setStringAsync(value);
+    } catch {
+      Alert.alert('Kopieren fehlgeschlagen', `${label} konnte nicht in die Zwischenablage kopiert werden.`);
+    }
+  };
   const statusColor = comparison.state === 'match'
     ? colors.success
     : comparison.state === 'different'
@@ -137,6 +146,23 @@ function CanonicalComparison({
       >
         {comparison.website ?? 'Nicht verfügbar'}
       </Text>
+      <Pressable
+        testID="website-canonical-copy"
+        accessibilityRole="button"
+        accessibilityLabel="Website-Canonical kopieren"
+        accessibilityState={{ disabled: !comparison.website }}
+        disabled={!comparison.website}
+        onPress={() => copyCanonical(comparison.website, 'Website-Canonical')}
+        style={({ pressed }) => [
+          styles.canonicalCopyButton,
+          { borderColor: colors.border, backgroundColor: colors.card },
+          pressed && styles.pressed,
+          !comparison.website && styles.disabled,
+        ]}
+      >
+        <Feather name="copy" size={14} color={colors.foreground} />
+        <Text style={[styles.canonicalCopyText, { color: colors.foreground }]}>Kopieren</Text>
+      </Pressable>
       <Text style={[styles.canonicalLabel, styles.googleCanonicalLabel, { color: colors.mutedForeground }]}>
         Google-Canonical
       </Text>
@@ -147,6 +173,23 @@ function CanonicalComparison({
       >
         {comparison.google ?? 'Nicht verfügbar'}
       </Text>
+      <Pressable
+        testID="google-canonical-copy"
+        accessibilityRole="button"
+        accessibilityLabel="Google-Canonical kopieren"
+        accessibilityState={{ disabled: !comparison.google }}
+        disabled={!comparison.google}
+        onPress={() => copyCanonical(comparison.google, 'Google-Canonical')}
+        style={({ pressed }) => [
+          styles.canonicalCopyButton,
+          { borderColor: colors.border, backgroundColor: colors.card },
+          pressed && styles.pressed,
+          !comparison.google && styles.disabled,
+        ]}
+      >
+        <Feather name="copy" size={14} color={colors.foreground} />
+        <Text style={[styles.canonicalCopyText, { color: colors.foreground }]}>Kopieren</Text>
+      </Pressable>
       <View style={[styles.canonicalStatus, { borderColor: statusColor }]}>
         <Feather
           name={comparison.state === 'match' ? 'check-circle' : comparison.state === 'different' ? 'alert-triangle' : 'info'}
@@ -557,6 +600,8 @@ const styles = StyleSheet.create({
   canonicalLabel: { fontSize: 11, fontWeight: '700', marginTop: 3 },
   googleCanonicalLabel: { marginTop: 11 },
   canonicalUrl: { fontSize: 11, lineHeight: 16, marginTop: 3 },
+  canonicalCopyButton: { minHeight: 40, borderWidth: 1, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 7 },
+  canonicalCopyText: { fontSize: 12, fontWeight: '700' },
   canonicalStatus: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderRadius: 9, padding: 9, marginTop: 12 },
   canonicalStatusText: { flex: 1, fontSize: 11, fontWeight: '700', lineHeight: 16 },
   canonicalHistory: { gap: 4, marginTop: 10 },
