@@ -51,6 +51,10 @@ function formatDevice(device: string) {
   }
 }
 
+function queryAccessibilityLabel(query: string) {
+  return `Suchbegriff: \u2068${query}\u2069`;
+}
+
 const PAGE_FETCH_STATE_LABELS: Record<string, string> = {
   SUCCESSFUL: 'Abruf erfolgreich',
   SOFT_404: 'Seite scheint nicht vorhanden zu sein (Soft-404)',
@@ -487,7 +491,13 @@ export default function SearchConsoleScreen() {
                         : 'In beiden Zeiträumen';
                     return (
                       <View key={comparison.query} style={[styles.queryRow, { borderColor: colors.border }]}>
-                        <Text style={[styles.queryText, { color: colors.foreground }]}>{comparison.query}</Text>
+                        <Text
+                          accessible
+                          accessibilityLabel={queryAccessibilityLabel(comparison.query)}
+                          style={[styles.queryText, { color: colors.foreground }]}
+                        >
+                          {comparison.query}
+                        </Text>
                         <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
                           Aktuell: {comparison.currentClicks ?? '–'} Klicks · {comparison.currentImpressions ?? '–'} Impressionen
                         </Text>
