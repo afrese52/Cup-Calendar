@@ -1,0 +1,183 @@
+import React from 'react';
+import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Platform } from 'react-native';
+import CalendarScreen from '../app/(tabs)/index';
+
+const mockContext: { current: Record<string, any> } = { current: {} };
+
+jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
+jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn() }));
+jest.mock('../services/calendarRegionPreference', () => ({
+  hasSeenLocationDisclosure: jest.fn(async () => true),
+  loadCalendarRegionPreference: jest.fn(async () => null),
+  saveLocationDisclosureShown: jest.fn(async () => undefined),
+  saveCalendarRegionPreference: jest.fn(async () => undefined),
+}));
+jest.mock('../services/deviceRegion', () => ({
+  resolveDeviceRegion: jest.fn(async () => ({
+    status: 'permission-required',
+    permission: {
+      granted: false,
+      status: 'denied',
+      canAskAgain: true,
+      expires: 'never',
+    },
+  })),
+}));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), replace: jest.fn() },
+  useLocalSearchParams: () => ({}),
+}));
+jest.mock('react-native-safe-area-context', () => {
+  const { View: MockView } = require('react-native');
+  return { SafeAreaView: MockView };
+});
+jest.mock('@/hooks/useColors', () => ({
+  useColors: () => ({
+    background: '#fff',
+    foreground: '#111',
+    mutedForeground: '#666',
+    primary: '#06c',
+    primaryForeground: '#fff',
+    secondary: '#eee',
+    secondaryForeground: '#333',
+    destructive: '#c00',
+    success: '#080',
+    warning: '#a60',
+    accent: '#def',
+    accentForeground: '#123',
+    heroHighlight: '#def',
+    heroMeta: '#ddd',
+    heroForeground: '#fff',
+    card: '#fff',
+    border: '#ddd',
+    surfaceRaised: '#f5f5f5',
+    categoryTournament: '#9c0',
+    categoryLeague: '#09c',
+    categoryQualification: '#c90',
+    categoryTraining: '#90c',
+  }),
+}));
+jest.mock('@/state/AppContext', () => ({
+  useCupCal: () => mockContext.current,
+}));
+jest.mock('@/components/MonthCalendar', () => {
+  const React = require('react');
+  const ReactNative = require('react-native');
+  return {
+    MonthCalendar: () => React.createElement(ReactNative.View, { testID: 'month-calendar' }),
+  };
+});
+
+const mockPreference = jest.requireMock('../services/calendarRegionPreference') as {
+  hasSeenLocationDisclosure: jest.Mock;
+  loadCalendarRegionPreference: jest.Mock;
+  saveLocationDisclosureShown: jest.Mock;
+  saveCalendarRegionPreference: jest.Mock;
+};
+const mockDeviceRegion = jest.requireMock('../services/deviceRegion') as {
+  resolveDeviceRegion: jest.Mock;
+};
+const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(Platform, 'OS');
+
+function setPlatformOS(platform: 'android' | 'ios') {
+  Object.defineProperty(Platform, 'OS', {
+    configurable: true,
+    value: platform,
+  });
+}
+
+beforeEach(() => {
+  mockContext.current = {
+    events: [],
+    bookmarkedIds: [],
+    toggleBookmark: jest.fn(async () => undefined),
+    eventError: null,
+    storageError: null,
+  };
+  mockPreference.hasSeenLocationDisclosure.mockReset().mockResolvedValue(true as never);
+  mockPreference.loadCalendarRegionPreference.mockReset().mockResolvedValue(null as never);
+  mockPreference.saveLocationDisclosureShown.mockReset().mockResolvedValue(undefined as never);
+  mockPreference.saveCalendarRegionPreference.mockReset().mockResolvedValue(undefined as never);
+  mockDeviceRegion.resolveDeviceRegion.mockReset().mockResolvedValue({
+    status: 'permission-required',
+    permission: {
+      granted: false,
+      status: 'denied',
+      canAskAgain: true,
+      expires: 'never',
+    },
+  } as never);
+});
+
+afterEach(() => {
+  if (originalPlatformDescriptor) {
+    Object.defineProperty(Platform, 'OS', originalPlatformDescriptor);
+  }
+});
+
+test.each(['ios', 'android'] as const)(
+  'lässt nach abgelehnter Standortfreigabe die manuelle Regionswahl auf %s erreichbar',
+  async (platform) => {
+    setPlatformOS(platform);
+    let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+    mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+      savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+    });
+
+    const firstOpen = await render(<CalendarScreen />);
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
+    await waitFor(() =>
+      expect(firstOpen.getByText(/Standortfreigabe wurde abgelehnt/)).toBeTruthy(),
+    );
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial');
+
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
+    await waitFor(() =>
+      expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' }),
+    );
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
+    firstOpen.unmount();
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'zeigt nach einem Anbieterfehler auf %s eine neutrale Meldung und erlaubt die manuelle Regionswahl',
+  async (platform) => {
+    setPlatformOS(platform);
+    const coordinates = { latitude: '37.4219983', longitude: '-122.0840001' };
+    const providerError = new Error(
+      `Standortanbieterfehler bei ${coordinates.latitude}, ${coordinates.longitude}`,
+    );
+    let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+    mockDeviceRegion.resolveDeviceRegion.mockRejectedValueOnce(providerError);
+    mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+      savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+    });
+
+    const view = await render(<CalendarScreen />);
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    const neutralMessage = await view.findByText(
+      'Standort konnte nicht ermittelt werden. Du kannst die Region manuell wählen.',
+    );
+    const renderedContent = JSON.stringify(view.toJSON());
+
+    expect(neutralMessage).toBeTruthy();
+    expect(renderedContent).not.toContain(providerError.message);
+    expect(renderedContent).not.toContain(coordinates.latitude);
+    expect(renderedContent).not.toContain(coordinates.longitude);
+    expect(view.getByTestId('calendar-filter-region-NAE')).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+    await waitFor(() =>
+      expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' }),
+    );
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
+    view.unmount();
+  },
+);

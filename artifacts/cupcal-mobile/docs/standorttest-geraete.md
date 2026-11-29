@@ -7,18 +7,20 @@
 
 - Der mobile Vorschau-Workflow startet nach einem Neustart mit dem verwalteten Replit-Expo-Login. Im aktuellen Startprotokoll ist keine abweichende Anmeldesitzung zu sehen.
 - Die Expo-JavaScript-Bundles lassen sich für iOS und Android erstellen.
-- Alle zwölf Tests in `services/deviceRegion.test.mjs` bestehen.
-- Die Bildschirmtests simulieren iOS und Android: Bei deaktivierten Standortdiensten wird der Grund angezeigt, eine manuelle Region gespeichert und nach erneutem Öffnen wiederhergestellt, ohne die Standortauflösung erneut aufzurufen.
+- Die Dienstetests prüfen, dass eine bereits abgelehnte Standortfreigabe bei automatischer Initialisierung keine neue Berechtigungsanfrage auslöst.
+- Die Bildschirmtests simulieren iOS und Android: Nach einer abgelehnten Standortfreigabe bleibt die manuelle Auswahl erreichbar; ihre Auswahl startet keine weitere Standortauflösung.
+- Ein Dienstetest lädt eine manuell gespeicherte Region erneut. Weitere Bildschirmtests prüfen den manuellen Weg bei deaktivierten Standortdiensten und die Wiederherstellung nach erneutem Öffnen.
 - `resolveDeviceRegion` prüft die systemweiten Standortdienste vor einer Berechtigungsanfrage. Der Dienstetest bestätigt, dass bei ausgeschalteten Diensten weder eine Berechtigungsanfrage noch eine Positionsabfrage erfolgt.
 - Die Bildschirm- und Dienstetests ersetzen keine Prüfung mit systemweit ausgeschalteten Standortdiensten auf echten Geräten.
 - Die gemeldete iOS-Laufzeitmeldung `ExpoAsset` konnte hier nicht reproduziert werden. `expo-asset` liegt im installierten Abhängigkeitsbaum; ein fehlendes Modul in der nativen Laufzeit ist damit nicht bestätigt.
 
 ## Noch nicht geprüft
 
-Es ist derzeit keine Cloud-Simulator-Sitzung verfügbar. Die Expo-Geräteautomatisierung meldet außerdem keinen verbundenen Gerätetarget für den lokalen Tunnel. Daher fehlen weiterhin:
+Die automatisierten Tests stellen iOS und Android nach, öffnen aber keinen nativen Systemdialog. Auf echten Geräten fehlen weiterhin:
 
-- iOS und Android: CupCal mit systemweit ausgeschalteten Standortdiensten öffnen und prüfen, dass keine unnötige Berechtigungsabfrage erscheint.
-- Beide Plattformen: Den erklärenden Hinweis prüfen, eine Region manuell wählen und nach erzwungenem App-Neustart dieselbe Auswahl wiederfinden.
+- iOS und Android: CupCal mit bereits abgelehnter Standortfreigabe öffnen, die manuelle Auswahl erreichen und prüfen, dass der manuelle Weg keinen weiteren Systemdialog auslöst.
+- Beide Plattformen: Eine Region manuell wählen, CupCal vollständig beenden und neu öffnen; dieselbe Region muss ausgewählt bleiben, ohne eine neue Standortabfrage.
+- Beide Plattformen: CupCal mit systemweit ausgeschalteten Standortdiensten öffnen und prüfen, dass keine unnötige Berechtigungsabfrage erscheint.
 - Optionaler Kontrolllauf: Mit eingeschalteten Standortdiensten die Einwilligung und automatische Auswahl prüfen.
 
 ## Umgebungsbefunde
@@ -28,4 +30,4 @@ Es ist derzeit keine Cloud-Simulator-Sitzung verfügbar. Die Expo-Geräteautomat
 
 ## Erforderlicher nächster Schritt
 
-Die Vorschau muss auf erreichbaren iOS- und Android-Geräten mit systemweit ausgeschalteten Standortdiensten geöffnet und der obige Ablauf wiederholt werden. Für jeden Lauf sind Plattform/OS-Version, sichtbare Erklärung, ausbleibende Berechtigungsabfrage, manuelle Auswahl nach Neustart und etwaige Laufzeitfehler zu notieren. Erst danach lässt sich der Geräteprüfpunkt abschließen.
+Die Vorschau muss auf erreichbaren iOS- und Android-Geräten geprüft werden. Für jeden Lauf sind Plattform/OS-Version, Zustand der Standortfreigabe, sichtbare Erklärung, ausbleibende zusätzliche Berechtigungsabfrage, manuelle Auswahl nach Neustart und etwaige Laufzeitfehler zu notieren. Erst danach ist die Prüfung auf echten Geräten abgeschlossen.
