@@ -115,6 +115,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
   );
   const previousRequire = globalThis.require;
   const databaseOperations = [];
+  let failExistingEventsQuery = false;
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
@@ -155,6 +156,15 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
         path: request.url,
       });
       if (request.url.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+        if (failExistingEventsQuery) {
+          response.statusCode = 500;
+          response.end(JSON.stringify({
+            code: "XX000",
+            message: "Sensitive database failure details",
+            details: "Internal table diagnostic",
+          }));
+          return;
+        }
         response.end(JSON.stringify([{
           id: "epic:PreviewAgeCup:PreviewAgeRound",
           title: "Battle Royale Solo Cash Cup",
@@ -306,6 +316,33 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
         .get("id")
         ?.includes("epic:PreviewAgeCup:PreviewAgeRound")
     )));
+
+    failExistingEventsQuery = true;
+    const operationsBeforeCalendarQueryFailure = databaseOperations.length;
+    const calendarQueryFailureResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-admin-preview-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: makeMht(html, { date: freshDate }),
+    });
+    const calendarQueryFailureResult = await calendarQueryFailureResponse.json();
+    assert.equal(calendarQueryFailureResponse.status, 503, JSON.stringify(calendarQueryFailureResult));
+    assert.deepEqual(calendarQueryFailureResult, {
+      error: "Vorhandene Termine können gerade nicht geprüft werden.",
+    });
+    assert.ok(
+      !JSON.stringify(calendarQueryFailureResult).includes("Sensitive database failure details"),
+      "Die Vorschau darf keine Datenbankdetails preisgeben.",
+    );
+    assert.ok(databaseOperations.length > operationsBeforeCalendarQueryFailure);
+    assert.ok(
+      databaseOperations.slice(operationsBeforeCalendarQueryFailure)
+        .every((operation) => operation.path.startsWith("/rest/v1/fortnite_events?")),
+      "Der simulierte Fehler muss bei der Prüfung vorhandener Kalendertermine auftreten.",
+    );
+    failExistingEventsQuery = false;
 
     const operationsBeforeNonAdminPreview = databaseOperations.length;
     const deniedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
