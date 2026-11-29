@@ -391,6 +391,36 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       skipped_cards: [],
     }], "Der Datenbankaufruf muss Termin und Historie gemeinsam schreiben.");
 
+    const exclusionCountEvent = {
+      ...importedEvent,
+      id: "epic:cup:exclusion-count-import",
+      title: "Import mit Ausschlussgründen",
+    };
+    await commitMhtImport(
+      [exclusionCountEvent],
+      {
+        ...history,
+        sourceHint: "exclusion-counts",
+        insertedCount: 1,
+        skippedCount: 10,
+        skippedWarningCount: 2,
+        skippedPastCount: 3,
+        skippedInvalidCount: 5,
+      },
+      atomicAdmin,
+    );
+
+    const exclusionCounts = await pool.query(
+      `SELECT skipped_warning_count, skipped_past_count, skipped_invalid_count
+       FROM public.admin_import_history
+       WHERE source_hint = 'exclusion-counts'`,
+    );
+    assert.deepEqual(exclusionCounts.rows, [{
+      skipped_warning_count: 2,
+      skipped_past_count: 3,
+      skipped_invalid_count: 5,
+    }], "Der echte atomare Import muss alle drei Ausschlusszahlen exakt in der Historie speichern.");
+
     const warnedExistingEvent = {
       ...repeatedEvent,
       title: "Nicht bestätigter neuer Titel",
