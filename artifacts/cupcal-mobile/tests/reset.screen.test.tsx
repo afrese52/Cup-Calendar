@@ -233,6 +233,28 @@ test('stellt eine gespeicherte Recovery-Sitzung beim Neustart für den Passwortw
   expect(mockSaveNewPassword).toHaveBeenCalledWith('Mein-neues-Passwort-123');
 });
 
+test('bewahrt führende und abschließende Leerzeichen im neuen Passwort', async () => {
+  const password = '  Mein-neues-Passwort-123  ';
+  mockSaveNewPassword.mockResolvedValue(undefined);
+
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  const passwordInput = view.getByTestId('reset-password-input');
+  const confirmInput = view.getByTestId('reset-password-confirm-input');
+  await fireEvent.changeText(passwordInput, password);
+  await fireEvent.changeText(confirmInput, password);
+
+  expect(passwordInput.props.value).toBe(password);
+  expect(confirmInput.props.value).toBe(password);
+
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByTestId('reset-password-success-message')).toBeTruthy();
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+  expect(mockSaveNewPassword).toHaveBeenCalledWith(password);
+});
+
 test('fordert nach dem Neustart einen neuen Link an, wenn keine Recovery-Sitzung besteht', async () => {
   mockRecoveryPending = false;
   mockRestoreRecoverySession.mockResolvedValue(false);

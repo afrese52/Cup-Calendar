@@ -55,6 +55,7 @@ jest.mock('@/services/localBookmarkStore', () => ({
 
 jest.mock('@/services/supabase', () => {
   let authListener: AuthListener | undefined;
+  let currentAuthUserId: string | null = null;
   const channels: Array<{
     listener?: () => void;
     statusListener?: (status: string) => void;
@@ -63,6 +64,15 @@ jest.mock('@/services/supabase', () => {
     supabase: {
       auth: {
         getSession: jest.fn(async () => ({ data: { session: null }, error: null })),
+        getUser: jest.fn(async () => ({
+          data: { user: currentAuthUserId ? { id: currentAuthUserId } : null },
+          error: null,
+        })),
+        signOut: jest.fn(async () => {
+          currentAuthUserId = null;
+          authListener?.('SIGNED_OUT', null);
+          return { error: null };
+        }),
         onAuthStateChange: jest.fn((listener: AuthListener) => {
           authListener = listener;
           return { data: { subscription: { unsubscribe: jest.fn() } } };
@@ -94,15 +104,27 @@ jest.mock('@/services/supabase', () => {
     __emitRealtimeStatus: (status: string, channelIndex = channels.length - 1) =>
       channels[channelIndex]?.statusListener?.(status),
     __channelCount: () => channels.length,
-    __resetChannels: () => { channels.length = 0; },
-    __emitAuthStateChange: (event: string, session: { user: { id: string } } | null) =>
-      authListener?.(event, session),
+    __setMockAuthUser: (userId: string | null) => { currentAuthUserId = userId; },
+    __getMockAuthUser: () => ({
+      data: { user: currentAuthUserId ? { id: currentAuthUserId } : null },
+      error: null,
+    }),
+    __resetChannels: () => {
+      channels.length = 0;
+      currentAuthUserId = null;
+      authListener = undefined;
+    },
+    __emitAuthStateChange: (event: string, session: { user: { id: string } } | null) => {
+      currentAuthUserId = session?.user.id ?? null;
+      authListener?.(event, session);
+    },
   };
 });
 
 function BookmarkState() {
   const {
     bookmarkedIds,
+    isAuthenticated,
     bookmarkSyncStatus,
     bookmarkSyncError,
     bookmarkRealtimeUnavailable,
@@ -116,6 +138,7 @@ function BookmarkState() {
   return (
     <>
       <Text testID="bookmark-ids">{bookmarkedIds.join(',')}</Text>
+      <Text testID="auth-state">{String(isAuthenticated)}</Text>
       <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Text testID="bookmark-sync-error">{bookmarkSyncError ?? ''}</Text>
       <Text testID="bookmark-realtime-unavailable">{String(bookmarkRealtimeUnavailable)}</Text>
@@ -151,10 +174,14 @@ const mockedSupabase = jest.requireMock('@/services/supabase') as {
   __emitBookmarkRealtime: () => void;
   __emitRealtimeStatus: (status: string, channelIndex?: number) => void;
   __channelCount: () => number;
+  __setMockAuthUser: (userId: string | null) => void;
+  __getMockAuthUser: () => { data: { user: { id: string } | null }; error: null };
   __resetChannels: () => void;
   supabase: {
     auth: {
       getSession: jest.Mock<(...args: any[]) => any>;
+      getUser: jest.Mock<(...args: any[]) => any>;
+      signOut: jest.Mock<(...args: any[]) => any>;
     };
   };
   fetchRemoteBookmarks: jest.Mock<(...args: any[]) => any>;
@@ -190,6 +217,11 @@ beforeEach(() => {
     data: { session: null },
     error: null,
   });
+  mockedSupabase.__setMockAuthUser(null);
+  mockedSupabase.supabase.auth.getUser.mockReset().mockImplementation(async () =>
+    mockedSupabase.__getMockAuthUser(),
+  );
+  mockedSupabase.supabase.auth.signOut.mockClear();
   mockedSupabase.fetchRemoteBookmarks.mockReset().mockResolvedValue([]);
   mockedSupabase.saveRemoteBookmark.mockReset().mockResolvedValue(undefined);
   bookmarkStore.prepareBookmarksForSync.mockReset().mockResolvedValue({});
@@ -218,6 +250,7 @@ test('zeigt beim Kaltstart erst nach der Sitzungsprüfung die Favoriten des ange
     error: null;
   }>();
   mockedSupabase.supabase.auth.getSession.mockReturnValue(sessionLoad.promise);
+  mockedSupabase.__setMockAuthUser('konto-a');
   bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
     Promise.resolve(userId === 'konto-a' ? ['konto-favorit'] : ['gast-favorit']),
   );
@@ -246,6 +279,79 @@ test('zeigt beim Kaltstart erst nach der Sitzungsprüfung die Favoriten des ange
   });
   expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith('konto-a');
   expect(bookmarkStore.loadBookmarksForUser).not.toHaveBeenCalledWith(null);
+});
+
+test('meldet ein auf einem anderen Gerät gelöschtes Konto ab und erhält andere lokale Favoriten', async () => {
+  AppState.currentState = 'active';
+  let accountDeletedOnFirstDevice = false;
+  mockedSupabase.__setMockAuthUser('konto-a');
+  mockedSupabase.supabase.auth.getSession.mockResolvedValue({
+    data: { session: { user: { id: 'konto-a' } } },
+    error: null,
+  });
+  mockedSupabase.supabase.auth.getUser.mockImplementation(async () => accountDeletedOnFirstDevice
+    ? { data: { user: null }, error: { status: 404 } }
+    : { data: { user: { id: 'konto-a' } }, error: null });
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
+    Promise.resolve(
+      userId === 'konto-a'
+        ? ['favorit-geloeschtes-konto']
+        : userId === 'konto-b'
+          ? ['favorit-anderes-konto']
+          : ['gast-favorit'],
+    ),
+  );
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async (userId: string) => userId === 'konto-a'
+    ? [{
+        event_id: 'favorit-geloeschtes-konto',
+        is_favorite: true,
+        updated_at: '2026-01-01T00:00:00.000Z',
+        revision: 1,
+      }]
+    : userId === 'konto-b'
+      ? [{
+          event_id: 'favorit-anderes-konto',
+          is_favorite: true,
+          updated_at: '2026-01-01T00:00:00.000Z',
+          revision: 2,
+        }]
+      : []);
+  const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+  const view = await renderProvider();
+
+  await waitFor(() => {
+    expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith('konto-a');
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('auth-state').props.children).toBe('true');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-geloeschtes-konto');
+  });
+  const appStateChangeListener = appStateSpy.mock.calls
+    .find(([eventName]) => eventName === 'change')?.[1];
+  expect(appStateChangeListener).toBeDefined();
+
+  // The first device deletes the account; the second checks its session after resuming.
+  accountDeletedOnFirstDevice = true;
+  await act(async () => {
+    appStateChangeListener?.('active');
+  });
+
+  await waitFor(() => {
+    expect(mockedSupabase.supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(view.getByTestId('auth-state').props.children).toBe('false');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit');
+  });
+  expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith(null);
+  expect(view.getByTestId('bookmark-ids').props.children).not.toContain(
+    'favorit-geloeschtes-konto',
+  );
+
+  await emitUser('konto-b');
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-anderes-konto');
+  });
+  expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith('konto-b');
+  expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith('konto-a');
 });
 
 test('blendet verbliebene Kontofavoriten beim Neustart ohne Sitzung aus', async () => {

@@ -43,6 +43,13 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 const BOOKMARK_CHANNEL_RECONNECT_BASE_MS = 1_000;
 const BOOKMARK_CHANNEL_RECONNECT_MAX_MS = 30_000;
+const SESSION_VALIDATION_INTERVAL_MS = 30_000;
+
+function isInvalidAuthSessionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const status = (error as { status?: unknown }).status;
+  return status === 401 || status === 404;
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<TournamentEvent[]>([]);
@@ -69,6 +76,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const currentBookmarkIds = useRef<string[]>([]);
   const currentUserId = useRef<string | null>(null);
   const currentSessionVersion = useRef(0);
+  const setActiveUserRef = useRef<(nextUserId: string | null) => void>(() => {});
   const syncingSessions = useRef(new Set<string>());
   const queuedSyncSessions = useRef(new Set<string>());
   const queuedAnnouncementSessions = useRef(new Set<string>());
@@ -117,25 +125,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentUserId.current = nextUserId;
       setUserId(nextUserId);
     };
+    setActiveUserRef.current = setActiveUser;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!isMounted) return;
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isMounted || event === 'INITIAL_SESSION') return;
       authEventCount += 1;
       setActiveUser(session?.user.id ?? null);
       setAuthReady(true);
     });
     const initialAuthEventCount = authEventCount;
 
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!isMounted) return;
-      if (!error && authEventCount === initialAuthEventCount) {
-        setActiveUser(data.session?.user.id ?? null);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!isMounted || authEventCount !== initialAuthEventCount) return;
+        if (error || !data.session) {
+          setActiveUser(null);
+          return;
+        }
+
+        const expectedUserId = data.session.user.id;
+        let invalidSession = false;
+        try {
+          const { data: userData, error: userError } = await supabase.auth.getUser();
+          invalidSession = userError
+            ? isInvalidAuthSessionError(userError)
+            : userData.user?.id !== expectedUserId;
+        } catch {
+          // A temporary network failure must not force an offline user to sign out.
+        }
+
+        if (!isMounted || authEventCount !== initialAuthEventCount) return;
+        if (invalidSession) {
+          try {
+            await supabase.auth.signOut({ scope: 'local' });
+          } catch {
+            // Clear local app state even if the SDK cannot complete its cleanup.
+          }
+          if (isMounted && authEventCount === initialAuthEventCount) setActiveUser(null);
+          return;
+        }
+        setActiveUser(expectedUserId);
+      } catch {
+        if (isMounted && authEventCount === initialAuthEventCount) setActiveUser(null);
+      } finally {
+        if (isMounted) setAuthReady(true);
       }
-      setAuthReady(true);
-    }).catch(() => {
-      if (isMounted) setAuthReady(true);
-    });
+    })();
 
     return () => {
       isMounted = false;
@@ -311,8 +348,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    let lastSessionValidationAt = 0;
+    let sessionValidationInFlight: Promise<boolean> | null = null;
+    const validateActiveSession = async (): Promise<boolean> => {
+      if (currentUserId.current !== userId) return false;
+      if (sessionValidationInFlight) return sessionValidationInFlight;
+      if (
+        lastSessionValidationAt > 0 &&
+        Date.now() - lastSessionValidationAt < SESSION_VALIDATION_INTERVAL_MS
+      ) {
+        return true;
+      }
+
+      const sessionVersion = currentSessionVersion.current;
+      lastSessionValidationAt = Date.now();
+      const check = (async () => {
+        let invalidSession = false;
+        try {
+          const { data, error } = await client.auth.getUser();
+          invalidSession = error
+            ? isInvalidAuthSessionError(error)
+            : data.user?.id !== userId;
+        } catch {
+          // Leave the local session available while the device is offline.
+        }
+
+        if (
+          !isMounted ||
+          currentUserId.current !== userId ||
+          currentSessionVersion.current !== sessionVersion
+        ) return false;
+
+        if (invalidSession) {
+          try {
+            await client.auth.signOut({ scope: 'local' });
+          } catch {
+            // Clear local app state even if the SDK cannot complete its cleanup.
+          }
+          if (
+            isMounted &&
+            currentUserId.current === userId &&
+            currentSessionVersion.current === sessionVersion
+          ) {
+            setActiveUserRef.current(null);
+          }
+          return false;
+        }
+        return true;
+      })();
+      sessionValidationInFlight = check;
+      try {
+        return await check;
+      } finally {
+        if (sessionValidationInFlight === check) sessionValidationInFlight = null;
+      }
+    };
     const retrySync = () => {
-      if (AppState.currentState === 'active') void syncBookmarks(userId, true);
+      if (AppState.currentState !== 'active') return;
+      void validateActiveSession().then((isValid) => {
+        if (isValid && currentUserId.current === userId) {
+          void syncBookmarks(userId, true);
+        }
+      });
     };
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') retrySync();
