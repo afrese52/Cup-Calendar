@@ -2877,7 +2877,10 @@ test.each([
       expect(resolvedStatus.props.accessibilityLiveRegion).toBe(
         platform === 'android' ? 'polite' : 'none',
       );
-      if (session) expect(view.getByText('test@example.invalid')).toBeTruthy();
+      if (session) {
+        expect(resolvedStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+        expect(view.getByText('test@example.invalid')).toBeTruthy();
+      }
       if (platform === 'ios') {
         expect(announceForAccessibility).toHaveBeenCalledTimes(2);
         expect(announceForAccessibility).toHaveBeenLastCalledWith(
@@ -3057,6 +3060,58 @@ test.each(['ios', 'android'] as const)(
         expect(announceForAccessibility).toHaveBeenCalledTimes(1);
         expect(announceForAccessibility).toHaveBeenCalledWith(
           'Angemeldet. second@example.invalid',
+        );
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'kündigt bei schnellem Kontowechsel auf %s nur den letzten Status an',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+      const view = await render(<SettingsScreen />);
+      await waitFor(() => {
+        expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+          .toBe('Angemeldet. test@example.invalid');
+      });
+      announceForAccessibility.mockClear();
+
+      const intermediateAccount = {
+        ...testSession,
+        user: { id: 'intermediate-user', email: 'intermediate@example.invalid' },
+      };
+      const finalAccount = {
+        ...testSession,
+        user: { id: 'final-user', email: 'final@example.invalid' },
+      };
+
+      await act(async () => {
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', intermediateAccount);
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', finalAccount);
+      });
+
+      const status = view.getByTestId('account-session-status');
+      expect(status.props.accessibilityLabel).toBe('Angemeldet. final@example.invalid');
+      expect(status.props.accessibilityLiveRegion).toBe(
+        platform === 'android' ? 'polite' : 'none',
+      );
+      expect(view.getByText('final@example.invalid')).toBeTruthy();
+      expect(view.queryByText('intermediate@example.invalid')).toBeNull();
+      expect(view.queryByText('test@example.invalid')).toBeNull();
+
+      if (platform === 'ios') {
+        expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+        expect(announceForAccessibility).toHaveBeenCalledWith(
+          'Angemeldet. final@example.invalid',
         );
       } else {
         expect(announceForAccessibility).not.toHaveBeenCalled();
