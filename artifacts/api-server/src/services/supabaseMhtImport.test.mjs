@@ -1140,6 +1140,114 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
   }
 });
 
+test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Schreibversuche ab", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fixturePath = new URL("../../scripts/fixtures/real-schedule-format-sample.mht", import.meta.url);
+  const sourceText = (await readFile(fixturePath, "utf8"))
+    .replace("19. Januar 2025", "16. November 2026");
+  let existingEventsQueried = false;
+  let eventWriteCalls = 0;
+  let importCommitCalls = 0;
+  let historyWriteCalls = 0;
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-admin-import-read-error-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "admin-import-read-error-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/fortnite_events")) {
+      if (request.method === "GET") {
+        existingEventsQueried = true;
+        response.statusCode = 500;
+        response.end(JSON.stringify({
+          code: "XX000",
+          message: "private provider failure detail",
+          details: "internal database host and query information",
+        }));
+        return;
+      }
+      eventWriteCalls += 1;
+      response.statusCode = 201;
+      response.end("[]");
+      return;
+    }
+    if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      importCommitCalls += 1;
+      response.statusCode = 200;
+      response.end(JSON.stringify([{ inserted_count: 1, updated_count: 0 }]));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "POST") {
+      historyWriteCalls += 1;
+      response.statusCode = 201;
+      response.end("[]");
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-import-read-error-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(existingEventsQueried, true, "Der Import hat vorhandene Termine abgefragt.");
+    assert.equal(response.status, 503);
+    assert.deepEqual(result, {
+      error: "Der Import konnte nicht vollständig abgeschlossen werden. Prüfe die Termine und starte den Import bei Bedarf erneut.",
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private provider failure detail|internal database host/);
+    assert.equal(eventWriteCalls, 0, "Es gab keinen direkten Schreibversuch für Termine.");
+    assert.equal(importCommitCalls, 0, "Der transaktionale Import wurde nicht aufgerufen.");
+    assert.equal(historyWriteCalls, 0, "Es gab keinen Schreibversuch für den Importverlauf.");
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("gibt alle Ausschlusskategorien am Import-Endpunkt getrennt zurück und speichert ihre Summe", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
