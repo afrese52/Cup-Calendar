@@ -307,6 +307,59 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   ));
 });
 
+test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader', async () => {
+  const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
+  const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;
+  mockFetch
+    .mockResolvedValueOnce(Response.json({
+      configured: true,
+      property: 'https://cupcal.af-software.app/',
+      serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+    }))
+    .mockResolvedValueOnce(Response.json({
+      property: 'https://cupcal.af-software.app/',
+      data: [{
+        url: 'https://cupcal.af-software.app/turnierkalender-app/',
+        indexing: {
+          verdict: 'PASS',
+          coverageState: 'Indexiert',
+          robotsTxtState: null,
+          indexingState: 'INDEXING_ALLOWED',
+          lastCrawlTime: null,
+          pageFetchState: 'SUCCESSFUL',
+          googleCanonical: null,
+          userCanonical: null,
+          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+        },
+        performance: { clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 },
+        countries: [],
+        devices: [],
+        queries: [{ query, clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 }],
+        queryComparisons: [{
+          query,
+          currentClicks: 7,
+          currentImpressions: 41,
+          currentPosition: 3.5,
+          comparisonClicks: 3,
+          comparisonImpressions: 12,
+          comparisonPosition: 5.2,
+          status: 'both',
+        }],
+      }],
+    }));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+
+  const queryNode = await view.findByLabelText(accessibilityLabel);
+  expect(queryNode.props.accessibilityLabel).toBe(accessibilityLabel);
+  expect(queryNode.props.children).toBe(query);
+  expect(await view.findByText('Aktuell: 7 Klicks · 41 Impressionen')).toBeTruthy();
+  expect(await view.findByText('Vergleich: 3 Klicks · 12 Impressionen')).toBeTruthy();
+  expect(await view.findByText('In beiden Zeiträumen')).toBeTruthy();
+});
+
 test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei zu überschreiben', async () => {
   const firstUrl = 'https://cupcal.af-software.app/turnierkalender-app/';
   const secondUrl = 'https://cupcal.af-software.app/anderer-turnierkalender/';
