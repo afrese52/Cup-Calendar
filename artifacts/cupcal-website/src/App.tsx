@@ -4,6 +4,7 @@ import {
   getAvailabilityCtaPlacement,
   trackAvailabilityCtaClick,
   trackEvent,
+  trackStoreOpenClick,
   trackTopicNavigationClick,
   trackTopicPageEntry,
 } from './lib/analytics';
@@ -121,7 +122,9 @@ function App({ pathname }: AppProps = {}) {
           target={androidStoreUrl ? '_blank' : undefined}
           rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
           data-testid="button-download-status"
-          onClick={() => trackAvailabilityCtaClick('header')}
+          onClick={() => androidStoreUrl
+            ? trackStoreOpenClick('android', 'header')
+            : trackAvailabilityCtaClick('header')}
         >
           <span>{androidStoreUrl ? 'Android herunterladen' : 'App-Status'}</span><ArrowRight aria-hidden="true" />
         </a>
@@ -152,7 +155,9 @@ function App({ pathname }: AppProps = {}) {
                 target={androidStoreUrl ? '_blank' : undefined}
                 rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
                 data-testid="button-availability"
-                onClick={() => trackAvailabilityCtaClick('hero')}
+                onClick={() => androidStoreUrl
+                  ? trackStoreOpenClick('android', 'hero')
+                  : trackAvailabilityCtaClick('hero')}
               >
                 <Download aria-hidden="true" /> {androidStoreUrl ? 'Android herunterladen' : 'Download-Status'}
               </a>
@@ -365,7 +370,7 @@ function App({ pathname }: AppProps = {}) {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="link-google-play"
-              onClick={() => trackEvent('availability_cta_click', { placement: 'availability_section', platform: 'android' })}
+              onClick={() => trackStoreOpenClick('android', 'availability_section')}
             >
               Google Play öffnen <ArrowRight aria-hidden="true" />
             </a>
@@ -384,7 +389,7 @@ function App({ pathname }: AppProps = {}) {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="link-app-store"
-              onClick={() => trackEvent('availability_cta_click', { placement: 'availability_section', platform: 'ios' })}
+              onClick={() => trackStoreOpenClick('ios', 'availability_section')}
             >
               App Store öffnen <ArrowRight aria-hidden="true" />
             </a>

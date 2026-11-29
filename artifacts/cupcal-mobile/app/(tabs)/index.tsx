@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import type { LocationPermissionResponse } from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EventCard } from '@/components/EventCard';
 import { MonthCalendar } from '@/components/MonthCalendar';
@@ -53,6 +53,24 @@ const categoryColorKey: Record<EventCategory, 'categoryTournament' | 'categoryLe
 
 function capitalize(value: string) {
   return value.charAt(0).toLocaleUpperCase('de-DE') + value.slice(1);
+}
+
+function calendarFilterStatus(
+  category: CalendarCategoryFilter,
+  feature: CalendarGameFeatureFilter,
+  region: CalendarRegionFilter,
+) {
+  return `Terminart: ${category}; Spielmerkmal: ${feature}; Region: ${region}`;
+}
+
+function announceCalendarFilterStatus(
+  category: CalendarCategoryFilter,
+  feature: CalendarGameFeatureFilter,
+  region: CalendarRegionFilter,
+) {
+  AccessibilityInfo.announceForAccessibility(
+    `Filterstatus aktualisiert. ${calendarFilterStatus(category, feature, region)}.`,
+  );
 }
 
 function deviceTimezoneLabel() {
@@ -332,13 +350,11 @@ export default function CalendarScreen() {
     selectedCategory !== 'Alle Termine' ||
     selectedGameFeature !== 'Alle Spielmerkmale' ||
     selectedRegion !== 'Alle Regionen';
-  const activeFilterLabels = [
-    selectedCategory !== 'Alle Termine' ? `Terminart: ${selectedCategory}` : null,
-    selectedGameFeature !== 'Alle Spielmerkmale'
-      ? `Spielmerkmal: ${selectedGameFeature}`
-      : null,
-    selectedRegion !== 'Alle Regionen' ? `Region: ${selectedRegion}` : null,
-  ].filter(Boolean);
+  const filterAccessibilityStatus = calendarFilterStatus(
+    selectedCategory,
+    selectedGameFeature,
+    selectedRegion,
+  );
   const filterSummary = filtersActive
     ? [
         selectedRegion !== 'Alle Regionen' ? selectedRegion : null,
@@ -603,11 +619,7 @@ export default function CalendarScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: filterOpen }}
-            accessibilityLabel={`Kalenderfilter. ${
-              filtersActive
-                ? activeFilterLabels.join(', ')
-                : 'Alle Terminarten, Spielmerkmale und Regionen'
-            }`}
+            accessibilityLabel={`Kalenderfilter. ${filterAccessibilityStatus}`}
             testID="calendar-filter"
             onPress={() => setFilterOpen((open) => !open)}
             style={({ pressed }) => [
@@ -643,7 +655,10 @@ export default function CalendarScreen() {
                     accessibilityLabel={`Terminart: ${category}`}
                     accessibilityState={{ selected: active }}
                     testID={`calendar-filter-category-${category}`}
-                    onPress={() => setSelectedCategory(category)}
+                    onPress={() => {
+                      setSelectedCategory(category);
+                      announceCalendarFilterStatus(category, selectedGameFeature, selectedRegion);
+                    }}
                     style={({ pressed }) => [styles.filterOption, pressed && styles.pressed]}
                   >
                     <View style={[styles.optionDot, { backgroundColor: color }]} />
@@ -667,7 +682,10 @@ export default function CalendarScreen() {
                     accessibilityLabel={`Spielmerkmal: ${feature}`}
                     accessibilityState={{ selected: active }}
                     testID={`calendar-filter-feature-${feature}`}
-                    onPress={() => setSelectedGameFeature(feature)}
+                    onPress={() => {
+                      setSelectedGameFeature(feature);
+                      announceCalendarFilterStatus(selectedCategory, feature, selectedRegion);
+                    }}
                     style={({ pressed }) => [styles.filterOption, pressed && styles.pressed]}
                   >
                     <View style={[styles.optionDot, { backgroundColor: feature === 'Alle Spielmerkmale' ? colors.foreground : colors.primary }]} />
@@ -751,7 +769,10 @@ export default function CalendarScreen() {
                         accessibilityLabel={`Region: ${region}`}
                         accessibilityState={{ selected: active }}
                         testID={`calendar-filter-region-${region}`}
-                        onPress={() => selectRegionManually(region)}
+                        onPress={() => {
+                          void selectRegionManually(region);
+                          announceCalendarFilterStatus(selectedCategory, selectedGameFeature, region);
+                        }}
                         style={({ pressed }) => [
                           styles.regionOption,
                           {
@@ -777,13 +798,17 @@ export default function CalendarScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Filter zurücksetzen"
+                accessibilityLabel="Alle Kalenderfilter zurücksetzen"
+                accessibilityHint="Setzt Terminart, Spielmerkmal und Region zurück."
                 accessibilityState={{ disabled: !filtersActive }}
                 disabled={!filtersActive}
                 testID="calendar-filter-reset"
                 onPress={() => {
                   resetCalendarFilters();
                   selectRegionManually('Alle Regionen');
+                  AccessibilityInfo.announceForAccessibility(
+                    'Kalenderfilter zurückgesetzt. Alle Terminarten, Spielmerkmale und Regionen.',
+                  );
                 }}
                 style={({ pressed }) => [
                   styles.filterReset,

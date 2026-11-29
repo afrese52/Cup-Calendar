@@ -79,7 +79,19 @@ export function trackAvailabilityCtaClick(placement: string): void {
     }
   }
 
-  trackEvent('availability_cta_click', { placement });
+  trackEvent('availability_cta_click', {
+    placement,
+    destination: 'availability_status',
+  });
+}
+
+export function trackStoreOpenClick(platform: 'android' | 'ios', placement: string): void {
+  trackEvent('availability_cta_click', {
+    placement,
+    destination: 'store',
+    platform,
+  });
+  trackEvent('store_open_click', { platform, placement });
 }
 
 export function getAvailabilityCtaPlacement(): string | undefined {
