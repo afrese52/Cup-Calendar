@@ -17,6 +17,10 @@ const migrationPath = path.join(
   projectDir,
   "supabase/migrations/0003_clock_independent_bookmark_order.sql",
 );
+const serverRevisionMigrationPath = path.join(
+  projectDir,
+  "supabase/migrations/0016_server_managed_bookmark_revision.sql",
+);
 const legacyMigrationPath = path.join(
   projectDir,
   "supabase/migrations/0002_user_event_bookmarks.sql",
@@ -251,6 +255,87 @@ test("0003 aktualisiert eine bestehende 0002-Datenbank ohne Favoriten oder RLS z
     "t",
     "Die neue RPC muss die Gerätezeit ignorieren und Serverzeit verwenden.",
   );
+});
+
+test("0016 verhindert gefälschte Favoritenrevisionen und erhält den RPC-Schreibweg", async (context) => {
+  if (!postgresAvailable) {
+    context.skip("PostgreSQL ist für den lokalen Migrationstest erforderlich.");
+    return;
+  }
+
+  const migration = await readFile(serverRevisionMigrationPath, "utf8");
+  psql(migration);
+
+  psql(`
+    SET ROLE authenticated;
+    SET request.jwt.claim.sub = '${legacyAccountId}';
+
+    INSERT INTO public.user_event_bookmarks (
+      user_id, event_id, is_favorite, updated_at, revision
+    ) VALUES (
+      '${legacyAccountId}', 'server-managed-revision-event', TRUE,
+      '1900-01-01 00:00:00+00'::timestamptz, 900
+    );
+
+    DO $$
+    BEGIN
+      IF (
+        SELECT revision <> 1
+          OR updated_at <= '1900-01-01 00:00:00+00'::timestamptz
+        FROM public.user_event_bookmarks
+        WHERE user_id = '${legacyAccountId}'
+          AND event_id = 'server-managed-revision-event'
+      ) THEN
+        RAISE EXCEPTION 'A direct insert forged the server-managed bookmark state';
+      END IF;
+    END;
+    $$;
+
+    UPDATE public.user_event_bookmarks
+    SET is_favorite = FALSE,
+        updated_at = '1900-01-01 00:00:00+00'::timestamptz,
+        revision = 900
+    WHERE user_id = '${legacyAccountId}'
+      AND event_id = 'server-managed-revision-event';
+
+    DO $$
+    BEGIN
+      IF (
+        SELECT is_favorite
+          OR revision <> 2
+          OR updated_at <= '1900-01-01 00:00:00+00'::timestamptz
+        FROM public.user_event_bookmarks
+        WHERE user_id = '${legacyAccountId}'
+          AND event_id = 'server-managed-revision-event'
+      ) THEN
+        RAISE EXCEPTION 'A direct update forged the server-managed bookmark state';
+      END IF;
+    END;
+    $$;
+
+    SELECT public.sync_user_event_bookmark(
+      'server-managed-revision-event',
+      TRUE,
+      '1900-01-01 00:00:00+00'::timestamptz
+    );
+
+    DO $$
+    BEGIN
+      IF (
+        SELECT NOT is_favorite
+          OR revision <> 3
+          OR updated_at <= '1900-01-01 00:00:00+00'::timestamptz
+        FROM public.user_event_bookmarks
+        WHERE user_id = '${legacyAccountId}'
+          AND event_id = 'server-managed-revision-event'
+      ) THEN
+        RAISE EXCEPTION 'The supported RPC did not preserve server-managed revision order';
+      END IF;
+    END;
+    $$;
+
+    RESET ROLE;
+  `);
 });
 
 test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", async (context) => {
