@@ -348,6 +348,16 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
     "GRANT DELETE ON TABLE public.user_event_bookmarks TO authenticated;",
     legacyDatabase,
   );
+  assert.equal(
+    psql(`
+      SELECT string_agg(conname, ',' ORDER BY conname)
+      FROM pg_constraint
+      WHERE conrelid = 'public.user_event_bookmarks'::regclass
+        AND contype = 'f';
+    `, legacyDatabase),
+    "bookmark_legacy_event_link_constraint,bookmark_owner_legacy_profile_constraint",
+    "Die Legacy-Fixture muss ausdrücklich benannte Profil- und Event-Fremdschlüssel enthalten.",
+  );
   const migration = await readFile(legacyMigrationPath, "utf8");
   psql(migration, legacyDatabase);
 
@@ -366,7 +376,8 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
   assert.equal(
     psql(`
       SELECT string_agg(
-        key_column.attname || '->' || constraint_row.confrelid::regclass::text,
+        constraint_row.conname || ':' ||
+          key_column.attname || '->' || constraint_row.confrelid::regclass::text,
         ',' ORDER BY key_column.attname
       )
       FROM pg_constraint AS constraint_row
@@ -377,8 +388,8 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
       WHERE constraint_row.conrelid = 'public.user_event_bookmarks'::regclass
         AND constraint_row.contype = 'f';
     `, legacyDatabase),
-    "user_id->auth.users",
-    "Nutzer-Favoriten müssen auf auth.users zeigen und dürfen keine Event-Fremdschlüssel behalten.",
+    "user_event_bookmarks_auth_user_fkey:user_id->auth.users",
+    "Nach der Migration darf nur der Auth-Konto-Fremdschlüssel bestehen bleiben.",
   );
   assert.equal(
     psql(`
