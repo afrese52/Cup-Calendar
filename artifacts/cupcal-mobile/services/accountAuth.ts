@@ -201,6 +201,12 @@ export function friendlyAuthError(
     }
     return 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
   }
+  if (errorDetails.status === 408) {
+    return 'Die Anfrage hat zu lange gedauert. Bitte prüfe deine Verbindung und versuche es erneut.';
+  }
+  if (errorDetails.status === 425) {
+    return 'Der Server kann die Anfrage gerade noch nicht bearbeiten. Bitte warte kurz und versuche es erneut.';
+  }
   if (
     message.includes('database error saving new user')
     || message.includes('error creating user')

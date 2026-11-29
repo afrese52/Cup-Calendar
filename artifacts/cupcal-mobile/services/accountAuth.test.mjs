@@ -668,6 +668,34 @@ test('fordert einen Wiederherstellungslink an und zeigt Fehler an', async (t) =>
       error: 'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.',
     });
   });
+
+  for (const [status, serverMessage, expected] of [
+    [
+      408,
+      'Request timed out',
+      'Die Anfrage hat zu lange gedauert. Bitte prüfe deine Verbindung und versuche es erneut.',
+    ],
+    [
+      425,
+      'Too Early',
+      'Der Server kann die Anfrage gerade noch nicht bearbeiten. Bitte warte kurz und versuche es erneut.',
+    ],
+  ]) {
+    await t.test(`HTTP ${status} mit verständlichem Wiederholungshinweis`, async () => {
+      const result = await submitAccountAuth(createAuth(), {
+        mode: 'forgot-password',
+        email: 'test@example.invalid',
+        password: '',
+        requestPasswordReset: async () => {
+          throw Object.assign(new Error(serverMessage), { status });
+        },
+      });
+
+      assert.deepEqual(result, { ok: false, error: expected });
+      assert.doesNotMatch(result.error, /HTTP 408|HTTP 425|Request timed out|Too Early/);
+      assert.match(result.error, /erneut/);
+    });
+  }
 });
 
 test('fordert einen Bestätigungslink mit der CupCal-Rücksprungadresse erneut an', async (t) => {
