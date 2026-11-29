@@ -2338,12 +2338,18 @@ test('hält die aktuelle Wartezeit bei fehlgeschlagenem Speichern nach erfolgrei
   }
 });
 
-test('fordert im Kontobereich einen neuen Bestätigungslink an', async () => {
+test('zeigt und sendet im Kontobereich die bereinigte Bestätigungsadresse', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
   const view = await openSettings();
   await fireEvent.changeText(view.getByTestId('auth-email-input'), ' test@example.invalid ');
+
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    'test@example.invalid',
+    ' gesendet.',
+  ]);
 
   await fireEvent.press(view.getByTestId('resend-confirmation-button'));
 
