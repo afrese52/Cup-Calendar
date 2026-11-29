@@ -1793,6 +1793,58 @@ test('schließt die Passwortwarnung über Android-Zurück und zeigt sie beim nä
   }
 });
 
+test.each([
+  { decision: 'Abbrechen', confirmResult: false },
+  { decision: 'Verlassen', confirmResult: true },
+])('bestätigt die Web-Zurücknavigation und behandelt „$decision“ korrekt', async ({
+  confirmResult,
+}) => {
+  const originalPlatformOS = Platform.OS;
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const confirm = jest.fn<(message: string) => boolean>(() => confirmResult);
+  const addEventListener = jest.fn();
+  const removeEventListener = jest.fn();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { addEventListener, removeEventListener, confirm },
+  });
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+
+  try {
+    const view = await render(<ResetPasswordScreen />);
+    await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort');
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort');
+
+    expect(mockPreventRemoveEnabled).toBe(true);
+    const repeatBlockedNavigation = jest.fn();
+    mockPreventRemoveCallback?.({
+      data: { action: { type: 'GO_BACK' } },
+      repeat: repeatBlockedNavigation,
+    });
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Passwort nicht gespeichert\n\nWenn du jetzt gehst, gehen deine Eingaben verloren.',
+    );
+    if (confirmResult) {
+      expect(repeatBlockedNavigation).toHaveBeenCalledTimes(1);
+    } else {
+      expect(repeatBlockedNavigation).not.toHaveBeenCalled();
+      expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort');
+      expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort');
+      expect(mockPreventRemoveEnabled).toBe(true);
+    }
+    await act(async () => view.unmount());
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    if (originalWindow) {
+      Object.defineProperty(globalThis, 'window', originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
 test('verlässt den Bildschirm nach Bestätigung und verwirft die Passwort-Eingaben', async () => {
   const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const view = await render(<ResetPasswordScreen />);
