@@ -594,6 +594,12 @@ router.post(
       });
     } catch (error) {
       req.log.error("MHT schedule import failed");
+      if (error instanceof ExistingEventsQueryError) {
+        res.status(503).json({
+          error: "Vorhandene Termine konnten nicht geprüft werden. Der Import wurde nicht gespeichert.",
+        });
+        return;
+      }
       if (error instanceof EventMetadataMigrationRequiredError) {
         res.status(503).json({
           error: "Die Datenbank ist noch nicht für Turnierserie und Regelwerk migriert. Wende die neue Supabase-Migration an und wiederhole den Import.",

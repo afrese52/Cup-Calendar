@@ -1389,7 +1389,7 @@ test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Sch
     assert.equal(existingEventsQueried, true, "Der Import hat vorhandene Termine abgefragt.");
     assert.equal(response.status, 503);
     assert.deepEqual(result, {
-      error: "Der Import konnte nicht vollständig abgeschlossen werden. Prüfe die Termine und starte den Import bei Bedarf erneut.",
+      error: "Vorhandene Termine konnten nicht geprüft werden. Der Import wurde nicht gespeichert.",
     });
     assert.doesNotMatch(JSON.stringify(result), /private provider failure detail|internal database host/);
     assert.equal(eventWriteCalls, 0, "Es gab keinen direkten Schreibversuch für Termine.");
