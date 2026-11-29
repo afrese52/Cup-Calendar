@@ -1125,6 +1125,41 @@ test('behält nach bestätigter Sitzung trotz verspäteter Registrierungsantwort
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
 });
 
+test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sitzung', async () => {
+  let rejectSignUp!: (error: Error) => void;
+  auth.signUp.mockImplementation(
+    () => new Promise((_resolve, reject) => { rejectSignUp = reject; }),
+  );
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await waitFor(() => expect(rejectSignUp).toBeDefined());
+
+  const confirmedSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  await act(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession);
+  });
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+
+  await act(async () => rejectSignUp(new Error('registration rejected after confirmation')));
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByText('Du bist angemeldet.')).toBeTruthy();
+  expect(view.queryByTestId('auth-error-message')).toBeNull();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(view.getByTestId('sign-out-button')).toBeTruthy();
+});
+
 test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Versandaktion', async () => {
   auth.signUp.mockResolvedValue({
     data: { session: testSession },
