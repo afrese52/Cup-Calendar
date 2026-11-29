@@ -7,6 +7,11 @@ type PasswordRecoveryAuth = Pick<
 >;
 
 export const PASSWORD_MIN_LENGTH = 6;
+export const PASSWORD_RECOVERY_LINK_ERROR_CODES = {
+  expired: 'cupcal_password_recovery_link_expired',
+  invalid: 'cupcal_password_recovery_link_invalid',
+  rejected: 'cupcal_password_recovery_link_rejected',
+} as const;
 
 export const PASSWORD_LENGTH_POLICY_NOTE =
   'CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.';
@@ -40,6 +45,44 @@ function getResetUrlParams(url: string): {
 function hasOAuthErrorParams(query: URLSearchParams, hash: URLSearchParams): boolean {
   return ['error', 'error_description', 'error_code']
     .some((parameter) => query.has(parameter) || hash.has(parameter));
+}
+
+function getPasswordResetLinkError(query: URLSearchParams, hash: URLSearchParams): Error {
+  const getParameter = (key: string) => query.get(key) || hash.get(key) || '';
+  const errorCode = getParameter('error_code').toLowerCase();
+  const oauthError = getParameter('error').toLowerCase();
+  const description = getParameter('error_description').toLowerCase();
+
+  let code: string | null = null;
+  if (errorCode === 'otp_expired' || errorCode === 'flow_state_expired') {
+    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
+  } else if (
+    description.includes('has expired')
+    || description.includes('flow state expired')
+    || description.includes('otp expired')
+  ) {
+    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
+  } else if (
+    errorCode === 'email_link_invalid'
+    || description.includes('email link is invalid')
+    || description.includes('already been used')
+    || description.includes('already used')
+  ) {
+    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.invalid;
+  } else if (errorCode === 'access_denied' || oauthError === 'access_denied') {
+    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.rejected;
+  }
+
+  if (!code) {
+    return new Error(
+      'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.',
+    );
+  }
+
+  return Object.assign(
+    new Error('Die Wiederherstellung konnte nicht abgeschlossen werden.'),
+    { code },
+  );
 }
 
 function isPasswordResetRoute(url: string): boolean {
@@ -216,7 +259,7 @@ export function createPasswordRecovery(
     }
 
     if (hasLinkError) {
-      throw new Error('Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.');
+      throw getPasswordResetLinkError(query, hash);
     }
 
     if (!isRecoveryType && !code) {

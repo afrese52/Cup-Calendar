@@ -45,3 +45,4 @@
 - [Expo-Geräteautomation](expo-native-automation.md) — Expo Go kann laufen, obwohl kein steuerbares MCP-Gerät verbunden ist; Cloud-Simulatoren sind in fresea nicht verfügbar.
 - [Gemischte Schreibrichtungen in Screenreader-Labels](bidi-accessibility-labels.md) — Isoliere fremdsprachige Werte in Labels, damit ein deutscher Präfix ihre Leserichtung nicht beeinflusst.
 - [Recovery nach App-Neustart](password-recovery-restart.md) — Recovery-Berechtigung getrennt von der Sitzung speichern und beim Start an die tatsächlich wiederhergestellte Benutzer-ID binden.
+- [Recovery-Link-Fehlertexte](password-recovery-error-messages.md) — Nur bekannte OAuth-Fehlercodes konkret übersetzen; unbekannte Linkdetails nicht an Nutzer weitergeben.

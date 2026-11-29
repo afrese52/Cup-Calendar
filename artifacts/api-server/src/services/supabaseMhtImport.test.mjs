@@ -64,7 +64,10 @@ async function loadApiApp() {
   }
 }
 
-async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
+async function loadAdminImportApiApp({
+  markAllEventsAsWarnings = false,
+  scheduleParserError = null,
+} = {}) {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-admin-import-counts-api-test-"));
   const bundlePath = path.join(tempDir, "app.mjs");
   const previousRequire = globalThis.require;
@@ -73,6 +76,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
     await build({
       stdin: {
         contents: `
+          const logs = [];
           import express from "express";
           import { createAdminImportRouter } from "./routes/adminImport.ts";
           import { parseMhtSchedule } from "../scripts/dry-run-mht-import.mjs";
@@ -80,11 +84,17 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
           const app = express();
           app.use(express.json());
           app.use((req, _res, next) => {
-            req.log = { error() {}, warn() {} };
+            req.log = {
+              error(...args) { logs.push(args); },
+              warn(...args) { logs.push(args); },
+            };
             next();
           });
           app.use("/api", createAdminImportRouter({
             scheduleParser(sourceText) {
+              if (${JSON.stringify(scheduleParserError)} !== null) {
+                throw new Error(${JSON.stringify(scheduleParserError)});
+              }
               const schedule = parseMhtSchedule(Buffer.from(sourceText, "utf8"), {
                 timeZone: "Europe/Berlin",
               });
@@ -101,6 +111,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
               return schedule;
             },
           }));
+          app.locals.testLogs = logs;
           export default app;
         `,
         resolveDir: path.dirname(fileURLToPath(new URL("../app.ts", import.meta.url))),
@@ -116,7 +127,7 @@ async function loadAdminImportApiApp({ markAllEventsAsWarnings = false } = {}) {
       },
     });
     const { default: app } = await import(pathToFileURL(bundlePath).href);
-    return { app, tempDir };
+    return { app, tempDir, logs: app.locals.testLogs };
   } catch (error) {
     await rm(tempDir, { recursive: true, force: true });
     throw error;
@@ -906,15 +917,24 @@ test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
-      if (request.headers.authorization !== "Bearer valid-admin-preview-token") {
+      const usersByToken = {
+        "valid-admin-preview-token": {
+          id: "admin-preview-test-user",
+          email: "admin@cupcal.test",
+        },
+        "ordinary-preview-token": {
+          id: "ordinary-preview-test-user",
+          email: "member@cupcal.test",
+        },
+      };
+      const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
+      const user = usersByToken[token];
+      if (!user) {
         response.statusCode = 401;
         response.end(JSON.stringify({ message: "Invalid test session" }));
         return;
       }
-      response.end(JSON.stringify({
-        id: "admin-preview-test-user",
-        email: "admin@cupcal.test",
-      }));
+      response.end(JSON.stringify(user));
       return;
     }
     if (request.url?.startsWith("/rest/v1/fortnite_events")) {
@@ -974,17 +994,34 @@ test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück
       apiServer.once("listening", resolve);
     });
 
-    const response = await fetch(
-      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer valid-admin-preview-token",
-          "Content-Type": "text/plain; charset=utf-8",
-        },
-        body: sourceText,
+    const previewUrl =
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`;
+    const requestPreview = (authorization) => fetch(previewUrl, {
+      method: "POST",
+      headers: {
+        ...(authorization ? { Authorization: authorization } : {}),
+        "Content-Type": "text/plain; charset=utf-8",
       },
-    );
+      body: sourceText,
+    });
+    for (const [label, authorization, expectedStatus] of [
+      ["nicht angemeldet", null, 401],
+      ["nicht freigegeben", "Bearer ordinary-preview-token", 403],
+    ]) {
+      const deniedResponse = await requestPreview(authorization);
+      const deniedResult = await deniedResponse.json();
+      assert.equal(deniedResponse.status, expectedStatus, `${label}: ${JSON.stringify(deniedResult)}`);
+      assert.equal("events" in deniedResult, false, `${label}: Die Vorschautermine bleiben verborgen.`);
+      assert.equal("issues" in deniedResult, false, `${label}: Parserhinweise bleiben verborgen.`);
+      assert.doesNotMatch(
+        JSON.stringify(deniedResult),
+        /Reload Ranked Cup|Trio Cash Cup|www\.fortnite\.com/,
+        `${label}: Die Antwort enthält keine Vorschauinhalte.`,
+      );
+    }
+    assert.equal(queriedIds.length, 0, "Abgewiesene Anfragen lesen keine vorhandenen Termine.");
+
+    const response = await requestPreview("Bearer valid-admin-preview-token");
     const result = await response.json();
     assert.equal(response.status, 200, JSON.stringify(result));
     PreviewMhtImportResponse.parse(result);
@@ -1094,6 +1131,7 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
   });
   let apiServer;
   let tempDir;
+  let logs = [];
 
   try {
     const fakeSupabaseUrl = await listen(fakeSupabase);
@@ -1102,8 +1140,9 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
     process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
     process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
 
-    const loaded = await loadApiApp();
+    const loaded = await loadAdminImportApiApp();
     tempDir = loaded.tempDir;
+    logs = loaded.logs;
     apiServer = loaded.app.listen(0, "127.0.0.1");
     await new Promise((resolve, reject) => {
       apiServer.once("error", reject);
@@ -1129,6 +1168,190 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
       error: "Vorhandene Termine können gerade nicht geprüft werden.",
     });
     assert.doesNotMatch(JSON.stringify(result), /private provider failure detail|internal database host/);
+    const serializedLogs = JSON.stringify(logs);
+    assert.match(serializedLogs, /Could not inspect existing events for MHT import/);
+    assert.doesNotMatch(
+      serializedLogs,
+      /private provider failure detail|internal database host|query information|postgres:\/\//i,
+    );
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("verbirgt interne Parserdetails in der Importvorschau", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const parserDetails = "private parser detail: /srv/import/parser.ts:42; token=secret-value";
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-admin-parser-error-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "admin-parser-error-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp({ scheduleParserError: parserDetails });
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-parser-error-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: "unparseable schedule",
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(result, {
+      error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private parser detail|parser\.ts|secret-value/);
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Schreibversuche ab", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fixturePath = new URL("../../scripts/fixtures/real-schedule-format-sample.mht", import.meta.url);
+  const sourceText = (await readFile(fixturePath, "utf8"))
+    .replace("19. Januar 2025", "16. November 2026");
+  let existingEventsQueried = false;
+  let eventWriteCalls = 0;
+  let importCommitCalls = 0;
+  let historyWriteCalls = 0;
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-admin-import-read-error-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "admin-import-read-error-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/fortnite_events")) {
+      if (request.method === "GET") {
+        existingEventsQueried = true;
+        response.statusCode = 500;
+        response.end(JSON.stringify({
+          code: "XX000",
+          message: "private provider failure detail",
+          details: "internal database host and query information",
+        }));
+        return;
+      }
+      eventWriteCalls += 1;
+      response.statusCode = 201;
+      response.end("[]");
+      return;
+    }
+    if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      importCommitCalls += 1;
+      response.statusCode = 200;
+      response.end(JSON.stringify([{ inserted_count: 1, updated_count: 0 }]));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "POST") {
+      historyWriteCalls += 1;
+      response.statusCode = 201;
+      response.end("[]");
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-import-read-error-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(existingEventsQueried, true, "Der Import hat vorhandene Termine abgefragt.");
+    assert.equal(response.status, 503);
+    assert.deepEqual(result, {
+      error: "Der Import konnte nicht vollständig abgeschlossen werden. Prüfe die Termine und starte den Import bei Bedarf erneut.",
+    });
+    assert.doesNotMatch(JSON.stringify(result), /private provider failure detail|internal database host/);
+    assert.equal(eventWriteCalls, 0, "Es gab keinen direkten Schreibversuch für Termine.");
+    assert.equal(importCommitCalls, 0, "Der transaktionale Import wurde nicht aufgerufen.");
+    assert.equal(historyWriteCalls, 0, "Es gab keinen Schreibversuch für den Importverlauf.");
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);

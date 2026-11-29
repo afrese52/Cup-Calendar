@@ -96,8 +96,8 @@ async function resolveSignedInUser(req: Request): Promise<
     }
     if (!data.user) return { error: "unauthenticated" };
     return { id: data.user.id, email: data.user.email ?? null };
-  } catch (error) {
-    req.log.error({ err: error }, "Could not verify admin importer session");
+  } catch {
+    req.log.error("Could not verify admin importer session");
     return { error: "unavailable" };
   }
 }
@@ -395,8 +395,8 @@ router.post(
         previousTournamentType: event.tournament_type,
         tournamentType: parsed.data.tournamentType,
       });
-    } catch (error) {
-      req.log.error({ err: error }, "Could not preview tournament type correction");
+    } catch {
+      req.log.error("Could not preview tournament type correction");
       res.status(503).json({ error: "Die Turnierart kann gerade nicht geprüft werden." });
     }
   },
@@ -442,16 +442,16 @@ router.patch(
       });
     } catch (error) {
       if (error instanceof TournamentTypeCorrectionLogError) {
-        req.log.error({ err: error }, "Could not save tournament type correction and its audit log");
+        req.log.error("Could not save tournament type correction and its audit log");
         res.status(503).json({
           error: "Die Turnierart wurde nicht geändert, weil das Änderungsprotokoll nicht gespeichert werden konnte. Bitte versuche es später erneut.",
         });
         return;
       }
       if (error instanceof TournamentTypeCorrectionError) {
-        req.log.error({ err: error }, "Could not save tournament type correction");
+        req.log.error("Could not save tournament type correction");
       } else {
-        req.log.error({ err: error }, "Unexpected tournament type correction failure");
+        req.log.error("Unexpected tournament type correction failure");
       }
       res.status(503).json({ error: "Die Turnierart konnte gerade nicht gespeichert werden." });
     }
@@ -468,8 +468,8 @@ router.get(
       );
       res.setHeader("Cache-Control", "no-store");
       res.json({ entries });
-    } catch (error) {
-      req.log.error({ err: error }, "Could not load tournament type correction history");
+    } catch {
+      req.log.error("Could not load tournament type correction history");
       res.status(503).json({
         error: "Das Änderungsprotokoll für Turnierarten kann gerade nicht geladen werden.",
       });
@@ -497,12 +497,12 @@ router.post(
       res.json(response);
     } catch (error) {
       if (error instanceof ExistingEventsQueryError) {
-        req.log.error({ err: error }, "Could not inspect existing events for MHT import");
+        req.log.error("Could not inspect existing events for MHT import");
         res.status(503).json({ error: "Vorhandene Termine können gerade nicht geprüft werden." });
         return;
       }
       res.status(400).json({
-        error: error instanceof Error ? error.message : "Die MHT-Datei konnte nicht verarbeitet werden.",
+        error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
       });
     }
   },
@@ -614,8 +614,8 @@ router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, re
     const entries = await listRecentMhtImports(IMPORT_HISTORY_LIMIT);
     res.setHeader("Cache-Control", "no-store");
     res.json({ entries });
-  } catch (error) {
-    req.log.error({ err: error }, "Could not load admin MHT import history");
+  } catch {
+    req.log.error("Could not load admin MHT import history");
     res.status(503).json({ error: "Die Importhistorie kann gerade nicht geladen werden." });
   }
 });

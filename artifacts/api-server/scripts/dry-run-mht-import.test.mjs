@@ -295,6 +295,22 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
     assert.equal(eventDatabaseQueryCount, queriesBeforeAuthOutagePreview);
+
+    const importAccessUnavailableResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
+      headers: {
+        Authorization: "Bearer auth-outage-preview-token",
+      },
+    });
+    const importAccessUnavailableResult = await importAccessUnavailableResponse.json();
+    assert.equal(
+      importAccessUnavailableResponse.status,
+      503,
+      JSON.stringify(importAccessUnavailableResult),
+    );
+    assert.deepEqual(importAccessUnavailableResult, {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.notEqual(importAccessUnavailableResult.authorized, true);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
