@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
-import type { TournamentEvent } from '@/data/events';
+import { getEventRulesetLabel, type TournamentEvent } from '@/data/events';
 import { promptAccountSignIn } from '@/services/accountSignInPrompt';
 import { useCupCal } from '@/state/AppContext';
 import { getEventCountdownLabel } from '@/data/eventCountdown';
@@ -31,6 +31,7 @@ export function EventCard({ event, isBookmarked, onBookmarkToggle }: EventCardPr
     minute: '2-digit',
   }).format(start);
   const countdown = getEventCountdownLabel(event.startTime, event.endTime, now);
+  const rulesetLabel = getEventRulesetLabel(event);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -62,10 +63,10 @@ export function EventCard({ event, isBookmarked, onBookmarkToggle }: EventCardPr
         </View>
         <View style={styles.tagRow}>
           <Text
-            accessibilityLabel={`Turnierregelwerk: ${event.gameRuleset ?? event.gameMode}`}
+            accessibilityLabel={`Turnierregelwerk: ${rulesetLabel}`}
             style={[styles.tag, { color: colors.secondaryForeground, backgroundColor: colors.secondary }]}
           >
-            {event.gameRuleset ?? event.gameMode}
+            {rulesetLabel}
           </Text>
           {event.tournamentSeries ? (
             <Text

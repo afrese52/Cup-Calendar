@@ -447,21 +447,41 @@ test.each(['android', 'ios'] as const)(
   },
 );
 
-test('zeigt Reload-Serie und Zero-Build-Regelwerk getrennt auf der Kalenderkarte', async () => {
-  const reloadZeroBuildEvent = {
-    ...event,
-    gameMode: 'Reload' as const,
-    gameRuleset: 'Zero Build' as const,
-    tournamentSeries: 'Reload' as const,
-  };
+test.each([
+  {
+    name: 'älteres Reload',
+    event: makeLegacyEvent('Reload'),
+    expectedRuleset: 'Battle Royale',
+  },
+  {
+    name: 'älteres Zero Build',
+    event: makeLegacyEvent('Zero Build'),
+    expectedRuleset: 'Zero Build',
+  },
+  {
+    name: 'ausdrücklich gespeichertes Zero-Build-Regelwerk bei Reload',
+    event: {
+      ...makeLegacyEvent('Reload'),
+      gameRuleset: 'Zero Build' as const,
+      tournamentSeries: 'Reload' as const,
+    },
+    expectedRuleset: 'Zero Build',
+  },
+])('zeigt $name auf der Kalenderkarte als Regelwerk korrekt an', async ({ event: rulesEvent, expectedRuleset }) => {
   const view = await render(
-    <EventCard event={reloadZeroBuildEvent} isBookmarked={false} onBookmarkToggle={() => undefined} />,
+    <EventCard event={rulesEvent} isBookmarked={false} onBookmarkToggle={() => undefined} />,
   );
 
-  expect(view.getByText('Zero Build')).toBeTruthy();
-  expect(view.getByText('Reload')).toBeTruthy();
-  expect(view.getByText('Zero Build').props.accessibilityLabel).toBe('Turnierregelwerk: Zero Build');
-  expect(view.getByText('Reload').props.accessibilityLabel).toBe('Turnierserie: Reload');
+  expect(view.getByText(expectedRuleset)).toBeTruthy();
+  expect(view.getByText(expectedRuleset).props.accessibilityLabel).toBe(`Turnierregelwerk: ${expectedRuleset}`);
+  if (rulesEvent.tournamentSeries) {
+    expect(view.getByText(rulesEvent.tournamentSeries)).toBeTruthy();
+    expect(view.getByText(rulesEvent.tournamentSeries).props.accessibilityLabel)
+      .toBe(`Turnierserie: ${rulesEvent.tournamentSeries}`);
+  }
+  if (rulesEvent.gameMode === 'Reload' && !rulesEvent.gameRuleset) {
+    expect(view.queryByText('Reload')).toBeNull();
+  }
 });
 
 test.each(['android', 'ios'] as const)(
@@ -995,17 +1015,31 @@ test('zeigt ältere Reload- und Zero-Build-Termine mit den passenden Filtern', a
   expect(view.queryByText('Explizites Battle-Royale-Regelwerk')).toBeNull();
 });
 
-test('zeigt Regelwerk und Turnierserie getrennt in den Turnierdetails', async () => {
-  const reloadZeroBuildEvent = {
-    ...event,
-    gameMode: 'Reload' as const,
-    gameRuleset: 'Zero Build' as const,
-    tournamentSeries: 'Reload' as const,
-  };
+test.each([
+  {
+    name: 'älteres Reload',
+    event: makeLegacyEvent('Reload'),
+    expectedRuleset: 'Battle Royale',
+  },
+  {
+    name: 'älteres Zero Build',
+    event: makeLegacyEvent('Zero Build'),
+    expectedRuleset: 'Zero Build',
+  },
+  {
+    name: 'ausdrücklich gespeichertes Zero-Build-Regelwerk bei Reload',
+    event: {
+      ...makeLegacyEvent('Reload'),
+      gameRuleset: 'Zero Build' as const,
+      tournamentSeries: 'Reload' as const,
+    },
+    expectedRuleset: 'Zero Build',
+  },
+])('zeigt $name in den Turnierdetails als Regelwerk korrekt an', async ({ event: rulesEvent, expectedRuleset }) => {
   mockContext.current = {
     authReady: true,
     isAuthenticated: false,
-    events: [reloadZeroBuildEvent],
+    events: [rulesEvent],
     bookmarkedIds: [],
     toggleBookmark: mockToggleBookmark,
   };
@@ -1013,9 +1047,14 @@ test('zeigt Regelwerk und Turnierserie getrennt in den Turnierdetails', async ()
   const view = await render(<EventDetailsScreen />);
 
   expect(view.getByText('REGELWERK')).toBeTruthy();
-  expect(view.getByText('SERIE')).toBeTruthy();
-  expect(view.getByText('Zero Build')).toBeTruthy();
-  expect(view.getByText('Reload')).toBeTruthy();
+  expect(view.getByText(expectedRuleset)).toBeTruthy();
+  if (rulesEvent.tournamentSeries) {
+    expect(view.getByText('SERIE')).toBeTruthy();
+    expect(view.getByText(rulesEvent.tournamentSeries)).toBeTruthy();
+  }
+  if (rulesEvent.gameMode === 'Reload' && !rulesEvent.gameRuleset) {
+    expect(view.queryByText('Reload')).toBeNull();
+  }
   expect(view.getByText('Quelle: CupCals Turnierdatenbank. Zeiten und Angaben können sich kurzfristig ändern.')).toBeTruthy();
   expect(view.queryByText(/Beispieldaten/)).toBeNull();
 });

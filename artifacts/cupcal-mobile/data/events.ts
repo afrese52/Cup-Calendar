@@ -43,6 +43,13 @@ export function isEventAvailable(event: TournamentEvent, now = Date.now()): bool
   return Number.isFinite(endTime) && endTime > now;
 }
 
+export function getEventRulesetLabel(
+  event: Pick<TournamentEvent, 'gameMode' | 'gameRuleset'>,
+): TournamentRuleset {
+  if (event.gameRuleset) return event.gameRuleset;
+  return event.gameMode === 'Reload' ? 'Battle Royale' : event.gameMode;
+}
+
 export function getAvailableEvents(
   events: TournamentEvent[],
   now = Date.now(),
