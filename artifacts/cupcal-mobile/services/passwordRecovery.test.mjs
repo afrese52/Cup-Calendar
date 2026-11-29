@@ -466,6 +466,30 @@ test('verhindert die Wiederholung desselben Links nach einem dauerhaften HTTP-Fe
   assert.equal(recovery.isPending(), false);
 });
 
+test('verhindert die Wiederholung desselben Links nach einem dauerhaften Supabase-Fehlerobjekt', async () => {
+  let exchangeAttempts = 0;
+  const permanentError = { message: 'Invalid recovery request', status: 400 };
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => {
+      exchangeAttempts += 1;
+      return { error: permanentError };
+    },
+  }));
+
+  assert.equal(permanentError instanceof Error, false);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error === permanentError,
+  );
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error === permanentError,
+  );
+
+  assert.equal(exchangeAttempts, 1);
+  assert.equal(recovery.isPending(), false);
+});
+
 test('weist den Passwortwechsel ohne gültige Wiederherstellungssitzung ab', async () => {
   let updateCalled = false;
   const recovery = createPasswordRecovery(createAuth({
