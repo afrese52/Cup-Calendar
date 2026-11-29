@@ -56,6 +56,11 @@ function importHistoryAccessibilityLabel(entry: ImportHistoryCounts) {
   return `${totals} Unklare Zuordnung: ${formatImportCount(entry.skippedWarningCount)}. Vergangene Termine: ${formatImportCount(entry.skippedPastCount)}. Fehlerhafte Karten: ${formatImportCount(entry.skippedInvalidCount)}.`;
 }
 
+function importSourceAccessibilityLabel(sourceHint: string | null | undefined) {
+  const source = sourceHint?.trim();
+  return source ? `Importquelle: \u2068${source}\u2069` : 'Importquelle: nicht angegeben';
+}
+
 function getUtf8ByteLength(value: string) {
   let byteLength = 0;
   for (const character of value) {
@@ -928,6 +933,7 @@ export default function AdminImportScreen() {
                     <View style={styles.historyRowHeader}>
                       <Text
                         accessible
+                        allowFontScaling
                         accessibilityRole="text"
                         accessibilityLabel={`Importzeitpunkt: ${formatImportTime(entry.importedAt, 'Europe/Berlin')} Uhr`}
                         testID={`import-history-date-${entry.id}`}
@@ -937,10 +943,10 @@ export default function AdminImportScreen() {
                       </Text>
                       <Text
                         accessible
+                        allowFontScaling
                         accessibilityRole="text"
-                        accessibilityLabel={`Importquelle: ${entry.sourceHint?.trim() || 'nicht angegeben'}`}
+                        accessibilityLabel={importSourceAccessibilityLabel(entry.sourceHint)}
                         testID={`import-history-source-${entry.id}`}
-                        numberOfLines={1}
                         style={[styles.historySource, { color: colors.mutedForeground }]}
                       >
                         {entry.sourceHint?.trim() || 'Quelle nicht angegeben'}
@@ -1081,9 +1087,9 @@ const styles = StyleSheet.create({
   historyHeading: { flex: 1 },
   historyState: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9 },
   historyRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12, gap: 5 },
-  historyRowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  historyDate: { fontSize: 12, fontWeight: '700', flexShrink: 0 },
-  historySource: { fontSize: 10, flex: 1, textAlign: 'right' },
+  historyRowHeader: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },
+  historyDate: { fontSize: 12, fontWeight: '700' },
+  historySource: { fontSize: 10, flexShrink: 1, textAlign: 'left', writingDirection: 'auto' },
   historyAdmin: { fontSize: 10 },
   historyCounts: { fontSize: 11, fontWeight: '600' },
   historyReasons: { gap: 2, marginTop: 4 },

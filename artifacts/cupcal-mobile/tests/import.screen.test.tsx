@@ -1386,7 +1386,7 @@ test.each(['android', 'ios'])(
     expect(source.props).toMatchObject({
       accessible: true,
       accessibilityRole: 'text',
-      accessibilityLabel: 'Importquelle: fortnite.com',
+      accessibilityLabel: 'Importquelle: \u2068fortnite.com\u2069',
     });
     expect(timestamp.parent).toBe(source.parent);
     expect(timestamp.parent?.children.indexOf(timestamp)).toBeLessThan(
@@ -1405,6 +1405,52 @@ test.each(['android', 'ios'])(
     });
     expect(missingSource.props.accessibilityLabel).not.toMatch(/Fehler|fehlend/i);
     expect(screen.getByText('Quelle nicht angegeben')).toBeTruthy();
+  },
+);
+
+test.each(['android', 'ios'])(
+  'zeigt lange Importquellen auf %s vollständig und getrennt vom Datum',
+  async (platform) => {
+    setPlatformOS(platform);
+    const longSource = `${'a'.repeat(63)}.${'b'.repeat(63)}.example`;
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [{
+          id: 25,
+          importedAt: '2026-11-11T12:00:00.000Z',
+          adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+          adminEmail: 'admin@example.org',
+          sourceHint: longSource,
+          startDate: null,
+          endDate: null,
+          insertedCount: 0,
+          updatedCount: 0,
+          skippedCount: 0,
+        }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = await openImportScreen();
+    const timestamp = screen.getByTestId('import-history-date-25');
+    const source = screen.getByTestId('import-history-source-25');
+    expect(source.props.children).toBe(longSource);
+    expect(source.props.numberOfLines).toBeUndefined();
+    expect(source.props.allowFontScaling).toBe(true);
+    expect(source.props.accessibilityLabel).toBe(`Importquelle: \u2068${longSource}\u2069`);
+    expect(source.props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ writingDirection: 'auto' })]),
+    );
+    expect(timestamp.props.allowFontScaling).toBe(true);
+    expect(timestamp.parent).toBe(source.parent);
+    expect(source.parent?.props.style).toMatchObject({
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    });
+    expect(timestamp.parent?.children.indexOf(timestamp)).toBeLessThan(
+      timestamp.parent?.children.indexOf(source) ?? -1,
+    );
   },
 );
 

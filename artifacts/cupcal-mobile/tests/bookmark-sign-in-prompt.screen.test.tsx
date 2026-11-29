@@ -66,7 +66,26 @@ jest.mock('@/hooks/useColors', () => ({
   }),
 }));
 jest.mock('@/state/AppContext', () => ({
-  useCupCal: () => mockContext.current,
+  useCupCal: () => {
+    const React = require('react');
+    const [calendarCategoryFilter, setCalendarCategoryFilter] = React.useState(
+      mockContext.current.calendarCategoryFilter ?? 'Alle Termine',
+    );
+    const [calendarGameFeatureFilter, setCalendarGameFeatureFilter] = React.useState(
+      mockContext.current.calendarGameFeatureFilter ?? 'Alle Spielmerkmale',
+    );
+    return {
+      ...mockContext.current,
+      calendarCategoryFilter,
+      calendarGameFeatureFilter,
+      setCalendarCategoryFilter,
+      setCalendarGameFeatureFilter,
+      resetCalendarFilters: () => {
+        setCalendarCategoryFilter('Alle Termine');
+        setCalendarGameFeatureFilter('Alle Spielmerkmale');
+      },
+    };
+  },
 }));
 jest.mock('@/components/MonthCalendar', () => {
   const React = require('react');
@@ -124,6 +143,11 @@ function setAuthState(isAuthenticated: boolean, bookmarkedIds: string[] = []) {
     events: [event],
     bookmarkedIds,
     toggleBookmark: mockToggleBookmark,
+    calendarCategoryFilter: 'Alle Termine',
+    calendarGameFeatureFilter: 'Alle Spielmerkmale',
+    setCalendarCategoryFilter: jest.fn(),
+    setCalendarGameFeatureFilter: jest.fn(),
+    resetCalendarFilters: jest.fn(),
     storageError: null,
     isReady: true,
     bookmarkSyncError: null,
@@ -144,6 +168,8 @@ function setAuthPending() {
     events: [event],
     bookmarkedIds: [],
     toggleBookmark: mockToggleBookmark,
+    calendarCategoryFilter: 'Alle Termine',
+    calendarGameFeatureFilter: 'Alle Spielmerkmale',
   };
 }
 
@@ -326,6 +352,8 @@ test('zeigt farbige Terminmarker in der Wochenleiste und aktualisiert die Tagesa
     events: [todayEvent, nextDayEvent],
     bookmarkedIds: [],
     toggleBookmark: mockToggleBookmark,
+    calendarCategoryFilter: 'Alle Termine',
+    calendarGameFeatureFilter: 'Alle Spielmerkmale',
   };
   const view = await render(<CalendarScreen />);
 
@@ -844,6 +872,8 @@ test.each([
       events: matchingEvents,
       bookmarkedIds: [],
       toggleBookmark: mockToggleBookmark,
+      calendarCategoryFilter: 'Alle Termine',
+      calendarGameFeatureFilter: 'Alle Spielmerkmale',
     };
     const view = await render(<CalendarScreen />);
     await fireEvent.press(view.getByTestId('month-calendar-toggle'));
@@ -921,6 +951,8 @@ test('zeigt ältere Reload- und Zero-Build-Termine mit den passenden Filtern', a
     events: [legacyReloadEvent, legacyZeroBuildEvent, explicitBattleRoyaleRuleset],
     bookmarkedIds: [],
     toggleBookmark: mockToggleBookmark,
+    calendarCategoryFilter: 'Alle Termine',
+    calendarGameFeatureFilter: 'Alle Spielmerkmale',
   };
   const view = await render(<CalendarScreen />);
 

@@ -93,14 +93,22 @@ function CategoryLegend() {
 
 export default function CalendarScreen() {
   const colors = useColors();
-  const { events, bookmarkedIds, toggleBookmark, eventError, storageError } = useCupCal();
+  const {
+    events,
+    bookmarkedIds,
+    toggleBookmark,
+    eventError,
+    storageError,
+    calendarCategoryFilter: selectedCategory,
+    calendarGameFeatureFilter: selectedGameFeature,
+    setCalendarCategoryFilter: setSelectedCategory,
+    setCalendarGameFeatureFilter: setSelectedGameFeature,
+    resetCalendarFilters,
+  } = useCupCal();
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [currentMonth, setCurrentMonth] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
-  const [selectedCategory, setSelectedCategory] = useState<CalendarCategoryFilter>('Alle Termine');
-  const [selectedGameFeature, setSelectedGameFeature] =
-    useState<CalendarGameFeatureFilter>('Alle Spielmerkmale');
   const [selectedRegion, setSelectedRegion] =
     useState<CalendarRegionFilter>('Alle Regionen');
   const [regionSource, setRegionSource] = useState<'automatic' | 'manual'>('manual');
@@ -774,8 +782,7 @@ export default function CalendarScreen() {
                 disabled={!filtersActive}
                 testID="calendar-filter-reset"
                 onPress={() => {
-                  setSelectedCategory('Alle Termine');
-                  setSelectedGameFeature('Alle Spielmerkmale');
+                  resetCalendarFilters();
                   selectRegionManually('Alle Regionen');
                 }}
                 style={({ pressed }) => [
