@@ -4,6 +4,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import type { SearchConsoleReportItem } from '@workspace/api-client-react';
+import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import SearchConsoleScreen from '../app/admin/search-console';
 import { shareSearchConsoleCsv } from '../services/share-search-console-csv';
@@ -64,6 +65,7 @@ jest.mock('expo-file-system', () => {
   return { Directory, File, Paths: { cache: {} } };
 });
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useRouter: () => mockRouter,
@@ -94,6 +96,7 @@ beforeEach(() => {
   setAuthTokenGetter(() => 'cupcal-session-token');
   globalThis.fetch = mockFetch as unknown as typeof fetch;
   mockFetch.mockReset();
+  jest.mocked(Clipboard.setStringAsync).mockClear();
   jest.mocked(Sharing.shareAsync).mockClear();
   const MockFile = (jest.requireMock('expo-file-system') as {
     File: jest.Mock & { resetFiles: () => void };
@@ -636,6 +639,23 @@ test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
 
   expect(await view.findByText('Canonical-Adressen stimmen überein')).toBeTruthy();
   expect(view.getAllByText(canonical)).toHaveLength(2);
+});
+
+test('kopiert Website- und Google-Canonical über getrennte, beschriftete Aktionen', async () => {
+  const websiteCanonical = 'https://www.cupcal.af-software.app/turnierkalender-app/?quelle=website';
+  const googleCanonical = 'https://cupcal.af-software.app/turnierkalender-app/?quelle=google';
+  const view = await renderCanonicalReport(websiteCanonical, googleCanonical);
+
+  const websiteCopyButton = view.getByRole('button', { name: 'Website-Canonical kopieren' });
+  const googleCopyButton = view.getByRole('button', { name: 'Google-Canonical kopieren' });
+  expect(websiteCopyButton).toBeTruthy();
+  expect(googleCopyButton).toBeTruthy();
+
+  await fireEvent.press(websiteCopyButton);
+  await fireEvent.press(googleCopyButton);
+
+  expect(Clipboard.setStringAsync).toHaveBeenNthCalledWith(1, websiteCanonical);
+  expect(Clipboard.setStringAsync).toHaveBeenNthCalledWith(2, googleCanonical);
 });
 
 test('erklärt blockierte Abrufe und Robots-Freigaben verständlich', async () => {
