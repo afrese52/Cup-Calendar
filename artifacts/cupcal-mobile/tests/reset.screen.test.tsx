@@ -744,6 +744,8 @@ test.each(['ios', 'android'] as const)(
       }
       expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
       expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+      expect(view.getByTestId('reset-password-input').props.editable).toBe(true);
+      expect(view.getByTestId('reset-password-confirm-input').props.editable).toBe(true);
       expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
       expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
 
@@ -1260,6 +1262,16 @@ test.each(['ios', 'android'] as const)(
       expect(savingButton.props.accessibilityLabel).toBe('Passwort wird gespeichert');
       expect(savingButton.props.accessibilityLiveRegion).toBe(platform === 'android' ? 'polite' : undefined);
       expect(view.getByText('Wird gespeichert …')).toBeTruthy();
+      const passwordInput = view.getByTestId('reset-password-input');
+      const confirmInput = view.getByTestId('reset-password-confirm-input');
+      expect(passwordInput.props.editable).toBe(false);
+      expect(confirmInput.props.editable).toBe(false);
+      expect(passwordInput.props.value).toBe('Mein-neues-Passwort-123');
+      expect(confirmInput.props.value).toBe('Mein-neues-Passwort-123');
+      await fireEvent.changeText(passwordInput, 'zwischenzeitlicher-neuer-wert');
+      await fireEvent.changeText(confirmInput, 'anderer-wert');
+      expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
+      expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
       const savingAnnouncements = announceSpy.mock.calls.filter(
         ([message]) => message === 'Passwort wird gespeichert …',
       );
@@ -1270,6 +1282,9 @@ test.each(['ios', 'android'] as const)(
 
       await act(async () => finishSave());
       expect(await view.findByText('Passwort geändert')).toBeTruthy();
+      expect(mockSaveNewPassword).toHaveBeenCalledWith('Mein-neues-Passwort-123');
+      expect(view.queryByTestId('reset-password-input')).toBeNull();
+      expect(view.queryByTestId('reset-password-confirm-input')).toBeNull();
       expect(announceSpy.mock.calls.filter(([message]) => message === 'Passwort wird gespeichert …')).toHaveLength(
         platform === 'ios' ? 1 : 0,
       );
