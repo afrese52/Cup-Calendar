@@ -118,6 +118,10 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization === "Bearer auth-disconnect-preview-token") {
+        response.destroy();
+        return;
+      }
       if (request.headers.authorization === "Bearer auth-outage-preview-token") {
         response.statusCode = 503;
         response.end(JSON.stringify({
@@ -295,6 +299,22 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
     assert.equal(eventDatabaseQueryCount, queriesBeforeAuthOutagePreview);
+
+    const queriesBeforeAuthDisconnectPreview = eventDatabaseQueryCount;
+    const disconnectedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer auth-disconnect-preview-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: makeMht(html, { date: freshDate }),
+    });
+    const disconnectedResult = await disconnectedResponse.json();
+    assert.equal(disconnectedResponse.status, 503, JSON.stringify(disconnectedResult));
+    assert.deepEqual(disconnectedResult, {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.equal(eventDatabaseQueryCount, queriesBeforeAuthDisconnectPreview);
 
     const importAccessUnavailableResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
       headers: {
