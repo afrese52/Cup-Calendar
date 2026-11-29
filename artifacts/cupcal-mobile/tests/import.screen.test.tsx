@@ -1339,6 +1339,76 @@ test('meldet eine leere Dateiauswahl, ohne den Bildschirm zu blockieren', async 
 });
 
 test.each(['android', 'ios'])(
+  'liest Quelle und Importzeit auf %s verständlich und in Reihenfolge',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockImportHistory.mockReturnValue({
+      data: {
+        entries: [
+          {
+            id: 23,
+            importedAt: '2026-11-11T12:00:00.000Z',
+            adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+            adminEmail: 'admin@example.org',
+            sourceHint: 'fortnite.com',
+            startDate: null,
+            endDate: null,
+            insertedCount: 1,
+            updatedCount: 0,
+            skippedCount: 0,
+          },
+          {
+            id: 24,
+            importedAt: '2026-11-12T12:00:00.000Z',
+            adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+            adminEmail: 'admin@example.org',
+            sourceHint: null,
+            startDate: null,
+            endDate: null,
+            insertedCount: 0,
+            updatedCount: 0,
+            skippedCount: 0,
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const screen = await openImportScreen();
+    const timestamp = screen.getByTestId('import-history-date-23');
+    const source = screen.getByTestId('import-history-source-23');
+    expect(timestamp.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importzeitpunkt: 11.11.2026, 13:00 Uhr',
+    });
+    expect(source.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importquelle: fortnite.com',
+    });
+    expect(timestamp.parent).toBe(source.parent);
+    expect(timestamp.parent?.children.indexOf(timestamp)).toBeLessThan(
+      timestamp.parent?.children.indexOf(source) ?? -1,
+    );
+    expect(screen.getByText('fortnite.com')).toBeTruthy();
+
+    expect(screen.getByTestId('import-history-date-24').props.accessibilityLabel).toBe(
+      'Importzeitpunkt: 12.11.2026, 13:00 Uhr',
+    );
+    const missingSource = screen.getByTestId('import-history-source-24');
+    expect(missingSource.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Importquelle: nicht angegeben',
+    });
+    expect(missingSource.props.accessibilityLabel).not.toMatch(/Fehler|fehlend/i);
+    expect(screen.getByText('Quelle nicht angegeben')).toBeTruthy();
+  },
+);
+
+test.each(['android', 'ios'])(
   'zeigt Importanzahl und alle Gründe auf %s getrennt und mitskalierbar',
   async (platform) => {
     setPlatformOS(platform);

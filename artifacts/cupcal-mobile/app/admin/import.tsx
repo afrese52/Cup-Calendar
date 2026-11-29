@@ -926,11 +926,24 @@ export default function AdminImportScreen() {
                 historyQuery.data.entries.map((entry) => (
                   <View key={entry.id} style={[styles.historyRow, { borderBottomColor: colors.border }]}>
                     <View style={styles.historyRowHeader}>
-                      <Text style={[styles.historyDate, { color: colors.foreground }]}>
+                      <Text
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`Importzeitpunkt: ${formatImportTime(entry.importedAt, 'Europe/Berlin')} Uhr`}
+                        testID={`import-history-date-${entry.id}`}
+                        style={[styles.historyDate, { color: colors.foreground }]}
+                      >
                         {formatImportTime(entry.importedAt, 'Europe/Berlin')}
                       </Text>
-                      <Text numberOfLines={1} style={[styles.historySource, { color: colors.mutedForeground }]}>
-                        {entry.sourceHint ?? 'Quelle nicht angegeben'}
+                      <Text
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`Importquelle: ${entry.sourceHint?.trim() || 'nicht angegeben'}`}
+                        testID={`import-history-source-${entry.id}`}
+                        numberOfLines={1}
+                        style={[styles.historySource, { color: colors.mutedForeground }]}
+                      >
+                        {entry.sourceHint?.trim() || 'Quelle nicht angegeben'}
                       </Text>
                     </View>
                     <Text style={[styles.historyAdmin, { color: colors.mutedForeground }]}>
