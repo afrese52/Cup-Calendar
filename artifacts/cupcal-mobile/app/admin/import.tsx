@@ -705,6 +705,8 @@ export default function AdminImportScreen() {
                   <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Vorschautermine</Text>
                     <Text
+                      accessibilityRole="text"
+                      accessibilityLabel={`${preview.events.length} Termine insgesamt. Davon ${changedPreviewEvents.length} geändert.`}
                       testID="import-event-count-summary"
                       style={[styles.cardCopy, { color: colors.mutedForeground }]}
                     >
@@ -714,7 +716,7 @@ export default function AdminImportScreen() {
                     <View style={[styles.eventFilter, { backgroundColor: colors.secondary }]}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Alle Vorschautermine, ${preview.events.length}`}
+                        accessibilityLabel={`Alle Vorschautermine: ${preview.events.length}`}
                         accessibilityState={{ selected: !showOnlyChangedEvents }}
                         testID="import-event-filter-all"
                         onPress={() => setShowOnlyChangedEvents(false)}
@@ -732,7 +734,7 @@ export default function AdminImportScreen() {
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Nur geänderte Termine, ${changedPreviewEvents.length}`}
+                        accessibilityLabel={`Nur geänderte Termine: ${changedPreviewEvents.length}`}
                         accessibilityState={{ selected: showOnlyChangedEvents }}
                         testID="import-event-filter-changed"
                         onPress={() => setShowOnlyChangedEvents(true)}

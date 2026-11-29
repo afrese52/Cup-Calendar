@@ -805,70 +805,85 @@ test('zeigt auch geänderte Termine außerhalb der ersten zwanzig Vorschauzeilen
   expect(screen.queryByText(/weitere Termine ohne Warnung/)).toBeNull();
 });
 
-test('wechselt zwischen allen Vorschauterminen und Änderungen mit passenden Zählern', async () => {
-  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
-  const unchangedEvent = {
-    id: 'unchanged-event',
-    title: 'Unveränderter Termin',
-    startTime: '2026-11-12T18:00:00.000Z',
-    endTime: '2026-11-12T20:00:00.000Z',
-    previousTitle: null,
-    previousGameMode: null,
-    previousTeamFormat: null,
-    previousTournamentType: null,
-    previousCategory: null,
-    previousStartTime: null,
-    previousEndTime: null,
-    gameMode: 'Battle Royale',
-    teamFormat: 'Solo',
-    tournamentType: 'Cash Cup',
-    category: 'Turnier',
-    warnings: [],
-    willUpdate: true,
-  };
-  const changedEvents = [
-    { id: 'changed-start', title: 'Startzeit geändert', previousStartTime: '2026-11-12T17:00:00.000Z' },
-    { id: 'changed-end', title: 'Endzeit geändert', previousEndTime: '2026-11-12T21:00:00.000Z' },
-    { id: 'changed-title', title: 'Titel geändert', previousTitle: 'Alter Titel' },
-    { id: 'changed-mode', title: 'Spielmodus geändert', previousGameMode: 'Reload' },
-    { id: 'changed-format', title: 'Spielformat geändert', previousTeamFormat: 'Duos' },
-    { id: 'changed-type', title: 'Turniertyp geändert', previousTournamentType: 'FNCS' },
-    { id: 'changed-category', title: 'Kategorie geändert', previousCategory: 'Liga' },
-  ].map((change) => ({ ...unchangedEvent, ...change }));
-  mockPreviewImport.mockResolvedValue({
-    ...preview,
-    importableCount: 8,
-    updateCount: 8,
-    events: [unchangedEvent, ...changedEvents],
-  });
-  const screen = await openImportScreen();
+test.each(['ios', 'android'])(
+  'sagt den Vorschauterminfilter mit verständlichen Screenreader-Angaben auf %s an',
+  async (platformOS) => {
+    setPlatformOS(platformOS);
+    mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+    const unchangedEvent = {
+      id: 'unchanged-event',
+      title: 'Unveränderter Termin',
+      startTime: '2026-11-12T18:00:00.000Z',
+      endTime: '2026-11-12T20:00:00.000Z',
+      previousTitle: null,
+      previousGameMode: null,
+      previousTeamFormat: null,
+      previousTournamentType: null,
+      previousCategory: null,
+      previousStartTime: null,
+      previousEndTime: null,
+      gameMode: 'Battle Royale',
+      teamFormat: 'Solo',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      warnings: [],
+      willUpdate: true,
+    };
+    const changedEvents = [
+      { id: 'changed-start', title: 'Startzeit geändert', previousStartTime: '2026-11-12T17:00:00.000Z' },
+      { id: 'changed-end', title: 'Endzeit geändert', previousEndTime: '2026-11-12T21:00:00.000Z' },
+      { id: 'changed-title', title: 'Titel geändert', previousTitle: 'Alter Titel' },
+      { id: 'changed-mode', title: 'Spielmodus geändert', previousGameMode: 'Reload' },
+      { id: 'changed-format', title: 'Spielformat geändert', previousTeamFormat: 'Duos' },
+      { id: 'changed-type', title: 'Turniertyp geändert', previousTournamentType: 'FNCS' },
+      { id: 'changed-category', title: 'Kategorie geändert', previousCategory: 'Liga' },
+    ].map((change) => ({ ...unchangedEvent, ...change }));
+    mockPreviewImport.mockResolvedValue({
+      ...preview,
+      importableCount: 8,
+      updateCount: 8,
+      events: [unchangedEvent, ...changedEvents],
+    });
+    const screen = await openImportScreen();
 
-  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
-  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
 
-  expect(await screen.findByText('Vorschautermine')).toBeTruthy();
-  expect(screen.getByTestId('import-event-count-summary').props.children.join(''))
-    .toBe('8 Termine · 7 geändert');
-  expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
-  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(true);
-  expect(screen.getByText('Alle (8)')).toBeTruthy();
-  expect(screen.getByText('Geändert (7)')).toBeTruthy();
+    expect(await screen.findByText('Vorschautermine')).toBeTruthy();
+    const countSummary = screen.getByTestId('import-event-count-summary');
+    expect(countSummary.props.accessibilityRole).toBe('text');
+    expect(countSummary.props.accessibilityLabel).toBe('8 Termine insgesamt. Davon 7 geändert.');
+    expect(countSummary.props.children.join('')).toBe('8 Termine · 7 geändert');
+    expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
+    const allFilter = screen.getByTestId('import-event-filter-all');
+    const changedFilter = screen.getByTestId('import-event-filter-changed');
+    expect(allFilter.props.accessibilityRole).toBe('button');
+    expect(allFilter.props.accessibilityLabel).toBe('Alle Vorschautermine: 8');
+    expect(allFilter.props.accessibilityState.selected).toBe(true);
+    expect(changedFilter.props.accessibilityRole).toBe('button');
+    expect(changedFilter.props.accessibilityLabel).toBe('Nur geänderte Termine: 7');
+    expect(changedFilter.props.accessibilityState.selected).toBe(false);
+    expect(screen.getByText('Alle (8)')).toBeTruthy();
+    expect(screen.getByText('Geändert (7)')).toBeTruthy();
 
-  await fireEvent.press(screen.getByTestId('import-event-filter-changed'));
+    await fireEvent.press(changedFilter);
 
-  expect(screen.getByTestId('import-event-filter-changed').props.accessibilityState.selected).toBe(true);
-  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(false);
-  expect(screen.getByTestId('import-event-count-summary').props.children.join(''))
-    .toBe('8 Termine · 7 geändert');
-  expect(screen.queryByText('Unveränderter Termin')).toBeNull();
-  for (const event of changedEvents) {
-    expect(screen.getByText(event.title)).toBeTruthy();
-  }
+    expect(screen.getByTestId('import-event-filter-changed').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(false);
+    expect(screen.getByTestId('import-event-count-summary').props.accessibilityLabel)
+      .toBe('8 Termine insgesamt. Davon 7 geändert.');
+    expect(screen.getByTestId('import-event-count-summary').props.children.join(''))
+      .toBe('8 Termine · 7 geändert');
+    expect(screen.queryByText('Unveränderter Termin')).toBeNull();
+    for (const event of changedEvents) {
+      expect(screen.getByText(event.title)).toBeTruthy();
+    }
 
-  await fireEvent.press(screen.getByTestId('import-event-filter-all'));
-  expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(true);
-  expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
-});
+    await fireEvent.press(screen.getByTestId('import-event-filter-all'));
+    expect(screen.getByTestId('import-event-filter-all').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByText('Unveränderter Termin')).toBeTruthy();
+  },
+);
 
 test('meldet einen Abbruch verständlich und lässt die Auswahl erneut zu', async () => {
   mockGetDocumentAsync.mockResolvedValue({ canceled: true, assets: null });
