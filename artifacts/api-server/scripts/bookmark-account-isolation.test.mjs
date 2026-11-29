@@ -84,11 +84,11 @@ async function withTestAccounts(run) {
   });
   const schema = await admin
     .from("user_event_bookmarks")
-    .select("user_id, event_id, is_favorite, updated_at, revision")
+    .select("user_id, event_id, is_favorite, updated_at, revision, realtime_id")
     .limit(0);
   if (["42703", "PGRST204", "PGRST205"].includes(schema.error?.code)) {
     throw new Error(
-      "Die Bookmark-Tabelle ist nicht aktuell. Führe die Migrationen 0002 und 0003 aus.",
+      "Die Bookmark-Tabelle ist nicht aktuell. Führe die Migrationen 0002, 0003 und 0015 aus.",
     );
   }
   assert.ifError(schema.error);
@@ -825,6 +825,98 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     assert.ifError(verifyA.error);
     assert.equal(verifyA.data?.is_favorite, false);
     assert.equal(verifyA.data?.revision, 2);
+  });
+});
+
+test("Realtime-Löschmeldungen verraten keine fremden Favoritendetails", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `foreign-delete-realtime-${randomUUID()}`;
+    const seed = await accountA.client.from("user_event_bookmarks").insert({
+      user_id: accountA.id,
+      event_id: eventId,
+      is_favorite: true,
+    });
+    assert.ifError(seed.error);
+
+    const session = await accountB.client.auth.getSession();
+    assert.ifError(session.error);
+    assert.ok(session.data.session?.access_token);
+    await accountB.client.realtime.setAuth(session.data.session.access_token);
+
+    let resolveSubscribed;
+    let rejectSubscription;
+    const subscribed = new Promise((resolve, reject) => {
+      resolveSubscribed = resolve;
+      rejectSubscription = reject;
+    });
+    let resolveDelete;
+    const deleteSignal = new Promise((resolve) => {
+      resolveDelete = resolve;
+    });
+    const statuses = [];
+    const channel = accountB.client
+      .channel(`foreign-bookmark-delete-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "user_event_bookmarks",
+        },
+        resolveDelete,
+      )
+      .subscribe((status, error) => {
+        statuses.push(status);
+        if (status === "SUBSCRIBED") resolveSubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectSubscription(error ?? new Error(`Realtime-Status: ${status}`));
+        }
+      });
+
+    try {
+      await waitForSignal(
+        subscribed,
+        "Das zweite Konto konnte Realtime-Löschmeldungen nicht abonnieren.",
+      );
+      const deletion = await admin.auth.admin.deleteUser(accountA.id);
+      assert.ifError(deletion.error);
+      accountA.deleted = true;
+
+      const payload = await waitForSignal(
+        deleteSignal,
+        `Realtime lieferte keine Kaskaden-Löschmeldung (Status: ${statuses.join(", ")}).`,
+      );
+      assert.equal(payload.eventType, "DELETE");
+      const oldKeys = Object.keys(payload.old ?? {});
+      assert.ok(
+        oldKeys.every((key) => key === "realtime_id"),
+        `Die fremde Löschmeldung enthielt unerlaubte Spalten: ${oldKeys.join(", ")}`,
+      );
+      if (payload.old?.realtime_id !== undefined) {
+        assert.match(payload.old.realtime_id, /^[0-9a-f-]{36}$/i);
+        assert.notEqual(payload.old.realtime_id, eventId);
+        assert.notEqual(payload.old.realtime_id, accountA.id);
+      }
+
+      const remainingBookmark = await admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id")
+        .eq("user_id", accountA.id)
+        .eq("event_id", eventId);
+      assert.ifError(remainingBookmark.error);
+      assert.deepEqual(
+        remainingBookmark.data,
+        [],
+        "Die sichere Realtime-Payload darf die Kaskadenlöschung nicht verhindern.",
+      );
+    } finally {
+      await accountB.client.removeChannel(channel);
+    }
   });
 });
 

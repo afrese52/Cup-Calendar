@@ -130,6 +130,13 @@ test(
     );
     assert.ok(profileMigration, "Migration 0006 für Profile wurde nicht gefunden.");
     const profileMigrationIndex = migrationFiles.indexOf(profileMigration);
+    const deleteIdentityMigrationIndex = migrationFiles.findIndex((file) =>
+      /^0015_.*opaque_bookmark_delete_identity\.sql$/.test(file),
+    );
+    assert.ok(
+      deleteIdentityMigrationIndex > profileMigrationIndex,
+      "Migration 0015 für sichere Löschmeldungen wurde nicht gefunden.",
+    );
 
     const workDir = await mkdtemp(
       path.join(os.tmpdir(), "cupcal-supabase-cli-migrations-"),
@@ -294,8 +301,24 @@ test(
       `);
 
       await Promise.all(
-        migrationFiles.slice(profileMigrationIndex).map((file) =>
+        migrationFiles
+          .slice(profileMigrationIndex, deleteIdentityMigrationIndex)
+          .map((file) =>
           copyFile(path.join(migrationsDir, file), path.join(migrationTarget, file)),
+        ),
+      );
+      runSupabase(workDir, "migration", "up", "--local");
+
+      psql(`
+        INSERT INTO public.user_event_bookmarks (user_id, event_id, is_favorite)
+        VALUES ('${preexistingAccountId}', 'preexisting-realtime-identity', TRUE);
+      `);
+
+      await copyFile(
+        path.join(migrationsDir, migrationFiles[deleteIdentityMigrationIndex]),
+        path.join(
+          migrationTarget,
+          migrationFiles[deleteIdentityMigrationIndex],
         ),
       );
       runSupabase(workDir, "migration", "up", "--local");
@@ -308,6 +331,21 @@ test(
         `),
         `${preexistingAccountId}:Bestandskonto`,
         "Migration 0006 muss bestehende Auth-Konten mit ihren Metadaten zurückbefüllen.",
+      );
+      assert.equal(
+        psql(`
+          SELECT realtime_id IS NOT NULL
+            AND (
+              SELECT relreplident = 'i'
+              FROM pg_class
+              WHERE oid = 'public.user_event_bookmarks'::regclass
+            )
+          FROM public.user_event_bookmarks
+          WHERE user_id = '${preexistingAccountId}'
+            AND event_id = 'preexisting-realtime-identity';
+        `),
+        "t",
+        "Migration 0015 muss bestehende Favoriten in der Replica Identity nachrüsten.",
       );
 
       psql(`
@@ -328,7 +366,8 @@ test(
       assert.equal(
         psql(`
           SELECT user_id::text || ':' || event_id || ':' || is_favorite::text
-          FROM public.user_event_bookmarks;
+          FROM public.user_event_bookmarks
+          WHERE user_id = '${accountId}' AND event_id = '${eventId}';
         `),
         `${accountId}:${eventId}:true`,
         "Die Favoriten-RPC muss mit der echten Auth-Rolle und auth.uid() funktionieren.",
@@ -353,8 +392,14 @@ test(
       const realtimeEmail = `realtime-${randomUUID()}@cupcal.invalid`;
       const realtimePassword = `${randomUUID()}Aa1!`;
       const realtimeEventId = `realtime-${randomUUID()}`;
+      const watcherEmail = `realtime-watcher-${randomUUID()}@cupcal.invalid`;
+      const watcherPassword = `${randomUUID()}Aa1!`;
       let realtimeUserId;
+      let watcherUserId;
+      let realtimeUserDeleted = false;
       let realtimeChannel;
+      let deleteChannel;
+      let watcherClient;
 
       try {
         const createdAccount = await localAdmin.auth.admin.createUser({
@@ -367,6 +412,16 @@ test(
         assert.ok(createdAccount.data.user, "Das lokale Realtime-Testkonto muss erstellt werden.");
         realtimeUserId = createdAccount.data.user.id;
 
+        const createdWatcher = await localAdmin.auth.admin.createUser({
+          email: watcherEmail,
+          password: watcherPassword,
+          email_confirm: true,
+          user_metadata: { display_name: "Realtime-Beobachter" },
+        });
+        assert.ifError(createdWatcher.error);
+        assert.ok(createdWatcher.data.user, "Das lokale Beobachterkonto muss erstellt werden.");
+        watcherUserId = createdWatcher.data.user.id;
+
         const signedIn = await localClient.auth.signInWithPassword({
           email: realtimeEmail,
           password: realtimePassword,
@@ -375,6 +430,20 @@ test(
         assert.equal(signedIn.data.user?.id, realtimeUserId);
         assert.ok(signedIn.data.session?.access_token);
         await localClient.realtime.setAuth(signedIn.data.session.access_token);
+
+        watcherClient = createClient(
+          localCredentials.API_URL,
+          localCredentials.ANON_KEY,
+          { auth: { persistSession: false, autoRefreshToken: false } },
+        );
+        const watcherSignIn = await watcherClient.auth.signInWithPassword({
+          email: watcherEmail,
+          password: watcherPassword,
+        });
+        assert.ifError(watcherSignIn.error);
+        assert.equal(watcherSignIn.data.user?.id, watcherUserId);
+        assert.ok(watcherSignIn.data.session?.access_token);
+        await watcherClient.realtime.setAuth(watcherSignIn.data.session.access_token);
 
         const initialBookmark = await localClient.rpc("sync_user_event_bookmark", {
           p_event_id: realtimeEventId,
@@ -445,13 +514,89 @@ test(
         assert.equal(received.new.user_id, realtimeUserId);
         assert.equal(received.new.event_id, realtimeEventId);
         assert.equal(received.new.is_favorite, true);
+
+        let resolveDeleteSubscribed;
+        let rejectDeleteSubscription;
+        const deleteSubscribed = new Promise((resolve, reject) => {
+          resolveDeleteSubscribed = resolve;
+          rejectDeleteSubscription = reject;
+        });
+        let resolveDelete;
+        const deleteSignal = new Promise((resolve) => {
+          resolveDelete = resolve;
+        });
+        const deleteStatuses = [];
+        deleteChannel = watcherClient
+          .channel(`migration-delete-realtime-${randomUUID()}`, {
+            config: { postgres_changes_options: { wait: true } },
+          })
+          .on(
+            "postgres_changes",
+            {
+              event: "DELETE",
+              schema: "public",
+              table: "user_event_bookmarks",
+            },
+            resolveDelete,
+          )
+          .subscribe((status, error) => {
+            deleteStatuses.push(status);
+            if (status === "SUBSCRIBED") resolveDeleteSubscribed();
+            if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+              rejectDeleteSubscription(
+                error ?? new Error(`Realtime-Löschstatus: ${status}`),
+              );
+            }
+          });
+        await waitForSignal(
+          deleteSubscribed,
+          "Das lokale Beobachterkonto konnte Realtime-Löschmeldungen nicht abonnieren.",
+        );
+
+        const deletedAccount = await localAdmin.auth.admin.deleteUser(realtimeUserId);
+        assert.ifError(deletedAccount.error);
+        realtimeUserDeleted = true;
+        const deletePayload = await waitForSignal(
+          deleteSignal,
+          `Die Kaskadenlöschung wurde nicht über Realtime gemeldet (Status: ${deleteStatuses.join(", ")}).`,
+        );
+        assert.equal(deletePayload.eventType, "DELETE");
+        const oldKeys = Object.keys(deletePayload.old ?? {});
+        assert.ok(
+          oldKeys.every((key) => key === "realtime_id"),
+          `Die echte Realtime-Löschmeldung enthielt unerlaubte Spalten: ${oldKeys.join(", ")}`,
+        );
+        if (deletePayload.old?.realtime_id !== undefined) {
+          assert.match(deletePayload.old.realtime_id, /^[0-9a-f-]{36}$/i);
+          assert.notEqual(deletePayload.old.realtime_id, realtimeEventId);
+          assert.notEqual(deletePayload.old.realtime_id, realtimeUserId);
+        }
+
+        const deletedBookmark = await localAdmin
+          .from("user_event_bookmarks")
+          .select("user_id, event_id")
+          .eq("user_id", realtimeUserId)
+          .eq("event_id", realtimeEventId);
+        assert.ifError(deletedBookmark.error);
+        assert.deepEqual(deletedBookmark.data, []);
       } finally {
         if (realtimeChannel) await localClient.removeChannel(realtimeChannel);
+        if (deleteChannel && watcherClient) {
+          await watcherClient.removeChannel(deleteChannel);
+        }
         localClient.realtime.disconnect();
         await localClient.auth.signOut();
-        if (realtimeUserId) {
+        if (watcherClient) {
+          watcherClient.realtime.disconnect();
+          await watcherClient.auth.signOut();
+        }
+        if (realtimeUserId && !realtimeUserDeleted) {
           const deletedAccount = await localAdmin.auth.admin.deleteUser(realtimeUserId);
           assert.ifError(deletedAccount.error);
+        }
+        if (watcherUserId) {
+          const deletedWatcher = await localAdmin.auth.admin.deleteUser(watcherUserId);
+          assert.ifError(deletedWatcher.error);
         }
       }
 

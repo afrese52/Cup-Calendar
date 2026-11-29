@@ -388,7 +388,27 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
     "t",
     "Die Favoritentabelle muss in Supabase Realtime veröffentlicht sein.",
   );
-
+  assert.equal(
+    psql(`
+      SELECT relation.relreplident = 'i'
+        AND index_definition.indexdef LIKE '%(realtime_id)%'
+      FROM pg_class AS relation
+      JOIN pg_index AS identity_index
+        ON identity_index.indrelid = relation.oid
+        AND identity_index.indisreplident
+      JOIN pg_indexes AS index_definition
+        ON index_definition.schemaname = 'public'
+        AND index_definition.tablename = 'user_event_bookmarks'
+        AND index_definition.indexname = (
+          SELECT index_class.relname
+          FROM pg_class AS index_class
+          WHERE index_class.oid = identity_index.indexrelid
+        )
+      WHERE relation.oid = 'public.user_event_bookmarks'::regclass;
+    `),
+    "t",
+    "Löschmeldungen müssen eine undurchsichtige Realtime-Kennung statt der Konten- und Termin-IDs verwenden.",
+  );
   psql(`
     INSERT INTO auth.users (id, raw_user_meta_data)
     VALUES
