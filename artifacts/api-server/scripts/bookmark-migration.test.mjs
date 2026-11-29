@@ -360,8 +360,8 @@ test("0002 übernimmt Favoriten aus Profil- und Event-gebundenen Tabellen", asyn
       )
       FROM public.user_event_bookmarks;
     `, legacyDatabase),
-    `${legacyAccountId}:legacy-event-one:true:true:0|${otherAccountId}:legacy-event-two:true:true:0`,
-    "Migration 0002 muss alle alten Favoriten erhalten und ergänzte Felder befüllen.",
+    `${legacyAccountId}:legacy-event-one:true:true:0|${otherAccountId}:legacy-event-two:false:true:0`,
+    "Migration 0002 muss bestehende Favoritenstatus erhalten und ergänzte Felder befüllen.",
   );
   assert.equal(
     psql(`
