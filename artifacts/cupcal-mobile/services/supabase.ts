@@ -12,8 +12,13 @@ import {
   createPasswordResetRedirectUrl,
 } from './authRedirectUrl';
 import { normalizeSupabaseBaseUrl } from './supabaseUrl';
+import { friendlyAuthError as mapFriendlyAuthError } from './accountAuth';
 export { friendlyAuthError, getRateLimitRetryAfterSeconds } from './accountAuth';
 export { PASSWORD_MIN_LENGTH } from './passwordRecovery';
+
+export function friendlyPasswordResetError(error: unknown, fallback: string): string {
+  return mapFriendlyAuthError(error, fallback, { includeUnknownDetails: false });
+}
 
 const configuredSupabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? '';
 const supabaseUrl = normalizeSupabaseBaseUrl(configuredSupabaseUrl);
