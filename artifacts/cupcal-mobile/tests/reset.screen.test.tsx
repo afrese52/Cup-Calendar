@@ -12,6 +12,7 @@ let mockPreventRemoveEnabled = false;
 let mockPreventRemoveCallback: ((options: { data: { action: unknown }; repeat: () => void }) => void) | undefined;
 const mockGetInitialURL = jest.fn(async () => null as string | null);
 const mockHandlePasswordResetUrl = jest.fn(async (_url: string) => false);
+const mockRestoreRecoverySession = jest.fn(async () => mockRecoveryPending);
 const mockGetRateLimitRetryAfterSeconds = (error: unknown) => {
   if (!error || typeof error !== 'object') return null;
   const details = error as { retryAfter?: unknown; message?: unknown };
@@ -91,6 +92,7 @@ jest.mock('@/services/supabase', () => ({
   },
   isPasswordRecoveryPending: () => mockRecoveryPending,
   markPasswordRecoverySession: jest.fn(),
+  restorePasswordRecoverySession: mockRestoreRecoverySession,
   handlePasswordResetUrl: mockHandlePasswordResetUrl,
   PASSWORD_MIN_LENGTH: 6,
   saveNewPassword: mockSaveNewPassword,
@@ -150,6 +152,7 @@ beforeEach(() => {
   mockRecoveryPending = true;
   mockGetInitialURL.mockReset().mockResolvedValue(null);
   mockHandlePasswordResetUrl.mockReset().mockResolvedValue(false);
+  mockRestoreRecoverySession.mockReset().mockImplementation(async () => mockRecoveryPending);
   mockUsePreventRemove.mockClear();
   mockPreventRemoveEnabled = false;
   mockPreventRemoveCallback = undefined;
@@ -209,6 +212,40 @@ test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
     ),
   ).toBeTruthy();
   expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
+});
+
+test('stellt eine gespeicherte Recovery-Sitzung beim Neustart für den Passwortwechsel wieder her', async () => {
+  mockRecoveryPending = false;
+  mockRestoreRecoverySession.mockImplementation(async () => {
+    mockRecoveryPending = true;
+    return true;
+  });
+  mockSaveNewPassword.mockResolvedValue(undefined);
+
+  const view = await render(<ResetPasswordScreen />);
+  expect(await view.findByTestId('reset-password-submit-button')).toBeTruthy();
+  await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByTestId('reset-password-success-message')).toBeTruthy();
+  expect(mockRestoreRecoverySession).toHaveBeenCalledTimes(1);
+  expect(mockSaveNewPassword).toHaveBeenCalledWith('Mein-neues-Passwort-123');
+});
+
+test('fordert nach dem Neustart einen neuen Link an, wenn keine Recovery-Sitzung besteht', async () => {
+  mockRecoveryPending = false;
+  mockRestoreRecoverySession.mockResolvedValue(false);
+
+  const view = await render(<ResetPasswordScreen />);
+
+  expect(await view.findByText(
+    'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+  )).toBeTruthy();
+  expect(mockRestoreRecoverySession).toHaveBeenCalledTimes(1);
+  expect(view.queryByTestId('reset-password-input')).toBeNull();
+  expect(view.queryByTestId('reset-password-confirm-input')).toBeNull();
+  expect(view.queryByTestId('reset-password-submit-button')).toBeNull();
 });
 
 test('weist beim Zurücksetzen fünf Emojis sichtbar ab und akzeptiert sechs', async () => {

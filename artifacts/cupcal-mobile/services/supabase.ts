@@ -40,29 +40,35 @@ if (configuredSupabaseUrl && supabaseUrl !== configuredSupabaseUrl.replace(/\/+$
   );
 }
 
+const authStorage = Platform.OS === 'web'
+  ? AsyncStorage
+  : createMigratingSecureStorage(
+      {
+        getItem: SecureStore.getItemAsync,
+        setItem: (key, value) => SecureStore.setItemAsync(key, value, {
+          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        }),
+        removeItem: SecureStore.deleteItemAsync,
+      },
+      AsyncStorage,
+    );
+
 export const supabase = isSupabaseConfigured
   && (Platform.OS !== 'web' || typeof window !== 'undefined')
-  ? createCupCalSupabaseClient(
-      supabaseUrl,
-      supabasePublishableKey,
-      Platform.OS === 'web'
-        ? AsyncStorage
-        : createMigratingSecureStorage(
-            {
-              getItem: SecureStore.getItemAsync,
-              setItem: (key, value) => SecureStore.setItemAsync(key, value, {
-                keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-              }),
-              removeItem: SecureStore.deleteItemAsync,
-            },
-            AsyncStorage,
-          ),
-    )
+  ? createCupCalSupabaseClient(supabaseUrl, supabasePublishableKey, authStorage)
   : null;
 
 const passwordRecovery = supabase
-  ? createPasswordRecovery(supabase.auth)
+  ? createPasswordRecovery(supabase.auth, authStorage)
   : null;
+
+if (supabase && passwordRecovery) {
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT') {
+      void passwordRecovery.markRecoverySession(false);
+    }
+  });
+}
 
 export function getPasswordResetRedirectUrl(): string {
   const nativeUrl = Linking.createURL('auth/reset', {
@@ -121,8 +127,12 @@ export function isPasswordRecoveryPending(): boolean {
   return passwordRecovery?.isPending() ?? false;
 }
 
-export function markPasswordRecoverySession(hasSession: boolean): void {
-  passwordRecovery?.markRecoverySession(hasSession);
+export function markPasswordRecoverySession(hasSession: boolean, userId?: string | null): void {
+  if (passwordRecovery) void passwordRecovery.markRecoverySession(hasSession, userId);
+}
+
+export function restorePasswordRecoverySession(): Promise<boolean> {
+  return passwordRecovery?.restoreRecoverySession() ?? Promise.resolve(false);
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
