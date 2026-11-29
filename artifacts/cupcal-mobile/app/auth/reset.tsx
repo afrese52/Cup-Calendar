@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type AlertButton,
   type TextInstance,
   type TextInputInstance,
   View,
@@ -193,10 +194,15 @@ export default function ResetPasswordScreen() {
       return;
     }
 
-    Alert.alert(title, message, [
+    const buttons: AlertButton[] = [
       { text: 'Abbrechen', style: 'cancel' },
       { text: 'Verwerfen', style: 'destructive', onPress: repeat },
-    ]);
+    ];
+    if (Platform.OS === 'android') {
+      Alert.alert(title, message, buttons, { cancelable: true });
+    } else {
+      Alert.alert(title, message, buttons);
+    }
   });
 
   useEffect(() => {
