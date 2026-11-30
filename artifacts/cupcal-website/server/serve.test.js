@@ -216,6 +216,28 @@ test('serves compressed content, generated pages, and real 404 responses', async
   assert.equal(unknownRoute.body.toString(), notFoundPage);
   assert.equal(unknownRoute.headers['cache-control'], 'no-cache');
 
+  const unknownRouteHead = await getResponse(
+    '/kalender/',
+    {},
+    origin,
+    'HEAD',
+  );
+  assert.equal(unknownRouteHead.status, unknownRoute.status);
+  for (const header of [
+    'cache-control',
+    'content-length',
+    'content-type',
+    'vary',
+    'x-content-type-options',
+  ]) {
+    assert.equal(
+      unknownRouteHead.headers[header],
+      unknownRoute.headers[header],
+      header,
+    );
+  }
+  assert.equal(unknownRouteHead.body.length, 0);
+
   const topicRoute = await getResponse('/turnierzeiten/');
   assert.equal(topicRoute.status, 200);
   assert.equal(topicRoute.body.toString(), topicPage);
@@ -226,6 +248,53 @@ test('serves compressed content, generated pages, and real 404 responses', async
 
   const missingAsset = await getResponse('/assets/missing.js');
   assert.equal(missingAsset.status, 404);
+  assert.equal(missingAsset.body.toString(), 'Not Found');
+
+  const missingAssetHead = await getResponse(
+    '/assets/missing.js',
+    {},
+    origin,
+    'HEAD',
+  );
+  assert.equal(missingAssetHead.status, missingAsset.status);
+  for (const header of ['content-length', 'content-type']) {
+    assert.equal(
+      missingAssetHead.headers[header],
+      missingAsset.headers[header],
+      header,
+    );
+  }
+  assert.equal(missingAssetHead.body.length, 0);
+});
+
+test('does not send a body for an unknown page when no 404 page exists', async () => {
+  const missingPageRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-404-'));
+  await writeFile(join(missingPageRoot, 'index.html'), '<main>Home</main>');
+  const missingPageServer = createStaticServer({ root: missingPageRoot });
+  await new Promise((resolve, reject) => {
+    missingPageServer.once('error', reject);
+    missingPageServer.listen(0, '127.0.0.1', resolve);
+  });
+  const missingPageOrigin = `http://127.0.0.1:${missingPageServer.address().port}`;
+
+  try {
+    const getResult = await getResponse('/unknown-page', {}, missingPageOrigin);
+    const headResult = await getResponse(
+      '/unknown-page',
+      {},
+      missingPageOrigin,
+      'HEAD',
+    );
+    assert.equal(getResult.status, 404);
+    assert.equal(getResult.body.toString(), 'Not Found');
+    assert.equal(headResult.status, getResult.status);
+    assert.equal(headResult.headers['content-length'], getResult.headers['content-length']);
+    assert.equal(headResult.headers['content-type'], getResult.headers['content-type']);
+    assert.equal(headResult.body.length, 0);
+  } finally {
+    await new Promise((resolve) => missingPageServer.close(resolve));
+    await rm(missingPageRoot, { recursive: true, force: true });
+  }
 });
 
 test('falls back to the original page and asset when compression fails', async () => {

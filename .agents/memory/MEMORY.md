@@ -27,7 +27,7 @@
 - [Zustimmung für alte Gast-Favoriten](legacy-bookmark-consent.md) — Vorhandene lokale Gast-Favoriten dürfen erst nach ausdrücklicher Wahl dem aktuellen Konto zugeordnet werden.
 - [Supabase-Admin-Löschtests](supabase-admin-delete-tests.md) — `auth.admin.deleteUser()` lädt das Konto zuerst per Admin-GET und sendet danach erst das DELETE.
 - [Supabase-Migrationsabgleich](supabase-remote-migration-baseline.md) — Das verbundene Supabase-Schema kann Tabellen ohne Migrationserfassung enthalten; Remote-Migrationen nie blind vollständig erneut ausführen.
-- [Countdown-Screen-Tests](confirmation-cooldown-screen-tests.md) — Nach aktiven Countdowns unmounten und den Neustartfall ans Ende der Bildschirmtests setzen.
+- [Countdown-Screen-Tests](confirmation-cooldown-screen-tests.md) — Countdowns unmounten und AppState-Stubs so isolieren, dass spätere Tests gültige Listener behalten.
 - [Plattformgetrennte Screenreader-Ansagen](password-save-screenreader.md) — Pro Plattform einen Ansageweg nutzen und Sitzungsstatus außerhalb des aktiven Kontotabs stumm halten.
 - [Stabile Daten in Hook-Tests](stable-hook-test-data.md) — Mock-Antwortobjekte für useEffect-Abhängigkeiten müssen über Renderings hinweg referenziell stabil bleiben.
 - [Turnierart-Korrekturprotokoll](tournament-type-audit-history.md) — Audit-Snapshots ohne Fremdschlüssel behalten Einträge auch nach Löschung von Termin oder Konto.

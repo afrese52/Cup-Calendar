@@ -54,12 +54,13 @@ const cases = [
   },
 ];
 
-function getResponse(pathname, acceptEncoding) {
+function getResponse(pathname, acceptEncoding, method = 'GET') {
   return new Promise((resolve, reject) => {
     const requestUrl = new URL(pathname, baseUrl);
     const request = (requestUrl.protocol === 'https:' ? httpsRequest : httpRequest)(
       requestUrl,
       {
+        method,
         headers: {
           'user-agent': 'CupCal-live-compression-check/1.0',
           ...(acceptEncoding === undefined
@@ -132,18 +133,84 @@ for (const testCase of cases) {
     assert.equal(decodedBody.toString('utf8'), 'Not Acceptable');
   }
 
-  console.log(
-    JSON.stringify({
-      domain: baseUrl.origin,
-      request: testCase.name,
-      acceptEncoding: testCase.acceptEncoding ?? '(omitted)',
-      status: response.status,
-      contentEncoding: actualEncoding ?? '(none)',
-      vary: response.headers.vary,
-      wireBytes: response.body.length,
-      decodedBytes: decodedBody.length,
-      decodedSha256: createHash('sha256').update(decodedBody).digest('hex'),
-      result: 'PASS',
-    }),
+  const headResponse = await getResponse('/', testCase.acceptEncoding, 'HEAD');
+  const headEncoding =
+    headResponse.headers['content-encoding']?.toLowerCase() || null;
+  const contentLength = response.headers['content-length'];
+  const headContentLength = headResponse.headers['content-length'];
+  assert.equal(
+    headResponse.status,
+    testCase.expectedStatus,
+    `${testCase.name} (HEAD): unexpected HTTP status`,
   );
+  assert.equal(
+    headEncoding,
+    testCase.expectedEncoding,
+    `${testCase.name} (HEAD): unexpected Content-Encoding`,
+  );
+  assert.ok(
+    variesByAcceptEncoding(headResponse.headers.vary),
+    `${testCase.name} (HEAD): Vary must include Accept-Encoding`,
+  );
+  for (const [method, length] of [
+    ['GET', contentLength],
+    ['HEAD', headContentLength],
+  ]) {
+    assert.ok(
+      length === undefined || /^\d+$/.test(length),
+      `${testCase.name} (${method}): invalid Content-Length`,
+    );
+  }
+  // The live edge may omit Content-Length for chunked responses and may add
+  // bytes to identity HTML, so only compare lengths for stable representations.
+  if (response.status === 406) {
+    assert.ok(
+      headContentLength !== undefined,
+      `${testCase.name} (HEAD): expected Content-Length`,
+    );
+    assert.equal(
+      headContentLength,
+      String(response.body.length),
+      `${testCase.name} (HEAD): Content-Length must match GET body`,
+    );
+  } else if (actualEncoding !== null && headContentLength !== undefined) {
+    assert.equal(
+      headContentLength,
+      String(response.body.length),
+      `${testCase.name} (HEAD): Content-Length must match encoded GET body`,
+    );
+  }
+  assert.equal(
+    headResponse.body.length,
+    0,
+    `${testCase.name} (HEAD): response body must be empty`,
+  );
+
+  for (const [method, result, encoding] of [
+    ['GET', response, actualEncoding],
+    ['HEAD', headResponse, headEncoding],
+  ]) {
+    console.log(
+      JSON.stringify({
+        domain: baseUrl.origin,
+        request: testCase.name,
+        method,
+        acceptEncoding: testCase.acceptEncoding ?? '(omitted)',
+        status: result.status,
+        contentEncoding: encoding ?? '(none)',
+        vary: result.headers.vary,
+        contentLength: result.headers['content-length'] ?? '(omitted)',
+        wireBytes: result.body.length,
+        ...(method === 'GET'
+          ? {
+              decodedBytes: decodedBody.length,
+              decodedSha256: createHash('sha256')
+                .update(decodedBody)
+                .digest('hex'),
+            }
+          : {}),
+        result: 'PASS',
+      }),
+    );
+  }
 }
