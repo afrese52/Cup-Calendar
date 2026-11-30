@@ -424,6 +424,40 @@ Betriebssystemversion, CupCal-Version und Build-Modus wurden nicht mitgeteilt.
 | Android | Bestanden (laut Nutzerrückmeldung) | Ja (laut Nutzerrückmeldung) | Nicht mitgeteilt |
 | iOS | Bestanden (laut Nutzerrückmeldung) | Ja (laut Nutzerrückmeldung) | Nicht mitgeteilt |
 
+### Bestätigungslink auf einem zweiten Gerät öffnen
+
+Der PKCE-Verifier wird auf dem Gerät gespeichert, auf dem der Link angefordert
+wurde. Die automatische Zuordnung einer Bestätigung zu einem anderen Gerät ist
+nicht vorgesehen. Die Code-Fehlerbehandlung zeigt bei einem fehlenden
+PKCE-Verifier diesen Hinweis an:
+
+> Öffne den Bestätigungslink auf dem Gerät, auf dem du CupCal registriert hast. Fordere sonst einen neuen Link an.
+
+Der Bildschirmtest prüft diese Meldung bei einem simulierten fehlenden
+Verifier. Zusätzlich den Ablauf auf echten Geräten mit einem Wegwerf-Testkonto
+prüfen:
+
+1. Auf Gerät A in einem installierten nativen CupCal-Build mit dem Testkonto
+   einen frischen Bestätigungslink anfordern. Den Link auf A nicht öffnen.
+2. Den Link aus dem Testkonto-Postfach auf Gerät B öffnen, auf dem CupCal
+   ebenfalls installiert ist.
+3. Prüfen, dass CupCal auf B keinen erfolgreichen Bestätigungszustand für das
+   Konto von A anzeigt. Ist B mit einem separaten Kontroll-Testkonto angemeldet,
+   muss dieses Konto unverändert bleiben.
+4. Erwartet wird die Meldung, den Link auf dem Gerät anzunehmen, auf dem CupCal
+   registriert wurde, oder einen neuen Link anzufordern. Keine fremde Sitzung
+   darf erstellt werden.
+5. Plattform, Gerät A und B, CupCal-Version, Build-Modus, angezeigte Meldung
+   und Sitzungszustand auf B dokumentieren. Bestätigungslinks, E-Mail-Adressen
+   und Zugangsdaten nicht teilen.
+
+**Ergebnisstand:** Der automatisierte Bildschirmtest prüft die verständliche
+Fehlermeldung. Der echte Gerätewechsel-Test wurde noch nicht dokumentiert.
+
+| Link angefordert auf | Link geöffnet auf | Ergebnis auf Gerät B | Modell / Betriebssystem / CupCal-Version / Build-Modus |
+| --- | --- | --- | --- |
+| Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
+
 ### Manuelle Supabase-Passwort- und Recovery-Live-Prüfung
 
 Der normale Testlauf überspringt die Live-Prüfungen. Für einen isolierten Lauf
