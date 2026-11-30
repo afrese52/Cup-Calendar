@@ -516,10 +516,25 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
       && Boolean(eventSlug)
       && roundIds.length === 1
       && !hasEmptyRoundId;
-    const officialFormatNeedsReview = isOfficialFortniteDomain
+    let officialFormatReviewReason = null;
+    if (
+      isOfficialFortniteDomain
       && !hasMultipleRoundIds
       && !hasEmptyRoundId
-      && !hasRecognizedOfficialEventFormat;
+      && !hasRecognizedOfficialEventFormat
+    ) {
+      if (eventUrl.protocol !== "https:") {
+        officialFormatReviewReason =
+          "Das Protokoll wird nicht unterstützt; prüfe, ob Fortnite weiterhin HTTPS-Links verwendet.";
+      } else if (!eventSlug) {
+        officialFormatReviewReason =
+          "Der Eventpfad ist unbekannt; prüfe, ob Fortnite den Pfad geändert hat.";
+      } else {
+        officialFormatReviewReason =
+          "Die Rundenkennung fehlt oder heißt anders; prüfe den Parameter „round“ im Link.";
+      }
+    }
+    const officialFormatNeedsReview = Boolean(officialFormatReviewReason);
     const safeOfficialEventUrl = officialFormatNeedsReview
       ? getSafeOfficialEventUrl(eventUrl)
       : null;
@@ -543,9 +558,7 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     } else if (hasEmptyRoundId) {
       errors.push("Die Rundenkennung im Link ist leer.");
     } else if (officialFormatNeedsReview) {
-      errors.push(
-        "Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.",
-      );
+      errors.push(officialFormatReviewReason);
     } else if (!id) {
       errors.push("Event- oder Rundenkennung fehlt im Link.");
     }

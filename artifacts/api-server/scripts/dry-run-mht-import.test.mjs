@@ -308,7 +308,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       id: null,
       title: "Battle Royale Trios Cash Cup",
       eventUrl: "https://www.fortnite.com/competitive/events/PreviewMissingIdCup",
-      errors: ["Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen."],
+      errors: ["Die Rundenkennung fehlt oder heißt anders; prüfe den Parameter „round“ im Link."],
     }, {
       id: null,
       title: "Battle Royale Squads Cash Cup",
@@ -626,9 +626,15 @@ test("zeigt nicht unterstützte offizielle Eventlink-Varianten mit Prüfhinweis"
         "http://www.fortnite.com/competitive/events/AnonHttpCup?round=AnonHttpRound",
         "https://www.fortnite.com/competitive/events/Anon%2FNestedCup?round=AnonNestedRound",
       ][index],
-      errors: [
-        "Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.",
-      ],
+      errors: [[
+        "Der Eventpfad ist unbekannt; prüfe, ob Fortnite den Pfad geändert hat.",
+      ], [
+        "Die Rundenkennung fehlt oder heißt anders; prüfe den Parameter „round“ im Link.",
+      ], [
+        "Das Protokoll wird nicht unterstützt; prüfe, ob Fortnite weiterhin HTTPS-Links verwendet.",
+      ], [
+        "Der Eventpfad ist unbekannt; prüfe, ob Fortnite den Pfad geändert hat.",
+      ]][index],
     })),
   );
 });
