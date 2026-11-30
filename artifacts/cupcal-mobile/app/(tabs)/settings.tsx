@@ -96,10 +96,7 @@ export default function SettingsScreen() {
   const colors = useColors();
   const router = useRouter();
   const [isSettingsFocused, setIsSettingsFocused] = useState(false);
-  useFocusEffect(useCallback(() => {
-    setIsSettingsFocused(true);
-    return () => setIsSettingsFocused(false);
-  }, []));
+  const accountFocusGenerationRef = useRef(0);
   const { focusAccount, authMode: requestedAuthMode } = useLocalSearchParams<{
     focusAccount?: string;
     authMode?: string;
@@ -141,6 +138,15 @@ export default function SettingsScreen() {
   const recoveryErrorEmailRef = useRef<string | null>(null);
   const [authErrorFocusRequest, setAuthErrorFocusRequest] = useState(0);
   const authErrorRef = useRef<React.ComponentRef<typeof Text>>(null);
+  useFocusEffect(useCallback(() => {
+    setIsSettingsFocused(true);
+    return () => {
+      accountFocusGenerationRef.current += 1;
+      setIsSettingsFocused(false);
+      setAuthError(null);
+      recoveryErrorEmailRef.current = null;
+    };
+  }, []));
   const accountFocusRef = useRef<React.ComponentRef<typeof Text>>(null);
   const lastAnnouncedAccountStatusRef = useRef<string | null>(null);
   const hasAnnouncedSessionCheckRef = useRef(false);
@@ -290,12 +296,12 @@ export default function SettingsScreen() {
   }, [accountDeletionRetryAvailableAt]);
 
   useEffect(() => {
-    if (!authError || isSubmittingAuth || Platform.OS !== 'ios') return;
+    if (!authError || isSubmittingAuth || !isSettingsFocused || Platform.OS !== 'ios') return;
 
     if (authErrorRef.current) {
       AccessibilityInfo.sendAccessibilityEvent(authErrorRef.current, 'focus');
     }
-  }, [authError, authErrorFocusRequest, isSubmittingAuth]);
+  }, [authError, authErrorFocusRequest, isSettingsFocused, isSubmittingAuth]);
 
   useEffect(() => {
     if (previousAuthModeRef.current === authMode) return;
@@ -439,6 +445,11 @@ export default function SettingsScreen() {
   const submitAuth = async () => {
     if (!supabase || isSubmittingAuthRef.current) return;
 
+    const submittedAccountFocusGeneration = accountFocusGenerationRef.current;
+    const reportRequestError = (message: string, recoveryEmail: string | null = null) => {
+      if (accountFocusGenerationRef.current !== submittedAccountFocusGeneration) return;
+      reportAuthError(message, recoveryEmail);
+    };
     const normalizedEmail = email.trim();
     const submittedMode = authMode;
     const submittedRecoveryEmailRevision = recoveryEmailRevisionRef.current;
@@ -502,7 +513,7 @@ export default function SettingsScreen() {
           try {
             await savePendingAccountConfirmationEmail(normalizedEmail);
           } catch {
-            reportAuthError(
+            reportRequestError(
               'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht für einen Neustart gespeichert werden. Du kannst den Bestätigungslink auf diesem Bildschirm weiterhin erneut anfordern.',
             );
           }
@@ -511,14 +522,14 @@ export default function SettingsScreen() {
           try {
             await clearPendingAccountConfirmationEmail();
           } catch {
-            reportAuthError(
+            reportRequestError(
               'Die Anmeldung war erfolgreich, aber eine frühere Bestätigungsadresse konnte nicht entfernt werden.',
             );
           }
         }
         if (result.clearPassword) setPassword('');
       } else {
-        reportAuthError(
+        reportRequestError(
           result.error,
           submittedMode === 'forgot-password' ? normalizedEmail : null,
         );
@@ -529,7 +540,7 @@ export default function SettingsScreen() {
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
       ) return;
-      reportAuthError(friendlyAuthError(
+      reportRequestError(friendlyAuthError(
         error,
         submittedMode === 'sign-up'
           ? 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.'

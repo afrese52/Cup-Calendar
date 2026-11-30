@@ -1301,6 +1301,103 @@ test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sit
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
 });
 
+test.each([
+  ['iOS', 'Anmeldung', 'ios', 'sign-in'],
+  ['Android', 'Anmeldung', 'android', 'sign-in'],
+  ['iOS', 'Registrierung', 'ios', 'sign-up'],
+  ['Android', 'Registrierung', 'android', 'sign-up'],
+  ['iOS', 'Passwortlink', 'ios', 'forgot-password'],
+  ['Android', 'Passwortlink', 'android', 'forgot-password'],
+] as const)(
+  'verwirft verspätete Fehler nach Verlassen und Rückkehr auf %s für %s',
+  async (_platformName, _modeName, platform, mode) => {
+    const originalPlatformOS = Platform.OS;
+    const originalRouteMode = mockRouteParams.authMode;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    let requestStarted = false;
+    let finishRequest!: () => void;
+    const lateError = new Error('request failed after leaving account');
+
+    if (mode === 'sign-in') {
+      let resolveRequest!: (result: { error: Error | null }) => void;
+      auth.signInWithPassword.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ error: lateError });
+    } else if (mode === 'sign-up') {
+      let resolveRequest!: (result: { data: { session: null }; error: Error | null }) => void;
+      auth.signUp.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ data: { session: null }, error: lateError });
+    } else {
+      let resolveRequest!: (result: { error: Error | null }) => void;
+      auth.resetPasswordForEmail.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ error: lateError });
+      mockRouteParams.authMode = 'forgot-password';
+    }
+
+    try {
+      const view = await openSettings();
+      if (mode === 'sign-up') {
+        await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      }
+      if (mode === 'forgot-password') {
+        await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      } else {
+        await enterCredentials(view);
+      }
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      await waitFor(() => expect(requestStarted).toBe(true));
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+
+      mockIsSettingsFocused = false;
+      await view.rerender(<SettingsScreen />);
+      expect(view.getByTestId('account-session-status').props.accessibilityLiveRegion).toBe('none');
+
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+      await act(async () => {
+        finishRequest();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+          disabled: false,
+          busy: false,
+        });
+      });
+
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+
+      mockIsSettingsFocused = true;
+      await view.rerender(<SettingsScreen />);
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+    } finally {
+      mockIsSettingsFocused = true;
+      mockRouteParams.authMode = originalRouteMode;
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Versandaktion', async () => {
   auth.signUp.mockResolvedValue({
     data: { session: testSession },
