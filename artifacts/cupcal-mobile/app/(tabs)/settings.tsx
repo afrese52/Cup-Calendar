@@ -486,9 +486,9 @@ export default function SettingsScreen() {
         submittedMode === 'sign-up'
           ? 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.'
           : submittedMode === 'forgot-password'
-            ? 'Die E-Mail konnte nicht angefordert werden. Bitte versuche es erneut.'
+            ? 'Der Passwortlink konnte nicht angefordert werden. Bitte prüfe deine Verbindung und versuche es erneut.'
             : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
-        { includeUnknownDetails: submittedMode === 'forgot-password' },
+        { includeUnknownDetails: false },
       ), submittedMode === 'forgot-password' ? normalizedEmail : null);
     } finally {
       isSubmittingAuthRef.current = false;
