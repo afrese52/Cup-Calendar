@@ -384,9 +384,36 @@ test('beschriftet E-Mail- und Passwortfelder passend zu Anmeldung und Registrier
     'Wähle das Passwort für dein CupCal-Konto.',
   );
   expect(view.getByText(
-    'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
+    'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.',
   )).toBeTruthy();
 });
+
+test.each(['ios', 'android'] as const)(
+  'stellt die vollständige Passwortregel bei der Registrierung auf %s einmalig bereit',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      announceForAccessibility.mockClear();
+
+      const policy = view.getByTestId('auth-password-requirement');
+      const fullPolicy =
+        'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
+      expect(view.queryAllByTestId('auth-password-requirement')).toHaveLength(1);
+      expect(policy.props.children).toBe(fullPolicy);
+      expect(policy.props.accessible).toBe(true);
+      expect(policy.props.accessibilityRole).toBe('text');
+      expect(policy.props.accessibilityLabel).toBe(fullPolicy);
+      expect(policy.props.accessibilityLiveRegion).toBeUndefined();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('weist bei der Registrierung fünf Emojis sichtbar ab und akzeptiert sechs', async () => {
   const view = await openSettings();
@@ -397,7 +424,7 @@ test('weist bei der Registrierung fünf Emojis sichtbar ab und akzeptiert sechs'
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
   expect(await view.findByText(
-    'Das Passwort muss mindestens 6 Zeichen lang sein. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
+    'Das Passwort muss mindestens 6 Zeichen lang sein. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.',
   )).toBeTruthy();
   expect(auth.signUp).not.toHaveBeenCalled();
 
@@ -1440,6 +1467,7 @@ test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer an
   expect(await view.findByText(
     'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
   )).toBeTruthy();
+  expect(view.getByTestId('auth-email-input').props.value).toBe(' test@example.invalid ');
   expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });

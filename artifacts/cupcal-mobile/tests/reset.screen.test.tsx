@@ -218,11 +218,39 @@ test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
 
   expect(
     await view.findByText(
-      'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.',
+      'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.',
     ),
   ).toBeTruthy();
   expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
 });
+
+test.each(['ios', 'android'] as const)(
+  'stellt die vollständige Passwortregel auf %s als einzelne Screenreader-Beschriftung bereit',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+
+    try {
+      const view = await render(<ResetPasswordScreen />);
+      await waitFor(() => expect(view.getByTestId('reset-password-policy')).toBeTruthy());
+
+      const policy = view.getByTestId('reset-password-policy');
+      const fullPolicy =
+        'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
+      expect(view.queryAllByTestId('reset-password-policy')).toHaveLength(1);
+      expect(policy.props.children).toBe(fullPolicy);
+      expect(policy.props.accessible).toBe(true);
+      expect(policy.props.accessibilityRole).toBe('text');
+      expect(policy.props.accessibilityLabel).toBe(fullPolicy);
+      expect(policy.props.accessibilityLiveRegion).toBeUndefined();
+      expect(announceSpy).not.toHaveBeenCalled();
+    } finally {
+      announceSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('stellt eine gespeicherte Recovery-Sitzung beim Neustart für den Passwortwechsel wieder her', async () => {
   mockRecoveryPending = false;

@@ -486,7 +486,13 @@ export default function ResetPasswordScreen() {
 
         {!isCheckingLink && isRecoveryReady && !isSaved ? (
           <>
-            <Text testID="reset-password-policy" style={[styles.passwordPolicy, { color: colors.mutedForeground }]}>
+            <Text
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={PASSWORD_LENGTH_POLICY_MESSAGE}
+              testID="reset-password-policy"
+              style={[styles.passwordPolicy, { color: colors.mutedForeground }]}
+            >
               {PASSWORD_LENGTH_POLICY_MESSAGE}
             </Text>
             <View style={[styles.inputRow, { backgroundColor: colors.input, borderColor: colors.border }]}>
