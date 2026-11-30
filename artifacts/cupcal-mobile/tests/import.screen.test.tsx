@@ -9,6 +9,7 @@ const mockGetDocumentAsync = jest.fn<(...args: any[]) => Promise<any>>();
 const mockReadFile = jest.fn<(...args: any[]) => Promise<string>>();
 const mockPreviewImport = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportSchedule = jest.fn<(...args: any[]) => Promise<any>>();
+const mockImportAttemptKeys: string[] = [];
 const mockImportHistory = jest.fn<(...args: any[]) => any>();
 const mockWriteImportHistoryCsv = jest.fn<(...args: any[]) => void>();
 const mockCorrectionHistory = jest.fn<(...args: any[]) => any>();
@@ -75,7 +76,15 @@ jest.mock('@workspace/api-client-react', () => ({
   getGetAdminImportHistoryQueryKey: () => ['admin-import-history'],
   useGetAdminImportHistory: (...args: any[]) => mockImportHistory(...args),
   usePreviewMhtImport: () => ({ mutateAsync: mockPreviewImport, isPending: false }),
-  useImportMhtSchedule: () => ({ mutateAsync: mockImportSchedule, isPending: false }),
+  useImportMhtSchedule: (options: any) => {
+    return {
+      mutateAsync: (...args: any[]) => {
+        mockImportAttemptKeys.push(options?.request?.headers?.['Idempotency-Key']);
+        return mockImportSchedule(...args);
+      },
+      isPending: false,
+    };
+  },
 }));
 jest.mock('@/services/accountAuth', () => ({
   watchAuthSession: (_auth: unknown, callbacks: {
@@ -206,6 +215,7 @@ beforeEach(() => {
   mockReadFile.mockReset().mockResolvedValue('MIME-Version: 1.0\n');
   mockPreviewImport.mockReset().mockResolvedValue(preview);
   mockImportSchedule.mockReset();
+  mockImportAttemptKeys.length = 0;
   mockSearchStoredEvents.mockReset().mockImplementation(() => ({
     data: { events: [] },
     isLoading: false,
@@ -709,6 +719,60 @@ test('behält die Datei nach einem fehlgeschlagenen Bestätigungscheck und verla
 
   await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(1));
   expect(mockPreviewImport).toHaveBeenCalledTimes(5);
+  alertSpy.mockRestore();
+});
+
+test('wiederverwendet den Versuchsschlüssel bei einem Retry und erneuert ihn nach erfolgreichem Import', async () => {
+  mockGetDocumentAsync
+    .mockResolvedValueOnce(selectedFile('plan.mht'))
+    .mockResolvedValueOnce(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({ ...preview, importableCount: 1 });
+  mockImportSchedule
+    .mockRejectedValueOnce(new Error('Verbindung unterbrochen'))
+    .mockResolvedValue({
+      importedCount: 1,
+      insertedCount: 1,
+      updatedCount: 0,
+      skippedWarningCount: 0,
+      skippedPastCount: 0,
+      skippedInvalidCount: 0,
+      skippedCount: 0,
+    });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+  await act(async () => {
+    await alertSpy.mock.calls[0]?.[2]?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(1));
+  const firstAttemptKey = mockImportAttemptKeys[0];
+  expect(firstAttemptKey).toMatch(/^[A-Za-z0-9._-]{1,128}$/);
+  expect(await screen.findByText('Verbindung unterbrochen')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    await alertSpy.mock.calls[1]?.[2]?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(2));
+  expect(mockImportAttemptKeys[1]).toBe(firstAttemptKey);
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+  await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(3));
+  await act(async () => {
+    await alertSpy.mock.calls[2]?.[2]?.find((button) => button.text === 'Importieren')?.onPress?.();
+  });
+
+  await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(3));
+  expect(mockImportAttemptKeys[2]).not.toBe(firstAttemptKey);
   alertSpy.mockRestore();
 });
 

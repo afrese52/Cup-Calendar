@@ -215,6 +215,16 @@ export const ImportMhtScheduleQueryParams = zod.object({
   "region": zod.enum(['EU', 'NAE', 'NAC', 'NAW', 'BR', 'ASIA', 'OCE', 'ME', 'GLOBAL']).optional().describe('Required for ICS files as fallback; explicit supported title prefixes override it per event')
 })
 
+export const importMhtScheduleHeaderIdempotencyKeyMax = 128;
+
+
+export const importMhtScheduleHeaderIdempotencyKeyRegExp = new RegExp('^[A-Za-z0-9._-]+$');
+
+
+export const ImportMhtScheduleHeader = zod.object({
+  "Idempotency-Key": zod.string().min(1).max(importMhtScheduleHeaderIdempotencyKeyMax).regex(importMhtScheduleHeaderIdempotencyKeyRegExp).describe('Stable key for retries of one import attempt; generate a new key for a deliberate new import')
+})
+
 export const ImportMhtScheduleResponse = zod.object({
   "importedCount": zod.number().int(),
   "insertedCount": zod.number().int(),

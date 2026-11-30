@@ -206,7 +206,9 @@ export interface MhtImportHistoryInput {
 export type MhtImportCommitHistoryInput = Omit<
   MhtImportHistoryInput,
   "insertedCount" | "updatedCount"
->;
+> & {
+  idempotencyKey?: string | null;
+};
 
 export interface MhtImportCommitResult {
   insertedCount: number;
@@ -444,6 +446,7 @@ export async function commitMhtImport(
       admin_user_id: history.adminUserId,
       admin_email: history.adminEmail,
       source_hint: history.sourceHint,
+      ...(history.idempotencyKey ? { idempotency_key: history.idempotencyKey } : {}),
       start_date: history.startDate,
       end_date: history.endDate,
       skipped_count: history.skippedCount,

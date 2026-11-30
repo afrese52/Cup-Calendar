@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -7,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
+import { createClient } from "@supabase/supabase-js";
 import {
   GetAdminImportHistoryResponse,
   ImportMhtScheduleResponse,
@@ -426,6 +428,23 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
     });
     const apiUrl = `http://127.0.0.1:${apiServer.address().port}/api`;
 
+    const missingKeyResponse = await fetch(
+      `${apiUrl}/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-import-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    assert.equal(missingKeyResponse.status, 400);
+    assert.deepEqual(await missingKeyResponse.json(), {
+      error: "Der Importversuch-Schlüssel fehlt oder ist ungültig.",
+    });
+    assert.equal(storedRows.length, 0, "Ohne Versuchsschlüssel wird kein Import ausgeführt.");
+
     const importResponse = await fetch(
       `${apiUrl}/v1/admin/events/import?confirmStaleSnapshot=true`,
       {
@@ -433,6 +452,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
         headers: {
           Authorization: "Bearer valid-admin-import-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "missing-migration-retry",
         },
         body: sourceText,
       },
@@ -646,6 +666,7 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
       headers: {
         Authorization: "Bearer missing-import-migration-token",
         "Content-Type": "text/plain; charset=utf-8",
+        "Idempotency-Key": "migration-retry-attempt",
       },
       body: sourceText,
     };
@@ -1509,6 +1530,7 @@ test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Sch
         headers: {
           Authorization: "Bearer valid-admin-import-read-error-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "read-error-attempt",
         },
         body: sourceText,
       },
@@ -1628,6 +1650,7 @@ Content-Type: text/html; charset=utf-8
         headers: {
           Authorization: "Bearer valid-empty-range-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "empty-range-attempt",
         },
         body: sourceText,
       },
@@ -1741,6 +1764,7 @@ test("weist MHT-Dateien ohne Snapshot-Zeitpunkt ab, ohne Termine oder Importhist
         headers: {
           Authorization: "Bearer missing-snapshot-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "missing-snapshot-attempt",
         },
         body: sourceText,
       },
@@ -1933,6 +1957,7 @@ Content-Type: text/html; charset=utf-8
         headers: {
           Authorization: "Bearer valid-import-counts-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "import-counts-attempt",
         },
         body: sourceText,
       },
@@ -1961,6 +1986,7 @@ Content-Type: text/html; charset=utf-8
     assert.ok(!importCall.p_events.some((row) => row.id === "epic:OutsideRange:OutsideRangeRound"));
     assert.equal("inserted_count" in importCall.p_history, false);
     assert.equal("updated_count" in importCall.p_history, false);
+    assert.equal(importCall.p_history.idempotency_key, "import-counts-attempt");
     assert.equal(historyRow.inserted_count, 0);
     assert.equal(historyRow.start_date, "2026-11-15");
     assert.equal(historyRow.end_date, "2026-11-15");
@@ -2004,6 +2030,210 @@ Content-Type: text/html; charset=utf-8
     for (const [key, value] of originalEnv) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
+    }
+  }
+});
+
+test("liefert echte Supabase-RPC-Zähler unverändert in der Admin-Importantwort", {
+  skip: process.env["CUPCAL_SUPABASE_RPC_E2E"] !== "1",
+}, async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const supabaseUrl = process.env["SUPABASE_URL"];
+  const serviceRoleKey = process.env["SUPABASE_SERVICE_ROLE_KEY"];
+  assert.ok(supabaseUrl, "SUPABASE_URL muss für den aktivierten Live-Test gesetzt sein.");
+  assert.ok(serviceRoleKey, "SUPABASE_SERVICE_ROLE_KEY muss für den aktivierten Live-Test gesetzt sein.");
+
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const userAuth = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const testSuffix = randomUUID().replaceAll("-", "");
+  const testEmail = `cupcal-rpc-e2e-${testSuffix}@example.com`;
+  const testPassword = randomUUID() + randomUUID();
+  const directSourceHint = `cupcal-rpc-e2e-direct-${testSuffix}`;
+  const directEventIds = [
+    `epic:cupcalrpcdirect${testSuffix}:existing`,
+    `epic:cupcalrpcdirect${testSuffix}:new1`,
+    `epic:cupcalrpcdirect${testSuffix}:new2`,
+  ];
+  const makeHistory = (sourceHint, startDate, endDate) => ({
+    admin_user_id: testUserId,
+    admin_email: testEmail,
+    source_hint: sourceHint,
+    start_date: startDate,
+    end_date: endDate,
+    skipped_count: 0,
+    skipped_warning_count: 0,
+    skipped_past_count: 0,
+    skipped_invalid_count: 0,
+    skipped_cards: [],
+  });
+  let testUserId;
+  let apiServer;
+  let tempDir;
+  const apiEventIds = [];
+
+  try {
+    const { data: createdUser, error: createUserError } = await admin.auth.admin.createUser({
+      email: testEmail,
+      password: testPassword,
+      email_confirm: true,
+    });
+    assert.ifError(createUserError);
+    assert.ok(createdUser.user, "Supabase muss den temporären Testnutzer anlegen.");
+    testUserId = createdUser.user.id;
+
+    const directEvents = directEventIds.map((id, index) => event({
+      id,
+      title: `RPC-Zähler Termin ${index + 1}`,
+      start_time: new Date(Date.now() + (index + 3) * 86_400_000).toISOString(),
+      end_time: new Date(Date.now() + (index + 3) * 86_400_000 + 3_600_000).toISOString(),
+    }));
+    const directRows = buildMhtEventUpsertRows(directEvents);
+    const { data: directSeedCounts, error: directSeedError } = await admin.rpc("commit_mht_import", {
+      p_events: [{ ...directRows[0], title: "Vorhandener RPC-Zähler Termin" }],
+      p_history: makeHistory(`${directSourceHint}-seed`, "2026-11-15", "2026-11-15"),
+    });
+    assert.ifError(directSeedError);
+    assert.deepEqual(directSeedCounts, { inserted_count: 1, updated_count: 0 });
+
+    const { data: rpcCounts, error: rpcError } = await admin.rpc("commit_mht_import", {
+      p_events: directRows,
+      p_history: makeHistory(directSourceHint, "2026-11-15", "2026-11-17"),
+    });
+    assert.ifError(rpcError);
+    assert.deepEqual(rpcCounts, { inserted_count: 2, updated_count: 1 });
+
+    const targetDate = new Date(Date.now() + 2 * 86_400_000);
+    const localDateParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Berlin",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(targetDate);
+    const getDatePart = (type) => localDateParts.find((part) => part.type === type)?.value;
+    const importDate = `${getDatePart("year")}-${getDatePart("month")}-${getDatePart("day")}`;
+    const headingDate = new Intl.DateTimeFormat("de-DE", {
+      timeZone: "Europe/Berlin",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(targetDate);
+    const apiSlugs = [1, 2, 3].map((index) => `cupcalrpcapi${testSuffix}${index}`);
+    apiEventIds.push(...apiSlugs.map((slug) => `epic:${slug}:Round${slug.at(-1)}`));
+    const boundary = `CupCalRpcE2E${testSuffix}`;
+    const sourceText = [
+      "From: <Saved tournament schedule>",
+      "Snapshot-Content-Location: https://www.fortnite.com/competitive/schedule?region=EU",
+      `Date: ${new Date().toUTCString()}`,
+      `Content-Type: multipart/related; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      "<!doctype html>",
+      "<html><body>",
+      `<h2>${headingDate}</h2>`,
+      ...apiSlugs.flatMap((slug, index) => [
+        `<a id="schedule-event-link-${slug}" href="https://www.fortnite.com/competitive/events/${slug}?round=Round${index + 1}"`,
+        '  aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup</a>',
+      ]),
+      "</body></html>",
+      `--${boundary}--`,
+      "",
+    ].join("\n");
+
+    const parsedApiEvents = parseMhtSchedule(Buffer.from(sourceText, "utf8"), {
+      timeZone: "Europe/Berlin",
+    }).events;
+    assert.equal(parsedApiEvents.length, 3, "Die Live-Importdatei muss genau drei Testtermine enthalten.");
+    const apiRows = buildMhtEventUpsertRows(parsedApiEvents);
+    const { data: apiSeedCounts, error: apiSeedError } = await admin.rpc("commit_mht_import", {
+      p_events: [{ ...apiRows[0], title: "Vorhandener Admin-Import-Testtermin" }],
+      p_history: makeHistory(`${directSourceHint}-api-seed`, importDate, importDate),
+    });
+    assert.ifError(apiSeedError);
+    assert.deepEqual(apiSeedCounts, { inserted_count: 1, updated_count: 0 });
+
+    const signIn = await userAuth.auth.signInWithPassword({
+      email: testEmail,
+      password: testPassword,
+    });
+    assert.ifError(signIn.error);
+    assert.ok(signIn.data.session?.access_token, "Der temporäre Admin-Testnutzer muss sich anmelden können.");
+
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = supabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = serviceRoleKey;
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = testEmail;
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true&startDate=${importDate}&endDate=${importDate}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${signIn.data.session.access_token}`,
+          "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "live-mht-rpc-test-attempt",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    ImportMhtScheduleResponse.parse(result);
+    assert.deepEqual(result, {
+      importedCount: 3,
+      insertedCount: rpcCounts.inserted_count,
+      updatedCount: rpcCounts.updated_count,
+      skippedWarningCount: 0,
+      skippedPastCount: 0,
+      skippedInvalidCount: 0,
+      skippedCount: 0,
+    });
+
+    const { data: apiHistory, error: historyError } = await admin
+      .from("admin_import_history")
+      .select("inserted_count, updated_count")
+      .eq("admin_user_id", testUserId)
+      .eq("source_hint", "www.fortnite.com")
+      .eq("start_date", importDate)
+      .eq("end_date", importDate)
+      .order("imported_at", { ascending: false })
+      .limit(1);
+    assert.ifError(historyError);
+    assert.deepEqual(apiHistory, [{
+      inserted_count: result.insertedCount,
+      updated_count: result.updatedCount,
+    }]);
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    const cleanupEventIds = [...directEventIds, ...apiEventIds];
+    if (cleanupEventIds.length > 0) {
+      const { error } = await admin.from("fortnite_events").delete().in("id", cleanupEventIds);
+      assert.ifError(error);
+    }
+    if (testUserId) {
+      const { error } = await admin.auth.admin.deleteUser(testUserId);
+      assert.ifError(error);
     }
   }
 });
@@ -2148,6 +2378,7 @@ Content-Type: text/html; charset=utf-8
           headers: {
             Authorization: "Bearer date-boundary-test-token",
             "Content-Type": "text/plain; charset=utf-8",
+            "Idempotency-Key": `date-boundary-${startDate}`,
           },
           body: sourceText,
         },
@@ -2321,6 +2552,7 @@ test("weist Dateien ohne importierbare Termine zurück und speichert weder Termi
         headers: {
           Authorization: "Bearer no-importable-events-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "no-importable-events-attempt",
         },
         body: sourceText,
       },

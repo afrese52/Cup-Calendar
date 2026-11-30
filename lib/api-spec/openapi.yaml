@@ -282,6 +282,15 @@ paths:
           schema:
             type: string
             enum: [EU, NAE, NAC, NAW, BR, ASIA, OCE, ME, GLOBAL]
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Stable key for retries of one import attempt; generate a new key for a deliberate new import
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[A-Za-z0-9._-]+$'
       requestBody:
         required: true
         content:

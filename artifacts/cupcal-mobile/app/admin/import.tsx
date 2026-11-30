@@ -11,7 +11,7 @@ import type { MhtImportPreview, MhtImportResult, PreviewMhtImportParams } from '
 import { File as ExpoFile } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Stack, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { buildImportHistoryCsv } from '@/services/import-history-csv';
 import { shareImportHistoryCsv } from '@/services/share-import-history-csv';
@@ -35,6 +35,14 @@ type PickedImportSource = {
   readText: () => Promise<string | undefined>;
 };
 
+type PendingImportAttempt = {
+  content: string;
+  startDate: string | null;
+  endDate: string | null;
+  region: ImportRegion | null;
+  idempotencyKey: string;
+};
+
 type ImportHistoryCounts = {
   insertedCount: number;
   updatedCount: number;
@@ -46,6 +54,10 @@ type ImportHistoryCounts = {
 
 function formatImportCount(count: number) {
   return new Intl.NumberFormat('de-DE').format(count);
+}
+
+function createImportAttemptId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
 function importHistoryAccessibilityLabel(entry: ImportHistoryCounts) {
@@ -198,8 +210,17 @@ export default function AdminImportScreen() {
     },
     request: authRequest,
   });
+  const importAttemptRef = useRef<PendingImportAttempt | null>(null);
+  const importRequestHeadersRef = useRef<Record<string, string>>({});
+  if (accessToken) {
+    importRequestHeadersRef.current.Authorization = `Bearer ${accessToken}`;
+  } else {
+    delete importRequestHeadersRef.current.Authorization;
+  }
   const previewMutation = usePreviewMhtImport({ request: authRequest });
-  const importMutation = useImportMhtSchedule({ request: authRequest });
+  const importMutation = useImportMhtSchedule({
+    request: accessToken ? { headers: importRequestHeadersRef.current } : undefined,
+  });
   const [pickedFile, setPickedFile] = useState<{ name: string; content: string; format: 'ics' | 'mht' } | null>(null);
   const [selectedRegion, setSelectedRegion] = useState<ImportRegion>('EU');
   const [preview, setPreview] = useState<MhtImportPreview | null>(null);
@@ -290,6 +311,8 @@ export default function AdminImportScreen() {
       }
 
       if (!selection) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Es wurde keine Datei bereitgestellt. Bitte wähle sie erneut aus.');
@@ -301,12 +324,16 @@ export default function AdminImportScreen() {
           ? 'mht'
           : null;
       if (!format) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Bitte wähle eine MHT-, MHTML- oder ICS-Datei aus.');
         return;
       }
       if (!selection.uri) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Die Datei ist nicht mehr verfügbar. Bitte wähle sie erneut aus.');
@@ -314,6 +341,8 @@ export default function AdminImportScreen() {
       }
       const fileSize = selection.size;
       if (fileSize != null && fileSize > MAX_FILE_BYTES) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Die Datei ist größer als 25 MB. Bitte wähle eine kleinere Datei aus.');
@@ -325,17 +354,23 @@ export default function AdminImportScreen() {
         throw new Error('Die Datei konnte nicht gelesen werden.');
       }
       if (fileSize == null && getUtf8ByteLength(content) > MAX_FILE_BYTES) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Die Datei ist größer als 25 MB. Bitte wähle eine kleinere Datei aus.');
         return;
       }
       if (!content.trim()) {
+        importAttemptRef.current = null;
+        delete importRequestHeadersRef.current['Idempotency-Key'];
         setPickedFile(null);
         setPreview(null);
         setError('Die ausgewählte Datei ist leer.');
         return;
       }
+      importAttemptRef.current = null;
+      delete importRequestHeadersRef.current['Idempotency-Key'];
       setPickedFile({ name: selection.name, content, format });
       setPreview(null);
       setImportResult(null);
@@ -352,6 +387,33 @@ export default function AdminImportScreen() {
       ...(pickedFile?.format === 'ics' ? { region: selectedRegion } : {}),
     };
     return Object.keys(params).length ? params : undefined;
+  }
+
+  function getImportAttemptKey(
+    content: string,
+    range?: { startDate: string; endDate: string },
+    region?: ImportRegion,
+  ) {
+    const current = importAttemptRef.current;
+    if (
+      current
+      && current.content === content
+      && current.startDate === (range?.startDate ?? null)
+      && current.endDate === (range?.endDate ?? null)
+      && current.region === (region ?? null)
+    ) {
+      return current.idempotencyKey;
+    }
+
+    const idempotencyKey = createImportAttemptId();
+    importAttemptRef.current = {
+      content,
+      startDate: range?.startDate ?? null,
+      endDate: range?.endDate ?? null,
+      region: region ?? null,
+      idempotencyKey,
+    };
+    return idempotencyKey;
   }
 
   const checkFile = async () => {
@@ -431,6 +493,12 @@ export default function AdminImportScreen() {
         return;
       }
 
+      const idempotencyKey = getImportAttemptKey(
+        pickedFile.content,
+        range,
+        pickedFile.format === 'ics' ? selectedRegion : undefined,
+      );
+      importRequestHeadersRef.current['Idempotency-Key'] = idempotencyKey;
       const result = await importMutation.mutateAsync({
         data: pickedFile.content,
         params: {
@@ -441,6 +509,8 @@ export default function AdminImportScreen() {
       setImportResult(result);
       setPreview(null);
       setPickedFile(null);
+      importAttemptRef.current = null;
+      delete importRequestHeadersRef.current['Idempotency-Key'];
       await queryClient.invalidateQueries({ queryKey: getGetEventsQueryKey() });
       await queryClient.invalidateQueries({ queryKey: getGetAdminImportHistoryQueryKey() });
     } catch (importError) {
