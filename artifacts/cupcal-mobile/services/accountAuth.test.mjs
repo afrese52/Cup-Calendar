@@ -183,6 +183,33 @@ test('übergibt NFC- und NFD-Passwörter bei der Anmeldung unverändert', async 
   assert.deepEqual(receivedPasswords, [passwordNfc, passwordNfd]);
 });
 
+test('übergibt NFC- und NFD-Passwörter bei der Registrierung unverändert', async () => {
+  const receivedPasswords = [];
+  const passwordNfc = 'é'.repeat(6);
+  const passwordNfd = 'e\u0301'.repeat(6);
+  const auth = createAuth({
+    signUp: async ({ password }) => {
+      receivedPasswords.push(password);
+      return { data: { session: null }, error: null };
+    },
+  });
+
+  for (const password of [passwordNfc, passwordNfd]) {
+    const result = await submitAccountAuth(auth, {
+      mode: 'sign-up',
+      email: 'test@example.invalid',
+      password,
+      emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+      requestPasswordReset: async () => {},
+    });
+    assert.equal(result.ok, true);
+  }
+
+  assert.notEqual(passwordNfc, passwordNfd);
+  assert.equal(passwordNfc.normalize('NFD'), passwordNfd);
+  assert.deepEqual(receivedPasswords, [passwordNfc, passwordNfd]);
+});
+
 test('lässt bestehende Konten mit einem kurzen Passwort anmelden', async () => {
   let receivedCredentials;
   const result = await submitAccountAuth(createAuth({
