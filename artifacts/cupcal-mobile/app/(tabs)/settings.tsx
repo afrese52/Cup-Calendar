@@ -290,7 +290,7 @@ export default function SettingsScreen() {
   }, [accountDeletionRetryAvailableAt]);
 
   useEffect(() => {
-    if (!authError || isSubmittingAuth || Platform.OS === 'web') return;
+    if (!authError || isSubmittingAuth || Platform.OS !== 'ios') return;
 
     if (authErrorRef.current) {
       AccessibilityInfo.sendAccessibilityEvent(authErrorRef.current, 'focus');
