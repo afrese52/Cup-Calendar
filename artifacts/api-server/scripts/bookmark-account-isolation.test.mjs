@@ -1091,6 +1091,99 @@ test("gleichzeitige RPC-Aufrufe ändern bestehende gemeinsame Favoriten getrennt
   });
 });
 
+test("viele gleichzeitige RPC-Aufrufe erhöhen jede Konto-Revision genau einmal", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `parallel-bookmark-burst-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const sync = (account, isFavorite) => account.client.rpc(
+      "sync_user_event_bookmark",
+      {
+        p_event_id: eventId,
+        p_is_favorite: isFavorite,
+        p_updated_at: updatedAt,
+      },
+    );
+
+    const initialResults = await Promise.all([
+      sync(accountA, true),
+      sync(accountB, false),
+    ]);
+    for (const result of initialResults) assert.ifError(result.error);
+
+    const parallelWrites = [
+      ...[false, true, false, true].map((isFavorite) => ({
+        account: accountA,
+        isFavorite,
+      })),
+      ...[true, false, true, false].map((isFavorite) => ({
+        account: accountB,
+        isFavorite,
+      })),
+    ];
+    const parallelResults = await Promise.all(
+      parallelWrites.map(({ account, isFavorite }) => sync(account, isFavorite)),
+    );
+    for (const result of parallelResults) assert.ifError(result.error);
+
+    const afterParallelWrites = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(afterParallelWrites.error);
+    assert.equal(
+      afterParallelWrites.data?.length,
+      2,
+      "Beide Kontozeilen müssen nach den parallelen Aufrufen vorhanden sein.",
+    );
+    const rowsByAccount = new Map(
+      afterParallelWrites.data?.map((row) => [row.user_id, row]) ?? [],
+    );
+    for (const account of [accountA, accountB]) {
+      assert.equal(
+        rowsByAccount.get(account.id)?.revision,
+        5,
+        "Vier angenommene parallele Änderungen müssen die Startrevision 1 auf 5 erhöhen.",
+      );
+      assert.equal(typeof rowsByAccount.get(account.id)?.is_favorite, "boolean");
+    }
+
+    const finalResults = await Promise.all([
+      sync(accountA, false),
+      sync(accountB, true),
+    ]);
+    for (const result of finalResults) assert.ifError(result.error);
+
+    const finalRows = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(finalRows.error);
+    assert.deepEqual(
+      finalRows.data,
+      [
+        {
+          user_id: accountA.id,
+          event_id: eventId,
+          is_favorite: false,
+          revision: 6,
+        },
+        {
+          user_id: accountB.id,
+          event_id: eventId,
+          is_favorite: true,
+          revision: 6,
+        },
+      ].sort((left, right) => left.user_id.localeCompare(right.user_id)),
+      "Nach der parallelen Last muss jede Kontozeile ihre Revision behalten und die abschließende Änderung zeigen.",
+    );
+  });
+});
+
 test("gleichzeitige RPC-Aufrufe halten mehrere gemeinsame Termine pro Konto getrennt", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
