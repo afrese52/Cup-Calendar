@@ -5,6 +5,7 @@ import { parseIcsSchedule } from "../../scripts/ics-import.mjs";
 import { getAdminImportAccess, getSafeUpcomingEvents, parseAdminEmailAllowlist } from "../services/adminImportAccess";
 import {
   getSupabaseAdmin,
+  MHT_IMPORT_HISTORY_LIMIT,
   getMhtEventChanges,
   isMissingEventMetadataColumns,
   EventMetadataMigrationRequiredError,
@@ -53,7 +54,6 @@ const tournamentTypeUpdateSchema = z.object({
   expectedTournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
   tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
 }).strict();
-const IMPORT_HISTORY_LIMIT = 20;
 const TOURNAMENT_TYPE_CORRECTION_HISTORY_LIMIT = 50;
 
 type ImportDateRange = { startDate: string; endDate: string };
@@ -685,7 +685,7 @@ router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, re
 
   try {
     const entries = await listRecentMhtImports(
-      IMPORT_HISTORY_LIMIT,
+      MHT_IMPORT_HISTORY_LIMIT,
       undefined,
       parsedRange.range ?? undefined,
       options.historyQueryTimeoutMs,

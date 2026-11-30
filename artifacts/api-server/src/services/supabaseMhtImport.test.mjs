@@ -18,6 +18,7 @@ import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import {
   buildMhtEventUpsertRows,
   EventMetadataMigrationRequiredError,
+  MHT_IMPORT_HISTORY_LIMIT,
   MhtImportDuplicateEventError,
   MhtImportTransactionError,
   commitMhtImport,
@@ -2586,6 +2587,7 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
   );
   let historyRequestCount = 0;
   const appliedHistoryFilters = [];
+  const requestedHistoryLimits = [];
   const historyEntries = [{
     id: 7,
     imported_at: "2026-11-14T12:00:00.000Z",
@@ -2644,6 +2646,7 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
     if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "GET") {
       historyRequestCount += 1;
       const url = new URL(request.url, "http://supabase.test");
+      requestedHistoryLimits.push(url.searchParams.get("limit"));
       const startConstraint = url.searchParams.get("start_date");
       const endConstraint = url.searchParams.get("end_date");
       let matchingEntries = historyEntries;
@@ -2704,6 +2707,7 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
       headers: { Authorization: "Bearer authorized-admin-token" },
     });
     assert.equal(adminResponse.status, 200);
+    assert.deepEqual(requestedHistoryLimits, [String(MHT_IMPORT_HISTORY_LIMIT)]);
     assert.equal(adminResponse.headers.get("cache-control"), "no-store");
     const adminResult = await adminResponse.json();
     assert.deepEqual(adminResult, {
@@ -2756,6 +2760,10 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
       { headers: { Authorization: "Bearer authorized-admin-token" } },
     );
     assert.equal(boundaryResponse.status, 200);
+    assert.deepEqual(requestedHistoryLimits, [
+      String(MHT_IMPORT_HISTORY_LIMIT),
+      String(MHT_IMPORT_HISTORY_LIMIT),
+    ]);
     const boundaryResult = await boundaryResponse.json();
     assert.deepEqual(boundaryResult.entries.map(({ id }) => id), [7]);
     assert.equal(boundaryResult.entries[0].startDate, "2026-11-12");
@@ -3350,7 +3358,7 @@ test("lists recent imports without returning unselected database fields", async 
     },
   };
 
-  const entries = await listRecentMhtImports(20, admin);
+  const entries = await listRecentMhtImports(undefined, admin);
 
   assert.deepEqual(entries, [{
     id: 1,
@@ -3391,7 +3399,8 @@ test("lists recent imports without returning unselected database fields", async 
     { column: "imported_at", options: { ascending: false } },
     { column: "id", options: { ascending: false } },
   ]);
-  assert.equal(limited, 20);
+  assert.equal(MHT_IMPORT_HISTORY_LIMIT, 20);
+  assert.equal(limited, MHT_IMPORT_HISTORY_LIMIT);
   assert.ok(querySignal instanceof AbortSignal);
   assert.equal(querySignal.aborted, false);
 });
@@ -3454,14 +3463,14 @@ test("lists the 20 newest imports with stable order for equal timestamps", async
     },
   };
 
-  const entries = await listRecentMhtImports(20, admin);
+  const entries = await listRecentMhtImports(undefined, admin);
   const expectedRows = [...importedRows]
     .sort((left, right) =>
       right.imported_at.localeCompare(left.imported_at) || right.id - left.id,
     )
-    .slice(0, 20);
+    .slice(0, MHT_IMPORT_HISTORY_LIMIT);
 
-  assert.equal(requestedLimit, 20);
+  assert.equal(requestedLimit, MHT_IMPORT_HISTORY_LIMIT);
   assert.deepEqual(orderCalls, [
     { column: "imported_at", options: { ascending: false } },
     { column: "id", options: { ascending: false } },
