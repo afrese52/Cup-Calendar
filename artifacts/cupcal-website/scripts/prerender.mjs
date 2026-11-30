@@ -18,6 +18,20 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;');
 }
 
+function extractDocumentTitle(html) {
+  const match = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) {
+    throw new Error('HTML-Vorlage enthält keinen Seitentitel.');
+  }
+  return match[1]
+    .trim()
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>');
+}
+
 function replaceRequired(html, pattern, replacement, description) {
   if (!pattern.test(html)) {
     throw new Error(`HTML-Vorlage enthält kein ${description}.`);
@@ -25,9 +39,14 @@ function replaceRequired(html, pattern, replacement, description) {
   return html.replace(pattern, replacement);
 }
 
-function withHomeMetadata(html, description, applicationSchema) {
+function withHomeMetadata(html, title, description, applicationSchema) {
   let updatedHtml = html;
   for (const [pattern, replacement, label] of [
+    [
+      /<meta property="og:title"[^>]*\/?>/i,
+      `<meta property="og:title" content="${escapeHtml(title)}" />`,
+      'Open-Graph-Titel',
+    ],
     [
       /<meta name="description"[^>]*\/?>/i,
       `<meta name="description" content="${escapeHtml(description)}" />`,
@@ -42,6 +61,11 @@ function withHomeMetadata(html, description, applicationSchema) {
       /<meta name="twitter:description"[^>]*\/?>/i,
       `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
       'Twitter-Beschreibung',
+    ],
+    [
+      /<meta name="twitter:title"[^>]*\/?>/i,
+      `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
+      'Twitter-Titel',
     ],
   ]) {
     updatedHtml = replaceRequired(updatedHtml, pattern, replacement, label);
@@ -257,6 +281,7 @@ try {
     builtHtmlPath,
     withHomeMetadata(
       home.html,
+      extractDocumentTitle(home.html),
       homePageDescription,
       createSoftwareApplicationSchema(confirmedStoreLinks, homePageDescription, SITE_ORIGIN),
     ),
