@@ -22,6 +22,7 @@ import {
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(projectRoot, 'dist/public');
 const builtIndexPath = path.join(publicRoot, 'index.html');
+const socialImageDimensions = new Map();
 const expectedSitemapUrls = [
   `${SITE_ORIGIN}/`,
   ...seoTopicPages.map((page) => `${SITE_ORIGIN}${page.path}`),
@@ -76,6 +77,13 @@ function extractMetaContentByAttribute(html, attribute, value) {
     .map((match) => match[0])
     .find((candidate) => readAttribute(candidate, attribute)?.toLowerCase() === value);
   return tag ? decodeHtml(readAttribute(tag, 'content') ?? '') : '';
+}
+
+function countMetaTagsByAttribute(html, attribute, value) {
+  return [...html.matchAll(/<meta\b[^>]*>/gi)]
+    .map((match) => match[0])
+    .filter((candidate) => readAttribute(candidate, attribute)?.toLowerCase() === value)
+    .length;
 }
 
 function extractCanonical(html) {
@@ -205,6 +213,126 @@ async function fetchSeoResource(url, options = {}) {
     headers.set('connection', 'close');
   }
   return fetch(url, { ...options, headers });
+}
+
+async function assertSocialPreviewMetadata(html, pageUrl, title, description, baseUrl) {
+  const pathname = new URL(pageUrl).pathname;
+  const requiredTags = [
+    ['property', 'og:title'],
+    ['name', 'twitter:title'],
+    ['property', 'og:description'],
+    ['name', 'twitter:description'],
+    ['property', 'og:url'],
+    ['property', 'og:type'],
+    ['property', 'og:site_name'],
+    ['property', 'og:image'],
+    ['property', 'og:image:width'],
+    ['property', 'og:image:height'],
+    ['property', 'og:image:alt'],
+    ['name', 'twitter:card'],
+    ['name', 'twitter:image'],
+    ['name', 'twitter:image:alt'],
+  ];
+  for (const [attribute, value] of requiredTags) {
+    assert.equal(
+      countMetaTagsByAttribute(html, attribute, value),
+      1,
+      `${pathname} muss genau ein Meta-Tag für ${value} enthalten.`,
+    );
+  }
+
+  const ogTitle = extractMetaContentByAttribute(html, 'property', 'og:title');
+  const twitterTitle = extractMetaContentByAttribute(html, 'name', 'twitter:title');
+  const ogDescription = extractMetaContentByAttribute(html, 'property', 'og:description');
+  const twitterDescription = extractMetaContentByAttribute(html, 'name', 'twitter:description');
+  const ogUrl = extractMetaContentByAttribute(html, 'property', 'og:url');
+
+  assert.equal(ogTitle, title, `${pathname} Open-Graph-Titel muss dem Seitentitel entsprechen.`);
+  assert.equal(twitterTitle, title, `${pathname} Twitter-Titel muss dem Seitentitel entsprechen.`);
+  assert.equal(ogDescription, description, `${pathname} Open-Graph-Beschreibung weicht von der Seite ab.`);
+  assert.equal(twitterDescription, description, `${pathname} Twitter-Beschreibung weicht von der Seite ab.`);
+  assert.equal(ogUrl, pageUrl, `${pathname} Open-Graph-URL muss der Canonical-Seite entsprechen.`);
+  assert.equal(
+    extractMetaContentByAttribute(html, 'property', 'og:type'),
+    'website',
+    `${pathname} Open-Graph-Typ muss website sein.`,
+  );
+  assert.equal(
+    extractMetaContentByAttribute(html, 'property', 'og:site_name'),
+    'CupCal',
+    `${pathname} Open-Graph-Seitenname muss CupCal sein.`,
+  );
+  assert.equal(
+    extractMetaContentByAttribute(html, 'name', 'twitter:card'),
+    'summary_large_image',
+    `${pathname} braucht eine große Twitter-Bildkarte.`,
+  );
+
+  const ogImageValue = extractMetaContentByAttribute(html, 'property', 'og:image');
+  const twitterImageValue = extractMetaContentByAttribute(html, 'name', 'twitter:image');
+  assert.ok(ogImageValue, `${pathname} hat kein Open-Graph-Vorschaubild.`);
+  assert.equal(
+    twitterImageValue,
+    ogImageValue,
+    `${pathname} Open-Graph- und Twitter-Vorschaubilder müssen übereinstimmen.`,
+  );
+
+  const ogImageUrl = new URL(ogImageValue);
+  assert.equal(ogImageUrl.protocol, 'https:', `${pathname} Vorschaubild muss über HTTPS geladen werden.`);
+  assert.equal(
+    ogImageUrl.origin,
+    new URL(pageUrl).origin,
+    `${pathname} Vorschaubild muss von derselben Website stammen.`,
+  );
+  assert.equal(ogImageUrl.search, '', `${pathname} Vorschaubild darf keine Suchparameter enthalten.`);
+  assert.equal(ogImageUrl.hash, '', `${pathname} Vorschaubild darf kein URL-Fragment enthalten.`);
+
+  const imageAlt = extractMetaContentByAttribute(html, 'property', 'og:image:alt');
+  const twitterImageAlt = extractMetaContentByAttribute(html, 'name', 'twitter:image:alt');
+  assert.ok(
+    imageAlt.trim().length >= 20 && /cupcal|turnierkalender/i.test(imageAlt),
+    `${pathname} braucht einen aussagekräftigen Open-Graph-Alternativtext.`,
+  );
+  assert.equal(
+    twitterImageAlt,
+    imageAlt,
+    `${pathname} Open-Graph- und Twitter-Alternativtexte müssen übereinstimmen.`,
+  );
+
+  const declaredWidth = Number(extractMetaContentByAttribute(html, 'property', 'og:image:width'));
+  const declaredHeight = Number(extractMetaContentByAttribute(html, 'property', 'og:image:height'));
+  assert.ok(declaredWidth > 0, `${pathname} braucht eine positive Open-Graph-Bildbreite.`);
+  assert.ok(declaredHeight > 0, `${pathname} braucht eine positive Open-Graph-Bildhöhe.`);
+
+  let dimensions = socialImageDimensions.get(ogImageValue);
+  if (!dimensions) {
+    const imageResponse = await fetchSeoResource(`${baseUrl}${ogImageUrl.pathname}`);
+    assert.equal(imageResponse.status, 200, `${pathname} Vorschaubild muss erreichbar sein.`);
+    assertContentType(imageResponse, 'image/png', 'Das Open-Graph-Vorschaubild');
+    const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
+    assert.equal(
+      imageBytes.subarray(0, 8).toString('hex'),
+      '89504e470d0a1a0a',
+      `${pathname} Vorschaubild muss eine gültige PNG-Datei sein.`,
+    );
+    assert.ok(imageBytes.length >= 24, `${pathname} Vorschaubild enthält keinen vollständigen PNG-Kopf.`);
+    dimensions = {
+      width: imageBytes.readUInt32BE(16),
+      height: imageBytes.readUInt32BE(20),
+    };
+    socialImageDimensions.set(ogImageValue, dimensions);
+  }
+
+  assert.equal(
+    declaredWidth,
+    dimensions.width,
+    `${pathname} angegebene Open-Graph-Bildbreite stimmt nicht mit der PNG-Datei überein.`,
+  );
+  assert.equal(
+    declaredHeight,
+    dimensions.height,
+    `${pathname} angegebene Open-Graph-Bildhöhe stimmt nicht mit der PNG-Datei überein.`,
+  );
 }
 
 async function runSmokeTest() {
@@ -378,6 +506,15 @@ async function runSmokeTest() {
         description,
         `Twitter-Beschreibung weicht auf ${sitemapPageUrl.pathname} von der Meta-Beschreibung ab.`,
       );
+      if (isHomePage || topicPagesByUrl.has(sitemapUrl)) {
+        await assertSocialPreviewMetadata(
+          html,
+          sitemapUrl,
+          title,
+          description,
+          baseUrl,
+        );
+      }
       assert.doesNotMatch(
         extractRobotsDirectives(html).join(' '),
         /\b(?:noindex|none)\b/i,
