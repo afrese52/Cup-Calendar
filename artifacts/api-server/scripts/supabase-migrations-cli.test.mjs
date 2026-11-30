@@ -27,6 +27,9 @@ const supabaseCliPostgresMajor =
   process.env.SUPABASE_CLI_POSTGRES_MAJOR || "17";
 const accountId = "10000000-0000-0000-0000-000000000001";
 const preexistingAccountId = "20000000-0000-0000-0000-000000000002";
+const missingNameAccountId = "30000000-0000-0000-0000-000000000003";
+const emptyNameAccountId = "40000000-0000-0000-0000-000000000004";
+const whitespaceNameAccountId = "50000000-0000-0000-0000-000000000005";
 const eventId = "supabase-cli-migration-test-event";
 
 function run(command, args, options = {}) {
@@ -319,6 +322,17 @@ test(
           '${preexistingAccountId}', 'authenticated', 'authenticated',
           'existing-migration-test@cupcal.invalid', '',
           '{"display_name":"Bestandskonto"}'
+        ), (
+          '${missingNameAccountId}', 'authenticated', 'authenticated',
+          'missing-name-migration-test@cupcal.invalid', '', '{}'
+        ), (
+          '${emptyNameAccountId}', 'authenticated', 'authenticated',
+          'empty-name-migration-test@cupcal.invalid', '',
+          '{"display_name":""}'
+        ), (
+          '${whitespaceNameAccountId}', 'authenticated', 'authenticated',
+          'whitespace-name-migration-test@cupcal.invalid', '',
+          '{"display_name":"   "}'
         );
       `);
 
@@ -353,6 +367,19 @@ test(
         `),
         `${preexistingAccountId}:Bestandskonto`,
         "Migration 0006 muss bestehende Auth-Konten mit ihren Metadaten zurückbefüllen.",
+      );
+      assert.equal(
+        psql(`
+          SELECT count(*) = 3 AND count(display_name) = 0
+          FROM public.user_profiles
+          WHERE id = ANY (ARRAY[
+            '${missingNameAccountId}',
+            '${emptyNameAccountId}',
+            '${whitespaceNameAccountId}'
+          ]::uuid[]);
+        `),
+        "t",
+        "Migration 0006 muss fehlende, leere und nur aus Leerzeichen bestehende Namen als NULL zurückbefüllen.",
       );
       psql(`
         UPDATE auth.users
