@@ -1072,7 +1072,15 @@ export default function SettingsScreen() {
                   accessibilityRole="alert"
                   accessibilityLiveRegion="assertive"
                   testID="auth-error-message"
-                  style={[styles.authNotice, { color: colors.destructive }]}
+                  style={[
+                    styles.authNotice,
+                    {
+                      color: colors.destructive,
+                      ...(authMode === 'forgot-password'
+                        ? {}
+                        : { lineHeight: Math.max(18, 15 * fontScale) }),
+                    },
+                  ]}
                 >
                   {authError}
                 </Text>

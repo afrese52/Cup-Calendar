@@ -1926,6 +1926,113 @@ test('hält Wiederherstellungsfehler und Aktionen bei 200 Prozent Schrift auf kl
   expect(compactScreen.getByTestId('auth-mode-toggle')).toBeTruthy();
 });
 
+test.each([
+  [
+    'Anmeldung',
+    'sign-in',
+    new Error('Invalid login credentials'),
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+  ],
+  [
+    'Registrierung',
+    'sign-up',
+    Object.assign(new Error('User already registered'), { code: 'user_already_registered' }),
+    'Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich an oder fordere einen neuen Passwort-Link an.',
+  ],
+] as const)(
+  'zeigt den vollständigen %s-Fehler bei 200 Prozent Schrift und hält Eingaben und Aktionen erreichbar',
+  async (_name, mode, error, expectedError) => {
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
+    if (mode === 'sign-in') {
+      auth.signInWithPassword.mockResolvedValue({ error });
+    } else {
+      auth.signUp.mockResolvedValue({ data: { session: null }, error });
+    }
+
+    const view = await openSettings();
+    const scrollView = view.getByTestId('settings-scroll-view');
+    const compactScreen = within(scrollView);
+    if (mode === 'sign-up') {
+      await fireEvent.press(compactScreen.getByTestId('auth-mode-toggle'));
+    }
+    await fireEvent.changeText(compactScreen.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.changeText(compactScreen.getByTestId('auth-password-input'), 'test-password');
+    await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+
+    const errorMessage = await compactScreen.findByTestId('auth-error-message');
+    const emailInput = compactScreen.getByTestId('auth-email-input');
+    const passwordInput = compactScreen.getByTestId('auth-password-input');
+    const submitButton = compactScreen.getByTestId('auth-submit-button');
+    const submitLabel = within(submitButton).getByText(
+      mode === 'sign-in' ? 'Anmelden' : 'Konto erstellen',
+    );
+    const modeToggle = compactScreen.getByTestId('auth-mode-toggle');
+    const modeToggleLabel = within(modeToggle).getByText(
+      mode === 'sign-in' ? 'Noch kein Konto? Registrieren' : 'Schon ein Konto? Anmelden',
+    );
+    expect(StyleSheet.flatten(submitButton.props.style)).toMatchObject({ minHeight: 48 });
+    expect(StyleSheet.flatten(submitButton.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(submitButton.props.style).maxHeight).toBeUndefined();
+    expect(StyleSheet.flatten(modeToggle.props.style)).toMatchObject({ minHeight: 40 });
+    expect(StyleSheet.flatten(modeToggle.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(modeToggle.props.style).maxHeight).toBeUndefined();
+
+    expect(Dimensions.get('window').fontScale).toBe(2);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(errorMessage.props.children).toBe(expectedError);
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.allowFontScaling).not.toBe(false);
+    expect(errorMessage.props.numberOfLines).toBeUndefined();
+    expect(errorMessage.props.ellipsizeMode).toBeUndefined();
+    expect(StyleSheet.flatten(errorMessage.props.style).lineHeight).toBe(30);
+    expect(emailInput.props.value).toBe('test@example.invalid');
+    expect(passwordInput.props.value).toBe('test-password');
+    expect(StyleSheet.flatten(submitLabel.props.style)).toMatchObject({
+      width: '100%',
+      flexShrink: 1,
+      textAlign: 'center',
+    });
+    expect(submitLabel.props.allowFontScaling).not.toBe(false);
+    expect(submitLabel.props.numberOfLines).toBeUndefined();
+    expect(submitLabel.props.ellipsizeMode).toBeUndefined();
+    expect(modeToggleLabel.props.allowFontScaling).not.toBe(false);
+    expect(modeToggleLabel.props.numberOfLines).toBeUndefined();
+    expect(modeToggleLabel.props.ellipsizeMode).toBeUndefined();
+    expect(submitButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(modeToggle).toBeTruthy();
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 600 },
+        contentSize: { width: compactDimensions.width, height: 1200 },
+        layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+      },
+    });
+
+    expect(compactScreen.getByTestId('auth-email-input')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-password-input')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-error-message').props.children).toBe(expectedError);
+    expect(compactScreen.getByTestId('auth-submit-button')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-mode-toggle')).toBeTruthy();
+    if (mode === 'sign-in') {
+      expect(compactScreen.getByTestId('forgot-password-button')).toBeTruthy();
+      expect(compactScreen.getByTestId('resend-confirmation-button')).toBeTruthy();
+      expect(compactScreen.getByText('Bestätigungslink erneut senden')).toBeTruthy();
+    }
+    await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+    expect(compactScreen.getByTestId('auth-error-message').props.children).toBe(expectedError);
+    if (mode === 'sign-in') {
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+    } else {
+      expect(auth.signUp).toHaveBeenCalledTimes(2);
+    }
+  },
+);
+
 test('hält Eingabe, Rückmeldung und Zurück-Aktion auf kleinem Display erreichbar', async () => {
   const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
   Dimensions.set({
