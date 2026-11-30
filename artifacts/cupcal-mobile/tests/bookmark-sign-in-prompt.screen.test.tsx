@@ -151,7 +151,8 @@ function setAuthState(isAuthenticated: boolean, bookmarkedIds: string[] = []) {
     setCalendarCategoryFilter: jest.fn(),
     setCalendarGameFeatureFilter: jest.fn(),
     resetCalendarFilters: jest.fn(),
-    storageError: null,
+    calendarStorageError: null,
+    bookmarkStorageError: null,
     isReady: true,
     bookmarkSyncError: null,
     bookmarkSyncStatus: 'local',
@@ -262,18 +263,21 @@ test('fragt den Standort erst nach Zustimmung zur Erklärung ab', async () => {
   expect(mockRegionPreference.saveLocationDisclosureShown).toHaveBeenCalledTimes(1);
 });
 
-test('zeigt den nativen Favoritenspeicherfehler im Kalender', async () => {
+test('zeigt den nativen Kalender-Cache-Fehler im Kalender, aber keinen Favoritenfehler', async () => {
   setAuthState(true);
-  mockContext.current.storageError = 'Favoriten konnten nicht geladen werden.';
+  mockContext.current.calendarStorageError = 'Offline-Termine konnten nicht gespeichert werden.';
+  mockContext.current.bookmarkStorageError = 'Favoriten konnten nicht geladen werden.';
 
   const view = await render(<CalendarScreen />);
 
-  expect(view.getByText('Favoriten konnten nicht geladen werden.')).toBeTruthy();
+  expect(view.getByText('Offline-Termine konnten nicht gespeichert werden.')).toBeTruthy();
+  expect(view.queryByText('Favoriten konnten nicht geladen werden.')).toBeNull();
 });
 
-test('zeigt den nativen Favoritenspeicherfehler in der Merkliste', async () => {
+test('zeigt in der Merkliste den Favoritenfehler, aber keinen Kalender-Cache-Fehler', async () => {
   setAuthState(true, [event.id]);
-  mockContext.current.storageError =
+  mockContext.current.calendarStorageError = 'Offline-Termine konnten nicht gespeichert werden.';
+  mockContext.current.bookmarkStorageError =
     'Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.';
 
   const view = await render(<SavedScreen />);
@@ -281,6 +285,7 @@ test('zeigt den nativen Favoritenspeicherfehler in der Merkliste', async () => {
   expect(
     view.getByText('Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.'),
   ).toBeTruthy();
+  expect(view.queryByText('Offline-Termine konnten nicht gespeichert werden.')).toBeNull();
 });
 
 test('zeigt in der Agenda nur verfügbare Termine und kennzeichnet sie nicht als Beispieldaten', async () => {

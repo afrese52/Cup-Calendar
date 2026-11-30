@@ -141,7 +141,8 @@ function BookmarkState() {
     bookmarkSyncStatus,
     bookmarkSyncError,
     bookmarkRealtimeUnavailable,
-    storageError,
+    calendarStorageError,
+    bookmarkStorageError,
     canRetryLocalBookmarkLoad,
     isRetryingLocalBookmarkLoad,
     toggleBookmark,
@@ -156,7 +157,8 @@ function BookmarkState() {
       <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Text testID="bookmark-sync-error">{bookmarkSyncError ?? ''}</Text>
       <Text testID="bookmark-realtime-unavailable">{String(bookmarkRealtimeUnavailable)}</Text>
-      <Text testID="storage-error">{storageError ?? ''}</Text>
+      <Text testID="calendar-storage-error">{calendarStorageError ?? ''}</Text>
+      <Text testID="storage-error">{bookmarkStorageError ?? ''}</Text>
       <Text testID="can-retry-local-bookmark-load">{String(canRetryLocalBookmarkLoad)}</Text>
       <Text testID="is-retrying-local-bookmark-load">{String(isRetryingLocalBookmarkLoad)}</Text>
       <Pressable testID="toggle-bookmark" onPress={() => toggleBookmark('turnier-neu')}>
@@ -249,6 +251,7 @@ const bookmarkStore = jest.requireMock('@/services/localBookmarkStore') as {
 };
 const localEventStore = jest.requireMock('@/services/localEventStore') as {
   loadCachedEvents: jest.Mock<(...args: any[]) => any>;
+  saveEventsToCache: jest.Mock<(...args: any[]) => any>;
 };
 const mockedEventsApi = jest.requireMock('@workspace/api-client-react') as {
   __setServerUnavailable: () => void;
@@ -379,8 +382,29 @@ test('lädt alte Termine ohne Turnierfelder und ordnet Reload und Zero Build den
   });
 });
 
+test('hält Kalender-Cache- und Favoritenspeicherfehler getrennt', async () => {
+  localEventStore.saveEventsToCache.mockRejectedValue(new Error('calendar cache unavailable'));
+  bookmarkStore.loadBookmarksForUser.mockRejectedValueOnce(new Error('bookmark storage unavailable'));
+
+  const view = await renderProvider();
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-storage-error').props.children)
+      .toBe('Termine konnten nicht offline gespeichert werden.');
+    expect(view.getByTestId('storage-error').props.children)
+      .toBe('Favoriten konnten nicht geladen werden.');
+  });
+
+  await fireEvent.press(view.getByTestId('retry-local-bookmark-load'));
+  await waitFor(() => {
+    expect(view.getByTestId('storage-error').props.children).toBe('');
+  });
+  expect(view.getByTestId('calendar-storage-error').props.children)
+    .toBe('Termine konnten nicht offline gespeichert werden.');
+});
+
 beforeEach(() => {
   localEventStore.loadCachedEvents.mockReset().mockResolvedValue(null);
+  localEventStore.saveEventsToCache.mockReset().mockResolvedValue(undefined);
   mockedEventsApi.__resetServerAvailability();
   calendarFilterPreference.clearCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
   calendarFilterPreference.loadCalendarFilterPreference.mockReset().mockResolvedValue(null);

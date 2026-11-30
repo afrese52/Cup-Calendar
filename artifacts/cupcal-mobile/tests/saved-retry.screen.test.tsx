@@ -73,7 +73,7 @@ test('zeigt beim langsamen Favoriten-Neuversuch den Ladehinweis und deaktiviert 
     retryBookmarkSync: jest.fn(async () => undefined),
     retryLocalBookmarkLoad,
     canRetryLocalBookmarkLoad: true,
-    storageError: 'Favoriten konnten nicht geladen werden.',
+    bookmarkStorageError: 'Favoriten konnten nicht geladen werden.',
   };
 
   const view = await render(<SavedScreen />);

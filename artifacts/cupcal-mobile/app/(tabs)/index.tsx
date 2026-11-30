@@ -116,7 +116,7 @@ export default function CalendarScreen() {
     bookmarkedIds,
     toggleBookmark,
     eventError,
-    storageError,
+    calendarStorageError,
     calendarCategoryFilter: selectedCategory,
     calendarGameFeatureFilter: selectedGameFeature,
     setCalendarCategoryFilter: setSelectedCategory,
@@ -847,7 +847,9 @@ export default function CalendarScreen() {
           </View>
         )}
 
-        {storageError ? <Text style={[styles.storageError, { color: colors.warning }]}>{storageError}</Text> : null}
+        {calendarStorageError ? (
+          <Text style={[styles.storageError, { color: colors.warning }]}>{calendarStorageError}</Text>
+        ) : null}
         <Text style={[styles.disclaimer, { color: colors.mutedForeground }]}>
           Inoffizielles Fanprojekt · Nicht von Epic Games unterstützt
         </Text>

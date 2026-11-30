@@ -26,7 +26,7 @@ export default function SavedScreen() {
     retryLocalBookmarkLoad,
     canRetryLocalBookmarkLoad,
     isRetryingLocalBookmarkLoad,
-    storageError,
+    bookmarkStorageError,
   } = useCupCal();
   const [savedOnly, setSavedOnly] = useState(false);
   const agendaEvents = useMemo(
@@ -126,9 +126,9 @@ export default function SavedScreen() {
                 </View>
               </View>
             ) : null}
-            {storageError ? (
+            {bookmarkStorageError ? (
               <View style={[styles.errorCard, { borderColor: colors.border, backgroundColor: colors.card }]}>
-                <Text style={[styles.error, { color: colors.warning }]}>{storageError}</Text>
+                <Text style={[styles.error, { color: colors.warning }]}>{bookmarkStorageError}</Text>
                 {canRetryLocalBookmarkLoad ? (
                   <Pressable
                     accessibilityRole="button"

@@ -37,7 +37,8 @@ interface AppContextValue {
   authReady: boolean;
   isAuthenticated: boolean;
   eventError: string | null;
-  storageError: string | null;
+  calendarStorageError: string | null;
+  bookmarkStorageError: string | null;
   canRetryLocalBookmarkLoad: boolean;
   isRetryingLocalBookmarkLoad: boolean;
   bookmarkSyncStatus: 'local' | 'syncing' | 'synced' | 'pending';
@@ -85,7 +86,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const [eventsReady, setEventsReady] = useState(false);
   const [eventError, setEventError] = useState<string | null>(null);
-  const [storageError, setStorageError] = useState<string | null>(null);
+  const [calendarStorageError, setCalendarStorageError] = useState<string | null>(null);
+  const [bookmarkStorageError, setBookmarkStorageError] = useState<string | null>(null);
   const [canRetryLocalBookmarkLoad, setCanRetryLocalBookmarkLoad] = useState(false);
   const [isRetryingLocalBookmarkLoad, setIsRetryingLocalBookmarkLoad] = useState(false);
   const localBookmarkLoadRetryInFlight = useRef<string | null>(null);
@@ -193,7 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         currentSessionVersion.current += 1;
         currentBookmarkIds.current = [];
         setBookmarkedIds([]);
-        setStorageError(null);
+        setBookmarkStorageError(null);
         setCanRetryLocalBookmarkLoad(false);
         setIsRetryingLocalBookmarkLoad(false);
         setBookmarkSyncStatus('local');
@@ -415,7 +417,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await syncBookmarks(userId);
       } catch {
         if (isMounted && currentUserId.current === userId) {
-          setStorageError('Favoriten konnten nicht geladen werden.');
+          setBookmarkStorageError('Favoriten konnten nicht geladen werden.');
           setCanRetryLocalBookmarkLoad(true);
         }
       }
@@ -567,7 +569,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } catch {
         if (isMounted) {
-          setStorageError('Offline-Termine konnten nicht gespeichert werden.');
+          setCalendarStorageError('Offline-Termine konnten nicht geladen werden.');
         }
       } finally {
         if (isMounted) setEventsReady(true);
@@ -587,9 +589,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const availableEvents = getAvailableEvents(eventsQuery.data.data);
       setEvents(availableEvents);
       setEventError(null);
-      void saveEventsToCache(availableEvents).catch(() => {
-        if (isMounted) setStorageError('Termine konnten nicht offline gespeichert werden.');
-      });
+      void saveEventsToCache(availableEvents)
+        .then(() => {
+          if (isMounted) setCalendarStorageError(null);
+        })
+        .catch(() => {
+          if (isMounted) setCalendarStorageError('Termine konnten nicht offline gespeichert werden.');
+        });
     } else if (eventsQuery.isError) {
       setEventError(
         events.length > 0
@@ -612,7 +618,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         currentUserId.current === activeUserId &&
         currentSessionVersion.current === sessionVersion;
       const isFavorite = !currentBookmarkIds.current.includes(eventId);
-      setStorageError(null);
+      setBookmarkStorageError(null);
       try {
         const savedIds = await setBookmarksFavorite(activeUserId, [eventId], isFavorite);
         if (!isCurrentSession()) return;
@@ -621,7 +627,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void syncBookmarks(activeUserId);
       } catch {
         if (isCurrentSession()) {
-          setStorageError('Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.');
+          setBookmarkStorageError('Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.');
         }
       }
     },
@@ -648,12 +654,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!isCurrentSession()) return;
       currentBookmarkIds.current = localIds;
       setBookmarkedIds(localIds);
-      setStorageError(null);
+      setBookmarkStorageError(null);
       setCanRetryLocalBookmarkLoad(false);
       if (activeUserId) await syncBookmarks(activeUserId);
     } catch {
       if (isCurrentSession()) {
-        setStorageError('Favoriten konnten nicht geladen werden.');
+        setBookmarkStorageError('Favoriten konnten nicht geladen werden.');
         setCanRetryLocalBookmarkLoad(true);
       }
     } finally {
@@ -667,7 +673,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const importLegacyBookmarks = useCallback(async () => {
     const activeUserId = currentUserId.current;
     if (!activeUserId || legacyBookmarkImport?.userId !== activeUserId) return;
-    setStorageError(null);
+    setBookmarkStorageError(null);
     try {
       const importedIds = await importAnonymousBookmarksForUser(activeUserId);
       if (currentUserId.current !== activeUserId) return;
@@ -676,21 +682,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setLegacyBookmarkImport(null);
       await syncBookmarks(activeUserId);
     } catch {
-      setStorageError('Alte Favoriten konnten nicht übernommen werden.');
+      setBookmarkStorageError('Alte Favoriten konnten nicht übernommen werden.');
     }
   }, [legacyBookmarkImport, syncBookmarks]);
 
   const keepLegacyBookmarks = useCallback(async () => {
     const activeUserId = currentUserId.current;
     if (!activeUserId || legacyBookmarkImport?.userId !== activeUserId) return;
-    setStorageError(null);
+    setBookmarkStorageError(null);
     try {
       await keepAnonymousBookmarksLocal(activeUserId);
       if (currentUserId.current !== activeUserId) return;
       setLegacyBookmarkImport(null);
       await syncBookmarks(activeUserId);
     } catch {
-      setStorageError('Die lokale Merkliste konnte nicht gespeichert werden.');
+      setBookmarkStorageError('Die lokale Merkliste konnte nicht gespeichert werden.');
     }
   }, [legacyBookmarkImport, syncBookmarks]);
 
@@ -702,7 +708,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentUserId.current === activeUserId &&
       currentSessionVersion.current === sessionVersion;
     const idsToClear = [...currentBookmarkIds.current];
-    setStorageError(null);
+    setBookmarkStorageError(null);
     try {
       const savedIds = await setBookmarksFavorite(activeUserId, idsToClear, false);
       if (!isCurrentSession()) return;
@@ -711,7 +717,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void syncBookmarks(activeUserId);
     } catch {
       if (isCurrentSession()) {
-        setStorageError('Favoriten konnten nicht gelöscht werden. Bitte versuche es erneut.');
+        setBookmarkStorageError('Favoriten konnten nicht gelöscht werden. Bitte versuche es erneut.');
       }
     }
   }, [syncBookmarks]);
@@ -726,7 +732,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authReady,
       isAuthenticated,
       eventError,
-      storageError,
+      calendarStorageError,
+      bookmarkStorageError,
       canRetryLocalBookmarkLoad,
       isRetryingLocalBookmarkLoad,
       bookmarkSyncStatus,
@@ -752,7 +759,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authReady,
       isAuthenticated,
       eventError,
-      storageError,
+      calendarStorageError,
+      bookmarkStorageError,
       canRetryLocalBookmarkLoad,
       isRetryingLocalBookmarkLoad,
       bookmarkSyncStatus,
