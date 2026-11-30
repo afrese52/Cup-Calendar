@@ -1003,6 +1003,9 @@ test("zeigt Turnierartkorrekturen vorab und speichert nur den geprüften Feldwec
       }),
     });
     assert.equal(staleSaveResponse.status, 409);
+    assert.deepEqual(await staleSaveResponse.json(), {
+      error: "Der Termin wurde inzwischen geändert oder gelöscht. Bitte lade die Vorschau erneut.",
+    });
     assert.equal(updates.length, 2);
     assert.equal(correctionHistory.length, 1);
     assert.deepEqual(storedEvent, {

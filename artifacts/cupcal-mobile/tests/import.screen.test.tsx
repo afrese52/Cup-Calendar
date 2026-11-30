@@ -282,6 +282,66 @@ test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Ter
   });
 });
 
+test('erklärt eine veraltete Vorschau und lässt den aktuellen Wert erneut prüfen', async () => {
+  const storedEvent = {
+    id: 'epic:community-solo-cup:round-1',
+    title: 'Community Solo Cup',
+    region: 'EU',
+    startTime: '2026-12-01T18:00:00.000Z',
+    tournamentType: 'FNCS',
+  };
+  mockSearchStoredEvents.mockImplementation((params: { q: string }) => ({
+    data: { events: params.q ? [storedEvent] : [] },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: jest.fn(),
+  }));
+  mockPreviewTournamentTypeCorrection
+    .mockResolvedValueOnce({
+      eventId: storedEvent.id,
+      title: storedEvent.title,
+      previousTournamentType: 'FNCS',
+      tournamentType: 'Community',
+    })
+    .mockResolvedValueOnce({
+      eventId: storedEvent.id,
+      title: storedEvent.title,
+      previousTournamentType: 'Cash Cup',
+      tournamentType: 'Community',
+    });
+  mockSaveTournamentTypeCorrection.mockRejectedValue(
+    Object.assign(new Error('Der Termin wurde inzwischen geändert.'), { status: 409 }),
+  );
+
+  const screen = await openImportScreen();
+  await fireEvent.changeText(screen.getByTestId('correction-search-input'), 'Community Solo Cup');
+  await fireEvent.press(screen.getByTestId('correction-search-button'));
+  await screen.findByText('Community Solo Cup');
+  await fireEvent.press(screen.getByTestId('correction-event-0'));
+  await fireEvent.press(screen.getByTestId('correction-type-Community'));
+  await fireEvent.press(screen.getByTestId('correction-preview-button'));
+  await screen.findByText('Bisher: FNCS');
+
+  await fireEvent.press(screen.getByTestId('correction-save-button'));
+
+  expect(
+    await screen.findByText(/Dieser Termin wurde seit der Vorschau geändert oder gelöscht/),
+  ).toBeTruthy();
+  expect(screen.queryByTestId('tournament-type-correction-preview')).toBeNull();
+  expect(mockSaveTournamentTypeCorrection).toHaveBeenCalledWith({
+    data: {
+      eventId: storedEvent.id,
+      expectedTournamentType: 'FNCS',
+      tournamentType: 'Community',
+    },
+  });
+
+  await fireEvent.press(screen.getByTestId('correction-preview-button'));
+  expect(await screen.findByText('Bisher: Cash Cup')).toBeTruthy();
+  expect(mockPreviewTournamentTypeCorrection).toHaveBeenCalledTimes(2);
+});
+
 test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', async (name) => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile(name));
   const screen = await openImportScreen();
