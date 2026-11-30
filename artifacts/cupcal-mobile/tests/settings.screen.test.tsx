@@ -2067,6 +2067,87 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'hält Wiederherstellungsfehler und erneuten Versand bei offener Tastatur auf %s erreichbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
+    Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+    auth.resetPasswordForEmail
+      .mockRejectedValueOnce(new Error('Email rate limit exceeded'))
+      .mockResolvedValueOnce({ error: null });
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+      const emailInput = view.getByTestId('auth-email-input');
+      await fireEvent.changeText(emailInput, 'first@example.invalid');
+      await fireEvent(emailInput, 'focus');
+
+      const keyboardVisibleWindow = { ...compactDimensions, height: 320 };
+      await act(async () => {
+        Dimensions.set({ window: keyboardVisibleWindow, screen: compactDimensions });
+      });
+      const scrollView = view.getByTestId('settings-scroll-view');
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      expect(scrollView.props.keyboardShouldPersistTaps).toBe('handled');
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 600 },
+          contentSize: { width: 320, height: 1000 },
+          layoutMeasurement: { width: 320, height: keyboardVisibleWindow.height },
+        },
+      });
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(errorMessage.props.accessibilityRole).toBe('alert');
+      expect(errorMessage.props.children).toBe(
+        'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+      );
+      expect(Dimensions.get('window').height).toBe(keyboardVisibleWindow.height);
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 800 },
+          contentSize: { width: 320, height: 1200 },
+          layoutMeasurement: { width: 320, height: keyboardVisibleWindow.height },
+        },
+      });
+
+      const compactScreen = within(scrollView);
+      expect(compactScreen.getByTestId('auth-error-message')).toBeTruthy();
+      expect(compactScreen.getByTestId('auth-email-input').props.value).toBe('first@example.invalid');
+      expect(compactScreen.getByTestId('auth-email-input').props.editable).toBe(true);
+      expect(compactScreen.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+        disabled: false,
+        busy: false,
+      });
+
+      await fireEvent.changeText(
+        compactScreen.getByTestId('auth-email-input'),
+        'corrected@example.invalid',
+      );
+      await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+
+      expect(await compactScreen.findByTestId('auth-success-message')).toBeTruthy();
+      expect(compactScreen.queryByTestId('auth-error-message')).toBeNull();
+      expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(
+        1,
+        'first@example.invalid',
+        { redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset' },
+      );
+      expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(
+        2,
+        'corrected@example.invalid',
+        { redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset' },
+      );
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungslinks', async () => {
   auth.resetPasswordForEmail.mockResolvedValue({
     error: new Error('Email rate limit exceeded'),
