@@ -501,6 +501,25 @@ einen gültigen, noch nicht verwendeten Link.
 Für die Recovery-Prüfung allein gibt es außerdem
 `pnpm --filter @workspace/cupcal-mobile run test:supabase-password-recovery-live`.
 
+Die separate Registrierungsprüfung benötigt die E-Mail-Adresse des vorhandenen
+Wegwerf-Kontos, aber nicht dessen Passwort oder einen Recovery-Link. Sie
+verwendet zwei zufällige Plus-Adressen dieses Wegwerf-Postfachs, prüft fünf und
+sechs ASCII-Zeichen direkt gegen Supabase und entfernt jedes zurückgegebene
+Testkonto anschließend über `SUPABASE_SERVICE_ROLE_KEY`. Hinterlege diesen
+Schlüssel ausschließlich im Replit-Secrets-Speicher; er wird nie für die
+Registrierung verwendet und nicht in der Ausgabe angezeigt. Starte sie separat
+mit:
+
+```sh
+pnpm --filter @workspace/cupcal-mobile run test:supabase-password-signup-live
+```
+
+Der Test bestätigt die Wegwerf-Markierung in Supabases Antwort und verifiziert
+vor dem Entfernen die zufällige Testadresse anhand der zurückgegebenen
+Konto-ID. Bei unklaren Antworten sucht er ausschließlich nach genau dieser
+Adresse. Ein abweichender Datensatz lässt den Test fehlschlagen, statt ein
+anderes Konto zu löschen.
+
 Für die kontobasierte Merkliste müssen die Migrationen `0002`, `0003` und
 `0004` in dieser Reihenfolge aus `artifacts/api-server/supabase/migrations/`
 auf dem Supabase-Projekt ausgeführt werden. Sie richten die Favoritentabelle

@@ -1682,6 +1682,12 @@ test("direkte Favoriteneinfügungen können Revision und Serverzeit nicht vortä
     });
     const eventId = `server-managed-insert-${randomUUID()}`;
     const forgedTimestamp = new Date(0).toISOString();
+    const readState = () => admin
+      .from("user_event_bookmarks")
+      .select("is_favorite, revision, updated_at")
+      .eq("user_id", account.id)
+      .eq("event_id", eventId)
+      .maybeSingle();
 
     const inserted = await account.client
       .from("user_event_bookmarks")
@@ -1692,20 +1698,54 @@ test("direkte Favoriteneinfügungen können Revision und Serverzeit nicht vortä
         updated_at: forgedTimestamp,
         revision: 900,
       });
-    assert.ifError(inserted.error);
 
-    const afterInsert = await admin
-      .from("user_event_bookmarks")
-      .select("is_favorite, revision, updated_at")
-      .eq("user_id", account.id)
-      .eq("event_id", eventId)
-      .single();
-    assert.ifError(afterInsert.error);
+    let afterInsert;
+    if (inserted.error) {
+      afterInsert = await readState();
+      assert.ifError(afterInsert.error);
+      assert.equal(
+        afterInsert.data,
+        null,
+        "Ein abgelehnter direkter INSERT darf keine Favoritenzeile hinterlassen.",
+      );
+      const seededByRpc = await account.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: true,
+        p_updated_at: forgedTimestamp,
+      });
+      assert.ifError(seededByRpc.error);
+      afterInsert = await readState();
+      assert.ifError(afterInsert.error);
+    } else {
+      afterInsert = await readState();
+      assert.ifError(afterInsert.error);
+    }
+
     assert.equal(Number(afterInsert.data?.revision), 1);
     assert.equal(afterInsert.data?.is_favorite, true);
     assert.ok(
       Date.parse(afterInsert.data?.updated_at ?? "") > Date.parse(forgedTimestamp),
-      "Ein direkter INSERT muss Revision und Zeitstempel serverseitig vergeben lassen.",
+      "Ein angenommener INSERT oder der sichere RPC-Ersatz muss den serverseitigen Zeitstempel verwenden.",
+    );
+
+    const synced = await account.client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: false,
+      p_updated_at: forgedTimestamp,
+    });
+    assert.ifError(synced.error);
+
+    const afterSync = await readState();
+    assert.ifError(afterSync.error);
+    assert.equal(
+      Number(afterSync.data?.revision),
+      2,
+      "Die nächste Synchronisierung muss mit Revision 1 beginnen und genau auf Revision 2 steigen.",
+    );
+    assert.equal(afterSync.data?.is_favorite, false);
+    assert.ok(
+      Date.parse(afterSync.data?.updated_at ?? "") > Date.parse(forgedTimestamp),
+      "Die anschließende Synchronisierung muss ebenfalls den serverseitigen Zeitstempel verwenden.",
     );
   });
 });

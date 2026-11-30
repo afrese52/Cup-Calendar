@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -1336,6 +1337,21 @@ test('verarbeitet ältere Wiederherstellungslinks mit Token im URL-Fragment', as
 
 const livePasswordTestEnabled =
   process.env.CUPCAL_RUN_SUPABASE_PASSWORD_LIVE_TEST === '1';
+const livePasswordSignupTestEnabled =
+  process.env.CUPCAL_RUN_SUPABASE_PASSWORD_SIGNUP_LIVE_TEST === '1';
+
+async function findSupabaseUserByEmail(admin, email) {
+  const pageSize = 1_000;
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await admin.listUsers({ page, perPage: pageSize });
+    if (error) throw new Error('Supabase konnte das mögliche Testkonto nicht sicher prüfen.');
+    const user = data.users.find(
+      (candidate) => candidate.email?.toLowerCase() === email.toLowerCase(),
+    );
+    if (user) return user;
+    if (data.users.length < pageSize) return null;
+  }
+}
 
 function isPrivilegedSupabaseKey(key) {
   if (key.startsWith('sb_secret_')) return true;
@@ -1349,6 +1365,160 @@ function isPrivilegedSupabaseKey(key) {
     return false;
   }
 }
+
+test(
+  'prüft die Supabase-Passwortgrenze bei einer echten Registrierung mit Wegwerfkonten',
+  { skip: !livePasswordSignupTestEnabled },
+  async (t) => {
+    const supabaseUrl = (
+      process.env.SUPABASE_URL ??
+      process.env.EXPO_PUBLIC_SUPABASE_URL ??
+      ''
+    ).trim();
+    const publishableKey = (
+      process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_ANON_KEY ??
+      ''
+    ).trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+    const disposableMailbox = (
+      process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL ?? ''
+    ).trim();
+    assert.ok(supabaseUrl, 'Für den Live-Test fehlt SUPABASE_URL.');
+    assert.ok(publishableKey, 'Für den Live-Test fehlt ein öffentlicher Supabase-Key.');
+    assert.ok(serviceRoleKey, 'Für die sichere Bereinigung fehlt SUPABASE_SERVICE_ROLE_KEY.');
+    assert.ok(disposableMailbox, 'Für eindeutig zustellbare Wegwerf-Adressen fehlt die E-Mail-Adresse des Wegwerf-Kontos.');
+    assert.equal(
+      isPrivilegedSupabaseKey(publishableKey),
+      false,
+      'Registrierungen dürfen ausschließlich mit einem öffentlichen Publishable- oder Anon-Key erfolgen.',
+    );
+    assert.equal(
+      isPrivilegedSupabaseKey(serviceRoleKey),
+      true,
+      'SUPABASE_SERVICE_ROLE_KEY muss ein Supabase-Admin-Key sein und wird ausschließlich zur Bereinigung verwendet.',
+    );
+
+    const signupClient = createClient(supabaseUrl, publishableKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const cleanupClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const exactLengthPassword =
+      randomUUID().replaceAll('-', '').slice(0, PASSWORD_MIN_LENGTH);
+    const cases = [
+      {
+        label: 'unter der Mindestlänge',
+        password: exactLengthPassword.slice(0, PASSWORD_MIN_LENGTH - 1),
+        accepted: false,
+      },
+      {
+        label: 'genau an der Mindestlänge',
+        password: exactLengthPassword,
+        accepted: true,
+      },
+    ];
+    const mailboxSeparator = disposableMailbox.lastIndexOf('@');
+    assert.ok(
+      mailboxSeparator > 0 && mailboxSeparator < disposableMailbox.length - 1,
+      'Die E-Mail-Adresse des Wegwerf-Kontos ist ungültig.',
+    );
+    const mailboxLocalPart = disposableMailbox.slice(0, mailboxSeparator);
+    const mailboxDomain = disposableMailbox.slice(mailboxSeparator + 1);
+
+    for (const sample of cases) {
+      await t.test(sample.label, async () => {
+        const alias = `+cupcal-${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+        assert.ok(
+          mailboxLocalPart.length + alias.length <= 64,
+          'Die E-Mail-Adresse des Wegwerf-Kontos ist zu lang für eine sichere Testadresse.',
+        );
+        const email = `${mailboxLocalPart}${alias}@${mailboxDomain}`.toLowerCase();
+        let createdUserId = null;
+        let cleanupStatus = 'unknown';
+        try {
+          const { data, error } = await signupClient.auth.signUp({
+            email,
+            password: sample.password,
+            options: {
+              data: { cupcal_disposable_password_test: true },
+            },
+          });
+          let user = data?.user;
+          const errorMessage =
+            typeof error?.message === 'string' ? error.message : '';
+          const weakPasswordRejected = Boolean(
+            error && (
+              error.code === 'weak_password'
+              || error.code === 'password_too_short'
+              || /password should be at least|password is too short|weak password/i.test(errorMessage)
+            ),
+          );
+          if (user?.id) {
+            createdUserId = user.id;
+          } else {
+            if (sample.accepted || !weakPasswordRejected) {
+              user = await findSupabaseUserByEmail(cleanupClient.auth.admin, email);
+              if (user?.id) createdUserId = user.id;
+              else cleanupStatus = 'not-created';
+            }
+          }
+
+          if (sample.accepted) {
+            assert.equal(
+              error,
+              null,
+              `${sample.label}: Supabase hat die Registrierung unerwartet abgelehnt.`,
+            );
+            assert.ok(user?.id, 'Supabase hat kein Testkonto zurückgegeben.');
+            assert.equal(user.email, email);
+            assert.equal(user.user_metadata?.cupcal_disposable_password_test, true);
+          } else {
+            assert.ok(
+              error && (
+                error.code === 'weak_password'
+                || error.code === 'password_too_short'
+                || /password should be at least|password is too short|weak password/i.test(errorMessage)
+              ),
+              `${sample.label}: Supabase hat die Mindestlänge nicht mit einem Passwortfehler abgelehnt.`,
+            );
+            cleanupStatus = 'not-created';
+            assert.equal(
+              user?.id ?? null,
+              null,
+              'Supabase hat trotz abgelehnter Mindestlänge ein Konto zurückgegeben.',
+            );
+          }
+        } finally {
+          try {
+            if (createdUserId) {
+              const { data, error } =
+                await cleanupClient.auth.admin.getUserById(createdUserId);
+              assert.ifError(error);
+              assert.equal(
+                data.user?.email,
+                email,
+                'Das Testkonto wurde vor der Bereinigung nicht eindeutig bestätigt.',
+              );
+              const { error: deleteError } =
+                await cleanupClient.auth.admin.deleteUser(createdUserId);
+              assert.ifError(deleteError);
+              cleanupStatus = 'deleted';
+            }
+          } finally {
+            t.diagnostic(`CUPCAL_SIGNUP_CLEANUP_STATUS: ${cleanupStatus}`);
+            await Promise.all([
+              signupClient.auth.dispose(),
+              cleanupClient.auth.dispose(),
+            ]);
+          }
+        }
+      });
+    }
+  },
+);
 
 test(
   'vergleicht die Unicode-Mindestlänge mit Supabase über ein entbehrliches Testkonto',
