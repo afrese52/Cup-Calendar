@@ -606,6 +606,42 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       custom_admin_note: "Von der Administration gepflegte Notiz",
     }], "Ein Termin mit Zuordnungswarnung muss einschließlich Admin-Feldern unverändert bleiben.");
 
+    const resolvedEvent = {
+      ...warnedExistingEvent,
+      title: "Später geklärter Solo Cup",
+      start_time: "2026-11-17T18:00:00.000Z",
+      end_time: "2026-11-17T20:00:00.000Z",
+      review_warnings: [],
+    };
+    const resolvedImport = await commitMhtImport(
+      [resolvedEvent],
+      {
+        ...history,
+        sourceHint: "warning-cleared",
+      },
+      atomicAdmin,
+    );
+    assert.deepEqual(
+      resolvedImport,
+      { insertedCount: 0, updatedCount: 1 },
+      "Ein später geklärter Termin muss als vorhandener Termin aktualisiert werden.",
+    );
+
+    const resolvedEventAfterImport = await pool.query(
+      `SELECT id, title, start_time, end_time, is_featured, custom_admin_note
+       FROM public.fortnite_events
+       WHERE id = $1`,
+      [resolvedEvent.id],
+    );
+    assert.deepEqual(resolvedEventAfterImport.rows, [{
+      id: resolvedEvent.id,
+      title: resolvedEvent.title,
+      start_time: new Date(resolvedEvent.start_time),
+      end_time: new Date(resolvedEvent.end_time),
+      is_featured: true,
+      custom_admin_note: "Von der Administration gepflegte Notiz",
+    }], "Nach geklärter Zuordnung müssen Titel und Zeiten aktualisiert werden, ohne Admin-Felder zu überschreiben.");
+
     const checkedEventAfterImport = await pool.query(
       `SELECT id, title, start_time, end_time
        FROM public.fortnite_events
