@@ -1301,6 +1301,103 @@ test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sit
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
 });
 
+test.each([
+  ['iOS', 'Anmeldung', 'ios', 'sign-in'],
+  ['Android', 'Anmeldung', 'android', 'sign-in'],
+  ['iOS', 'Registrierung', 'ios', 'sign-up'],
+  ['Android', 'Registrierung', 'android', 'sign-up'],
+  ['iOS', 'Passwortlink', 'ios', 'forgot-password'],
+  ['Android', 'Passwortlink', 'android', 'forgot-password'],
+] as const)(
+  'verwirft verspätete Fehler nach Verlassen und Rückkehr auf %s für %s',
+  async (_platformName, _modeName, platform, mode) => {
+    const originalPlatformOS = Platform.OS;
+    const originalRouteMode = mockRouteParams.authMode;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    let requestStarted = false;
+    let finishRequest!: () => void;
+    const lateError = new Error('request failed after leaving account');
+
+    if (mode === 'sign-in') {
+      let resolveRequest!: (result: { error: Error | null }) => void;
+      auth.signInWithPassword.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ error: lateError });
+    } else if (mode === 'sign-up') {
+      let resolveRequest!: (result: { data: { session: null }; error: Error | null }) => void;
+      auth.signUp.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ data: { session: null }, error: lateError });
+    } else {
+      let resolveRequest!: (result: { error: Error | null }) => void;
+      auth.resetPasswordForEmail.mockImplementation(
+        () => new Promise((resolve) => {
+          requestStarted = true;
+          resolveRequest = resolve;
+        }),
+      );
+      finishRequest = () => resolveRequest({ error: lateError });
+      mockRouteParams.authMode = 'forgot-password';
+    }
+
+    try {
+      const view = await openSettings();
+      if (mode === 'sign-up') {
+        await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      }
+      if (mode === 'forgot-password') {
+        await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      } else {
+        await enterCredentials(view);
+      }
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      await waitFor(() => expect(requestStarted).toBe(true));
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+
+      mockIsSettingsFocused = false;
+      await view.rerender(<SettingsScreen />);
+      expect(view.getByTestId('account-session-status').props.accessibilityLiveRegion).toBe('none');
+
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+      await act(async () => {
+        finishRequest();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+          disabled: false,
+          busy: false,
+        });
+      });
+
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+
+      mockIsSettingsFocused = true;
+      await view.rerender(<SettingsScreen />);
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+    } finally {
+      mockIsSettingsFocused = true;
+      mockRouteParams.authMode = originalRouteMode;
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Versandaktion', async () => {
   auth.signUp.mockResolvedValue({
     data: { session: testSession },
@@ -4423,6 +4520,64 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('hält Kontolöschfehler und beide Aktionen bei 200 Prozent Schrift sichtbar', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.signInWithOtp.mockResolvedValueOnce({
+    error: new Error('Internal deletion failure at db-private-17'),
+  });
+
+  const view = await render(<SettingsScreen />);
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+  const scrollView = view.getByTestId('settings-scroll-view');
+  const compactScreen = within(scrollView);
+  expect(Dimensions.get('window').fontScale).toBe(2);
+  expect(scrollView.props.scrollEnabled).toBe(true);
+
+  await fireEvent.press(compactScreen.getByTestId('delete-account-button'));
+  await fireEvent.press(compactScreen.getByTestId('delete-account-confirm-button'));
+
+  const errorMessage = await compactScreen.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
+  );
+  expect(errorMessage.props.allowFontScaling).not.toBe(false);
+  expect(errorMessage.props.numberOfLines).toBeUndefined();
+  expect(errorMessage.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(errorMessage.props.style).lineHeight).toBeGreaterThanOrEqual(36);
+
+  await fireEvent.scroll(scrollView, {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 800 },
+      contentSize: { width: compactDimensions.width, height: 1600 },
+      layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+    },
+  });
+
+  const retryButton = compactScreen.getByTestId('delete-account-confirm-button');
+  const retryLabel = compactScreen.getByText('Löschbestätigungslink anfordern');
+  const cancelButton = compactScreen.getByTestId('delete-account-cancel-button');
+  const cancelLabel = compactScreen.getByText('Abbrechen');
+  expect(retryButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+  expect(retryLabel.props.allowFontScaling).not.toBe(false);
+  expect(retryLabel.props.numberOfLines).toBeUndefined();
+  expect(retryLabel.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(retryLabel.props.style).lineHeight).toBeGreaterThanOrEqual(32);
+  expect(cancelButton).toBeTruthy();
+  expect(cancelLabel.props.allowFontScaling).not.toBe(false);
+  expect(cancelLabel.props.numberOfLines).toBeUndefined();
+  expect(cancelLabel.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(cancelLabel.props.style).lineHeight).toBeGreaterThanOrEqual(32);
+
+  await fireEvent.press(cancelButton);
+  expect(compactScreen.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+  expect(compactScreen.getByTestId('auth-error-message')).toBeTruthy();
+});
 
 test.each(['ios', 'android'] as const)(
   'sperrt den Löschlinkversand auf %s bis die Supabase-Wartezeit abgelaufen ist',
