@@ -28,6 +28,7 @@ import {
   clearPendingAccountConfirmationEmail,
   loadPendingAccountConfirmationEmail,
   loadAccountConfirmationResendAvailableAt,
+  getRateLimitRetryAfterSeconds,
   friendlyAuthError,
   resendAccountConfirmation,
   savePendingAccountConfirmationEmail,
@@ -157,6 +158,10 @@ export default function SettingsScreen() {
   const sessionRef = useRef<Session | null>(session);
   const sessionSwitchRevisionRef = useRef(0);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
+  const [accountDeletionRetryAvailableAt, setAccountDeletionRetryAvailableAt] = useState<number | null>(null);
+  const [accountDeletionRetryClock, setAccountDeletionRetryClock] = useState(() => Date.now());
+  const [accountDeletionRetryStatus, setAccountDeletionRetryStatus] = useState<string | null>(null);
+  const announcedAccountDeletionRetryCompletionRef = useRef<number | null>(null);
   const deleteConfirmationTitleRef = useRef<React.ComponentRef<typeof Text>>(null);
   const accountDeletionRequest = useRequestAccountDeletion();
   const reportAuthError = (message: string, recoveryEmail: string | null = null) => {
@@ -180,6 +185,14 @@ export default function SettingsScreen() {
   const confirmationResendRemainingTimeLabel = confirmationResendSecondsLeft === 1
     ? 'Noch 1 Sekunde Wartezeit'
     : `Noch ${confirmationResendSecondsLeft} Sekunden Wartezeit`;
+  const accountDeletionRetrySecondsLeft = accountDeletionRetryAvailableAt === null
+    ? 0
+    : Math.max(0, Math.ceil((accountDeletionRetryAvailableAt - accountDeletionRetryClock) / 1000));
+  const accountDeletionRetryWaitLabel = accountDeletionRetrySecondsLeft === 1
+    ? '1 Sekunde'
+    : `${accountDeletionRetrySecondsLeft} Sekunden`;
+  const accountDeletionConfirmDisabled =
+    isSubmittingAuth || accountDeletionRetrySecondsLeft > 0;
   const confirmationResendAccessibilityLabel = isSubmittingAuth
     ? 'Bestätigungslink wird gesendet'
     : !confirmationResendCooldownLoaded
@@ -241,6 +254,35 @@ export default function SettingsScreen() {
       appStateSubscription.remove();
     };
   }, [confirmationResendAvailableAt]);
+
+  useEffect(() => {
+    if (accountDeletionRetryAvailableAt === null) return;
+
+    const refreshDeletionRetryCountdown = () => {
+      const now = Date.now();
+      setAccountDeletionRetryClock(now);
+      if (now >= accountDeletionRetryAvailableAt) {
+        setAccountDeletionRetryAvailableAt(null);
+        if (announcedAccountDeletionRetryCompletionRef.current !== accountDeletionRetryAvailableAt) {
+          announcedAccountDeletionRetryCompletionRef.current = accountDeletionRetryAvailableAt;
+          const status = 'Die Wartezeit ist vorbei. Du kannst jetzt erneut einen Löschbestätigungslink anfordern.';
+          setAccountDeletionRetryStatus(status);
+          if (Platform.OS === 'ios') {
+            AccessibilityInfo.announceForAccessibility(status);
+          }
+        }
+      }
+    };
+    refreshDeletionRetryCountdown();
+    const timer = setInterval(refreshDeletionRetryCountdown, 1000);
+    const appStateSubscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') refreshDeletionRetryCountdown();
+    });
+    return () => {
+      clearInterval(timer);
+      appStateSubscription.remove();
+    };
+  }, [accountDeletionRetryAvailableAt]);
 
   useEffect(() => {
     if (!authError || isSubmittingAuth || Platform.OS === 'web') return;
@@ -585,11 +627,13 @@ export default function SettingsScreen() {
       return;
     }
     if (isRequestingAccountDeletionRef.current) return;
+    if (accountDeletionRetrySecondsLeft > 0) return;
 
     isRequestingAccountDeletionRef.current = true;
     setSubmittingAction('delete-account');
     setAuthError(null);
     setAuthMessage(null);
+    setAccountDeletionRetryStatus(null);
     if (Platform.OS === 'ios') {
       AccessibilityInfo.announceForAccessibility(
         'Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.',
@@ -607,6 +651,13 @@ export default function SettingsScreen() {
         `Wir haben einen Bestätigungslink an ${session.user.email} gesendet. Das Konto wird erst gelöscht, wenn du den Link öffnest. Er ist 30 Minuten gültig.`,
       );
     } catch (error) {
+      const retryAfterSeconds = getRateLimitRetryAfterSeconds(error);
+      if (retryAfterSeconds !== null) {
+        const availableAt = Date.now() + retryAfterSeconds * 1000;
+        setAccountDeletionRetryAvailableAt(availableAt);
+        setAccountDeletionRetryClock(Date.now());
+        setAccountDeletionRetryStatus(null);
+      }
       reportAuthError(
         friendlyAuthError(
           error,
@@ -751,29 +802,33 @@ export default function SettingsScreen() {
                     accessibilityLabel={
                       submittingAction === 'delete-account'
                         ? 'Die Link-Anfrage läuft und kann nicht abgebrochen werden'
-                        : 'Löschbestätigungslink anfordern'
+                        : accountDeletionRetrySecondsLeft > 0
+                          ? `Löschlink erneut anfordern. Gesperrt. Noch ${accountDeletionRetryWaitLabel} Wartezeit.`
+                          : 'Löschbestätigungslink anfordern'
                     }
                     accessibilityHint={
                       submittingAction === 'delete-account'
                         ? 'Die Anfrage wurde bereits gestartet und lässt sich nicht zurücknehmen. Das Konto wird erst gelöscht, wenn du den Link öffnest.'
-                        : 'Fordert einen Link per E-Mail an. Das Konto wird erst gelöscht, wenn du den Link öffnest.'
+                        : accountDeletionRetrySecondsLeft > 0
+                          ? `Warte noch ${accountDeletionRetryWaitLabel}, bevor du einen neuen Link anforderst.`
+                          : 'Fordert einen Link per E-Mail an. Das Konto wird erst gelöscht, wenn du den Link öffnest.'
                     }
                     accessibilityLiveRegion={
                       Platform.OS === 'android' && submittingAction === 'delete-account' ? 'polite' : 'none'
                     }
                     accessibilityState={{
-                      disabled: isSubmittingAuth,
+                      disabled: accountDeletionConfirmDisabled,
                       busy: submittingAction === 'delete-account',
                     }}
-                    focusable={!isSubmittingAuth}
+                    focusable={!accountDeletionConfirmDisabled}
                     testID="delete-account-confirm-button"
-                    disabled={isSubmittingAuth}
+                    disabled={accountDeletionConfirmDisabled}
                     onPress={() => void sendAccountDeletionLink()}
                     style={({ pressed }) => [
                       styles.deleteConfirmButton,
                       { backgroundColor: colors.destructive },
-                      pressed && !isSubmittingAuth ? styles.pressed : null,
-                      isSubmittingAuth ? styles.disabled : null,
+                      pressed && !accountDeletionConfirmDisabled ? styles.pressed : null,
+                      accountDeletionConfirmDisabled ? styles.disabled : null,
                     ]}
                   >
                     {isSubmittingAuth ? (
@@ -788,6 +843,10 @@ export default function SettingsScreen() {
                           Link-Anfrage läuft …
                         </Text>
                       </>
+                    ) : accountDeletionRetrySecondsLeft > 0 ? (
+                      <Text style={[styles.deleteConfirmButtonText, { color: colors.primaryForeground }]}>
+                        Noch {accountDeletionRetryWaitLabel} warten
+                      </Text>
                     ) : (
                       <Text style={[styles.deleteConfirmButtonText, { color: colors.primaryForeground }]}>
                         Löschbestätigungslink anfordern
@@ -822,6 +881,17 @@ export default function SettingsScreen() {
                       <Text style={[styles.modeToggleText, { color: colors.mutedForeground }]}>Abbrechen</Text>
                     </Pressable>
                   )}
+                  {accountDeletionRetryStatus ? (
+                    <Text
+                      accessible
+                      accessibilityRole="text"
+                      accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+                      testID="delete-account-retry-after-status"
+                      style={[styles.modeToggleText, { color: colors.mutedForeground }]}
+                    >
+                      {accountDeletionRetryStatus}
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <Pressable
