@@ -1091,27 +1091,66 @@ test("gleichzeitige RPC-Aufrufe ändern bestehende gemeinsame Favoriten getrennt
   });
 });
 
-test("Kontolöschung entfernt beim gemeinsamen Termin nur die eigene Favoritenzeile", async () => {
+test("Kontolöschung entfernt bei mehreren gemeinsamen Terminen nur die eigenen Favoritenzeilen", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const eventId = `shared-delete-event-${randomUUID()}`;
+    const eventIds = [
+      `shared-delete-event-a-${randomUUID()}`,
+      `shared-delete-event-b-${randomUUID()}`,
+    ];
     const updatedAt = new Date(0).toISOString();
-    const [syncA, syncB] = await Promise.all([
-      accountA.client.rpc("sync_user_event_bookmark", {
-        p_event_id: eventId,
-        p_is_favorite: true,
-        p_updated_at: updatedAt,
-      }),
-      accountB.client.rpc("sync_user_event_bookmark", {
-        p_event_id: eventId,
-        p_is_favorite: false,
-        p_updated_at: updatedAt,
-      }),
-    ]);
-    assert.ifError(syncA.error);
-    assert.ifError(syncB.error);
+    const expectedRows = eventIds
+      .flatMap((eventId, index) => [
+        {
+          user_id: accountA.id,
+          event_id: eventId,
+          is_favorite: index === 0,
+          revision: 1,
+        },
+        {
+          user_id: accountB.id,
+          event_id: eventId,
+          is_favorite: index === 1,
+          revision: 1,
+        },
+      ])
+      .sort((left, right) =>
+        left.event_id.localeCompare(right.event_id) ||
+        left.user_id.localeCompare(right.user_id),
+      );
+    const syncResults = await Promise.all(
+      eventIds.flatMap((eventId, index) => [
+        accountA.client.rpc("sync_user_event_bookmark", {
+          p_event_id: eventId,
+          p_is_favorite: index === 0,
+          p_updated_at: updatedAt,
+        }),
+        accountB.client.rpc("sync_user_event_bookmark", {
+          p_event_id: eventId,
+          p_is_favorite: index === 1,
+          p_updated_at: updatedAt,
+        }),
+      ]),
+    );
+    for (const result of syncResults) assert.ifError(result.error);
+
+    const beforeDeletion = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .in("event_id", eventIds)
+      .order("event_id")
+      .order("user_id");
+    assert.ifError(beforeDeletion.error);
+    assert.deepEqual(
+      beforeDeletion.data,
+      expectedRows,
+      "Beide Konten müssen vor der Löschung beide gemeinsamen Termine per RPC gespeichert haben.",
+    );
+    const expectedRemainingRows = beforeDeletion.data.filter(
+      (row) => row.user_id === accountB.id,
+    );
 
     const deletion = await admin.auth.admin.deleteUser(accountA.id);
     assert.ifError(deletion.error);
@@ -1120,18 +1159,24 @@ test("Kontolöschung entfernt beim gemeinsamen Termin nur die eigene Favoritenze
     const remainingRows = await admin
       .from("user_event_bookmarks")
       .select("user_id, event_id, is_favorite, revision")
-      .eq("event_id", eventId)
+      .in("event_id", eventIds)
+      .order("event_id")
       .order("user_id");
     assert.ifError(remainingRows.error);
     assert.deepEqual(
       remainingRows.data,
-      [{
-        user_id: accountB.id,
-        event_id: eventId,
-        is_favorite: false,
-        revision: 1,
-      }],
-      "Beim Löschen eines Kontos muss die Zeile des anderen Kontos unverändert bleiben.",
+      expectedRemainingRows,
+      "Die Zeilen des gelöschten Kontos müssen fehlen und Status sowie Revision des anderen Kontos unverändert bleiben.",
+    );
+    assert.equal(
+      remainingRows.data?.length,
+      eventIds.length,
+      "Für jeden gemeinsamen Termin muss genau die Zeile des verbleibenden Kontos existieren.",
+    );
+    assert.equal(
+      remainingRows.data?.some((row) => row.user_id === accountA.id),
+      false,
+      "Keine Zeile des gelöschten Kontos darf übrig bleiben.",
     );
   });
 });

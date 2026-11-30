@@ -2669,26 +2669,42 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
-test('zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungslinks', async () => {
-  auth.resetPasswordForEmail.mockResolvedValue({
-    error: new Error('Email rate limit exceeded'),
-  });
-  const view = await openSettings();
-  await fireEvent.press(view.getByTestId('forgot-password-button'));
-  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
-  sendAccessibilityFocus.mockClear();
+test.each(['ios', 'android'] as const)(
+  'zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungslinks auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
 
-  await fireEvent.press(view.getByTestId('auth-submit-button'));
+    try {
+      auth.resetPasswordForEmail.mockResolvedValue({
+        error: new Error('Email rate limit exceeded'),
+      });
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
 
-  const errorMessage = await view.findByTestId('auth-error-message');
-  expect(errorMessage.props.accessible).toBe(true);
-  expect(errorMessage.props.accessibilityRole).toBe('alert');
-  expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
-  expect(errorMessage.props.children).toBe(
-    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
-  );
-  await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
-});
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(errorMessage.props.accessible).toBe(true);
+      expect(errorMessage.props.accessibilityRole).toBe('alert');
+      expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+      expect(errorMessage.props.children).toBe(
+        'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+      );
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('sendet bei Mehrfachklicks während einer laufenden Wiederherstellung nur eine Anfrage', async () => {
   let finishReset!: (result: { error: null }) => void;
