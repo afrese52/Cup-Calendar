@@ -247,7 +247,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
           <span>Battle Royale Duos Cash Cup</span>
         </a>
         <a id="schedule-event-link-preview-missing-id"
-          href="https://www.fortnite.com/competitive/events/PreviewMissingIdCup"
+          href="https://www.fortnite.com/competitive/events/PreviewMissingIdCup?region=EU&utm_source=private-test"
           aria-label="21:00–22:00 Uhr - Battle Royale Trios Cash Cup">
           <span>Battle Royale Trios Cash Cup</span>
         </a>
@@ -307,6 +307,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     }, {
       id: null,
       title: "Battle Royale Trios Cash Cup",
+      eventUrl: "https://www.fortnite.com/competitive/events/PreviewMissingIdCup",
       errors: ["Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen."],
     }, {
       id: null,
@@ -584,11 +585,11 @@ test("erkennt dokumentierte, anonymisierte offizielle Eventlink-Muster", () => {
 test("zeigt nicht unterstützte offizielle Eventlink-Varianten mit Prüfhinweis", () => {
   const examples = [
     {
-      href: "https://www.fortnite.com/competition/events/AnonLegacyCup?round=AnonLegacyRound",
+      href: "https://www.fortnite.com/competition/events/AnonLegacyCup?round=AnonLegacyRound&region=EU&utm_source=private-test#top",
       title: "Battle Royale Solo Cash Cup mit abweichendem Pfad",
     },
     {
-      href: "https://www.fortnite.com/competitive/events/AnonQueryCup?eventRound=AnonQueryRound",
+      href: "https://www.fortnite.com/competitive/events/AnonQueryCup?eventRound=AnonQueryRound&tracking=private-test",
       title: "Battle Royale Duos Cash Cup mit abweichender Rundenangabe",
     },
     {
@@ -615,10 +616,16 @@ test("zeigt nicht unterstützte offizielle Eventlink-Varianten mit Prüfhinweis"
   assert.equal(result.invalidCount, examples.length);
   assert.deepEqual(result.events, []);
   assert.deepEqual(
-    result.issues.map(({ id, title, errors }) => ({ id, title, errors })),
-    examples.map(({ title }) => ({
+    result.issues.map(({ id, title, eventUrl, errors }) => ({ id, title, eventUrl, errors })),
+    examples.map(({ title }, index) => ({
       id: null,
       title,
+      eventUrl: [
+        "https://www.fortnite.com/competition/events/AnonLegacyCup?round=AnonLegacyRound",
+        "https://www.fortnite.com/competitive/events/AnonQueryCup?eventRound=AnonQueryRound",
+        "http://www.fortnite.com/competitive/events/AnonHttpCup?round=AnonHttpRound",
+        "https://www.fortnite.com/competitive/events/Anon%2FNestedCup?round=AnonNestedRound",
+      ][index],
       errors: [
         "Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.",
       ],

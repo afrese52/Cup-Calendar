@@ -863,6 +863,16 @@ export default function AdminImportScreen() {
                         <Text style={[styles.eventTitle, { color: colors.foreground }]}>
                           {issue.title ?? 'Turnierkarte'}
                         </Text>
+                        {issue.eventUrl ? (
+                          <Text
+                            accessibilityLabel={`Eventlink: ${issue.eventUrl}`}
+                            selectable
+                            testID={`import-issue-event-url-${index}`}
+                            style={[styles.eventMeta, { color: colors.mutedForeground }]}
+                          >
+                            {issue.eventUrl}
+                          </Text>
+                        ) : null}
                         <Text
                           testID={`import-issue-id-${index}`}
                           style={[styles.eventMeta, { color: colors.mutedForeground }]}

@@ -180,6 +180,25 @@ function htmlFragmentToText(fragment) {
     .trim();
 }
 
+function getSafeOfficialEventUrl(eventUrl) {
+  if (
+    !eventUrl ||
+    !["http:", "https:"].includes(eventUrl.protocol) ||
+    !(eventUrl.hostname === "fortnite.com" || eventUrl.hostname.endsWith(".fortnite.com"))
+  ) {
+    return null;
+  }
+
+  const safeUrl = new URL(eventUrl);
+  safeUrl.username = "";
+  safeUrl.password = "";
+  safeUrl.hash = "";
+  for (const key of [...safeUrl.searchParams.keys()]) {
+    if (key !== "round" && key !== "eventRound") safeUrl.searchParams.delete(key);
+  }
+  return safeUrl.toString();
+}
+
 function parseDateLabel(text) {
   const match = text.match(
     /(?:^|\D)(\d{1,2})\.\s*([A-Za-zÄÖÜäöü]+)\s+(20\d{2})(?:\D|$)/,
@@ -501,6 +520,9 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
       && !hasMultipleRoundIds
       && !hasEmptyRoundId
       && !hasRecognizedOfficialEventFormat;
+    const safeOfficialEventUrl = officialFormatNeedsReview
+      ? getSafeOfficialEventUrl(eventUrl)
+      : null;
     const officialEventSlug = hasRecognizedOfficialEventFormat ? eventSlug : "";
     const id = eventSlug
       && roundId
@@ -543,7 +565,13 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     }
 
     if (errors.length) {
-      issues.push({ anchorId: attributes.id, id, title, errors });
+      issues.push({
+        anchorId: attributes.id,
+        id,
+        title,
+        errors,
+        ...(safeOfficialEventUrl ? { eventUrl: safeOfficialEventUrl } : {}),
+      });
       cursor = closingAnchorPattern.lastIndex;
       continue;
     }
