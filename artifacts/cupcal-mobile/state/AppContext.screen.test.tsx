@@ -774,6 +774,79 @@ test('nimmt den Realtime-Kanal nach einem Verbindungsausfall wieder auf und glei
   expect(mockedSupabase.saveRemoteBookmark).not.toHaveBeenCalled();
 });
 
+test('sagt Änderungen nach einer Offlinephase einmalig an und verschiebt dabei nicht den Fokus', async () => {
+  AppState.currentState = 'active';
+  let remoteFavoriteIds = ['turnier-neu'];
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    remoteFavoriteIds.map((event_id, revision) => ({
+      event_id,
+      is_favorite: true,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision,
+    })),
+  );
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
+    Promise.resolve(userId === 'konto-a' ? ['turnier-neu'] : []),
+  );
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const sendAccessibilityEvent = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => {});
+  const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu');
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+  });
+  const appStateChangeListener = appStateSpy.mock.calls
+    .find(([eventName]) => eventName === 'change')?.[1];
+  expect(appStateChangeListener).toBeDefined();
+  announce.mockClear();
+
+  jest.useFakeTimers();
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('CHANNEL_ERROR');
+    await jest.advanceTimersByTimeAsync(1_000);
+  });
+  expect(mockedSupabase.__channelCount()).toBe(2);
+
+  remoteFavoriteIds = ['turnier-zweit'];
+  mockedSupabase.fetchRemoteBookmarks.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => {
+    appStateChangeListener?.('active');
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending');
+  });
+  expect(announce).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mockedSupabase.__emitRealtimeStatus('SUBSCRIBED', 1);
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-zweit');
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+  });
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(announce).toHaveBeenLastCalledWith(
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Zweiter Cup. Entfernt: FNCS Challenger Cup.',
+  );
+
+  const fetchesAfterReconnect = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+  await act(async () => {
+    mockedSupabase.__emitBookmarkRealtime();
+    appStateChangeListener?.('active');
+    mockedSupabase.__emitBookmarkRealtime();
+    appStateChangeListener?.('active');
+  });
+  await waitFor(() =>
+    expect(mockedSupabase.fetchRemoteBookmarks.mock.calls.length).toBeGreaterThan(fetchesAfterReconnect),
+  );
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(sendAccessibilityEvent).not.toHaveBeenCalled();
+});
+
 test('zeigt einen Realtime-Ausfall sofort und beendet den Hinweis erst nach erfolgreichem Abgleich', async () => {
   AppState.currentState = 'active';
   const view = await renderProvider();
