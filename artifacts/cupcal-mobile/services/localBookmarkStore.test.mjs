@@ -353,6 +353,48 @@ test('behält aktuelle Änderungen mehrerer Turniere bis zur jeweiligen Serverbe
   assert.equal(acknowledged.pendingCount, 0);
 });
 
+test('entfernt nur bestätigte Turniere aus der Warteschlange', async () => {
+  await setBookmarksFavorite('konto-a', ['turnier-bestaetigt'], true);
+  await setBookmarksFavorite('konto-a', ['turnier-offen'], true);
+  await setBookmarksFavorite('konto-a', ['turnier-offen'], false);
+  const firstSync = await prepareBookmarksForSync('konto-a');
+
+  const partialConfirmation = await reconcileBookmarks('konto-a', [{
+    event_id: 'turnier-bestaetigt',
+    is_favorite: true,
+    updated_at: firstSync['turnier-bestaetigt'].updatedAt,
+    revision: 1,
+  }, {
+    event_id: 'turnier-offen',
+    is_favorite: true,
+    updated_at: firstSync['turnier-offen'].updatedAt,
+    revision: 2,
+  }]);
+
+  assert.deepEqual(partialConfirmation.eventIds, ['turnier-bestaetigt']);
+  assert.equal(partialConfirmation.pendingCount, 1);
+  const nextSync = await prepareBookmarksForSync('konto-a');
+  assert.deepEqual(Object.keys(nextSync), ['turnier-offen']);
+  assert.equal(nextSync['turnier-offen'].isFavorite, false);
+
+  const finalConfirmation = await reconcileBookmarks('konto-a', [
+    {
+      event_id: 'turnier-bestaetigt',
+      is_favorite: true,
+      updated_at: firstSync['turnier-bestaetigt'].updatedAt,
+      revision: 1,
+    },
+    {
+      event_id: 'turnier-offen',
+      is_favorite: false,
+      updated_at: nextSync['turnier-offen'].updatedAt,
+      revision: 2,
+    },
+  ]);
+  assert.deepEqual(finalConfirmation.eventIds, ['turnier-bestaetigt']);
+  assert.equal(finalConfirmation.pendingCount, 0);
+});
+
 test('hält Favoriten und ausstehende Änderungen pro Konto getrennt', async () => {
   await setBookmarksFavorite('konto-a', ['nur-a'], true);
   await setBookmarksFavorite('konto-b', ['nur-b'], true);
