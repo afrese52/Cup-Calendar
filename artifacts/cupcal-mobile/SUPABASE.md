@@ -113,14 +113,16 @@ Zusatzprüfung auf beiden echten Geräten:
 5. Gerätemodell, Betriebssystemversion, CupCal-Version und App-Modus
    (installierter nativer Build oder Expo Go) dokumentieren.
 
-**Ergebnisstand:** Für einen vollständigen Neustart beider Geräte liegt noch
-keine Nutzerrückmeldung vor. Die bestehenden Ergebnisse zum erzwungenen
-App-Neustart gelten nicht als Nachweis für einen Geräte-Neustart.
+**Ergebnisstand:** Laut Nutzerrückmeldung blieb die Sitzung sowohl auf iOS als
+auch auf Android nach einem vollständigen Geräte-Neustart erhalten. Gerätemodell,
+Betriebssystemversion, CupCal-Version und App-Modus wurden nicht erfasst; laut
+Nutzer waren diese Angaben nicht erforderlich. Es wurden keine Abweichungen
+gemeldet.
 
 | Plattform | Sitzung nach vollständigem Geräte-Neustart | Gerät / Betriebssystem / CupCal-Version / App-Modus / Abweichungen |
 | --- | --- | --- |
-| iOS | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
-| Android | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| iOS | Bestanden (laut Nutzerrückmeldung) | Details nicht erfasst; keine Abweichung gemeldet |
+| Android | Bestanden (laut Nutzerrückmeldung) | Details nicht erfasst; keine Abweichung gemeldet |
 
 ### Gerätewechsel, Neuinstallation und Backup-Wiederherstellung
 
