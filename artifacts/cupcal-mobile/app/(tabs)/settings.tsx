@@ -591,7 +591,9 @@ export default function SettingsScreen() {
     setAuthError(null);
     setAuthMessage(null);
     if (Platform.OS === 'ios') {
-      AccessibilityInfo.announceForAccessibility('Die Anfrage für den Bestätigungslink läuft.');
+      AccessibilityInfo.announceForAccessibility(
+        'Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.',
+      );
     }
     try {
       const request = await accountDeletionRequest.mutateAsync();
@@ -748,10 +750,14 @@ export default function SettingsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={
                       submittingAction === 'delete-account'
-                        ? 'Löschbestätigungslink wird angefordert'
+                        ? 'Die Link-Anfrage läuft und kann nicht abgebrochen werden'
                         : 'Löschbestätigungslink anfordern'
                     }
-                    accessibilityHint="Fordert einen Link per E-Mail an. Das Konto wird erst gelöscht, wenn du den Link öffnest."
+                    accessibilityHint={
+                      submittingAction === 'delete-account'
+                        ? 'Die Anfrage wurde bereits gestartet und lässt sich nicht zurücknehmen. Das Konto wird erst gelöscht, wenn du den Link öffnest.'
+                        : 'Fordert einen Link per E-Mail an. Das Konto wird erst gelöscht, wenn du den Link öffnest.'
+                    }
                     accessibilityLiveRegion={
                       Platform.OS === 'android' && submittingAction === 'delete-account' ? 'polite' : 'none'
                     }
@@ -771,33 +777,51 @@ export default function SettingsScreen() {
                     ]}
                   >
                     {isSubmittingAuth ? (
-                      <ActivityIndicator color={colors.primaryForeground} />
+                      <>
+                        <ActivityIndicator color={colors.primaryForeground} />
+                        <Text
+                          style={[
+                            styles.deleteConfirmButtonText,
+                            { color: colors.primaryForeground, marginTop: 4 },
+                          ]}
+                        >
+                          Link-Anfrage läuft …
+                        </Text>
+                      </>
                     ) : (
                       <Text style={[styles.deleteConfirmButtonText, { color: colors.primaryForeground }]}>
                         Löschbestätigungslink anfordern
                       </Text>
                     )}
                   </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Abbrechen"
-                    accessibilityHint="Schließt die Bestätigung, ohne einen Link anzufordern."
-                    accessibilityState={{ disabled: isSubmittingAuth }}
-                    focusable={!isSubmittingAuth}
-                    testID="delete-account-cancel-button"
-                    disabled={isSubmittingAuth}
-                    onPress={() => {
-                      setShowDeleteConfirmation(false);
-                      if (Platform.OS !== 'web') {
-                        AccessibilityInfo.announceForAccessibility(
-                          'Abgebrochen. Es wurde kein Bestätigungslink angefordert.',
-                        );
-                      }
-                    }}
-                    style={styles.modeToggle}
-                  >
-                    <Text style={[styles.modeToggleText, { color: colors.mutedForeground }]}>Abbrechen</Text>
-                  </Pressable>
+                  {submittingAction === 'delete-account' ? (
+                    <Text
+                      accessible
+                      accessibilityRole="text"
+                      testID="delete-account-pending-status"
+                      style={[styles.modeToggleText, { color: colors.mutedForeground }]}
+                    >
+                      Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.
+                    </Text>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Abbrechen"
+                      accessibilityHint="Schließt die Bestätigung, ohne einen Link anzufordern."
+                      testID="delete-account-cancel-button"
+                      onPress={() => {
+                        setShowDeleteConfirmation(false);
+                        if (Platform.OS !== 'web') {
+                          AccessibilityInfo.announceForAccessibility(
+                            'Abgebrochen. Es wurde kein Bestätigungslink angefordert.',
+                          );
+                        }
+                      }}
+                      style={styles.modeToggle}
+                    >
+                      <Text style={[styles.modeToggleText, { color: colors.mutedForeground }]}>Abbrechen</Text>
+                    </Pressable>
+                  )}
                 </View>
               ) : (
                 <Pressable
