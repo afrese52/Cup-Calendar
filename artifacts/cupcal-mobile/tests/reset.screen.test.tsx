@@ -704,6 +704,12 @@ test.each([
     confirmPassword: '',
     message: 'Bitte bestätige dein neues Passwort.',
   },
+  {
+    name: 'abweichenden Passwörtern',
+    password: 'Mein-neues-Passwort-123',
+    confirmPassword: 'Anderes-neues-Passwort-456',
+    message: 'Die Passwörter stimmen nicht überein.',
+  },
 ])(
   'zeigt bei $name nach Enter die zugängliche Fehlermeldung auf iOS und Android',
   async ({ password, confirmPassword, message }) => {
@@ -773,6 +779,26 @@ test.each(['ios', 'android'] as const)(
     }
   },
 );
+
+test('prüft fehlende Passwörter beim Bestätigen mit Enter im Browser', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  try {
+    const view = await render(<ResetPasswordScreen />);
+
+    await waitFor(() => expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy());
+    await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing');
+
+    const errorMessage = await view.findByText(
+      'Bitte gib dein neues Passwort ein und bestätige es.',
+    );
+    expect(errorMessage.props.accessible).toBe(true);
+    expect(errorMessage.props.accessibilityRole).toBe('text');
+    expect(mockSaveNewPassword).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
 
 test.each(['ios', 'android'] as const)(
   'verhindert das Speichern unterschiedlicher Passwörter mit zugänglicher Fehlermeldung auf %s',

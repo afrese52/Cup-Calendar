@@ -55,6 +55,7 @@ Inoffizielle Android-first Begleit-App für Fortnite-Wettbewerbe mit Kalender, F
 - „Apply changes“ gilt als vorab genehmigt: abgeschlossene Änderungen über den vorgesehenen Replit-Ablauf anwenden, ohne erneut nachzufragen.
 - Den von Replit vorgegebenen Merge- und Freigabeablauf einhalten; technische Plattformschritte nicht umgehen. Falls dadurch eine Übernahme noch aussteht, den Status klar mitteilen, aber keine erneute Zustimmung zur inhaltlichen Übernahme erfragen.
 - Offene oder blockierte Tasks nicht fälschlich als abgeschlossen markieren und erforderliche Prüfungen oder Freigaben nicht umgehen.
+- Echte Android- und iOS-Gerätetests erst nach dem Go Live durchführen. Bis dahin automatisierte oder simulierte Prüfungen verwenden; die spätere Geräteprüfung ohne erneute Rückfrage über zugewiesene Tasks fortsetzen.
 
 ## Gotchas
 
