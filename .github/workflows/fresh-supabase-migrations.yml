@@ -61,9 +61,10 @@ jobs:
           FRESH_MIGRATIONS_EXPECTED_MAJOR: ${{ matrix.postgres-version }}
           PGPASSWORD: postgres
 
-      - name: Test migrations with the full local Supabase stack
-        if: matrix.postgres-version == '17'
+      - name: Test migrations with the full local Supabase stack (PostgreSQL ${{ matrix.postgres-version }})
         run: pnpm --filter @workspace/api-server test:supabase-migrations:cli
+        env:
+          SUPABASE_CLI_POSTGRES_MAJOR: ${{ matrix.postgres-version }}
 
       - name: Stop PostgreSQL container
         if: always()
