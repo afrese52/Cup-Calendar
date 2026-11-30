@@ -493,6 +493,64 @@ test.each(['android', 'ios'] as const)(
   'Kalenderfilter haben auf %s verständliche Screenreader-Bezeichnungen und Zustände',
   async (platform) => {
     setPlatformOS(platform);
+    const makeFilterEvent = (
+      id: string,
+      title: string,
+      category: TournamentEvent['category'],
+      gameMode: TournamentEvent['gameMode'],
+      gameRuleset: TournamentEvent['gameRuleset'],
+      tournamentSeries: TournamentEvent['tournamentSeries'],
+      region: TournamentEvent['region'],
+    ): TournamentEvent => ({
+      ...event,
+      id,
+      title,
+      category,
+      gameMode,
+      gameRuleset,
+      tournamentSeries,
+      region,
+      startTime: new Date().toISOString(),
+      endTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+    });
+    mockContext.current.events = [
+      makeFilterEvent(
+        'league-reload-eu',
+        'EU Reload Liga',
+        'Liga',
+        'Reload',
+        'Battle Royale',
+        'Reload',
+        'EU',
+      ),
+      makeFilterEvent(
+        'tournament-reload-eu',
+        'EU Reload Turnier',
+        'Turnier',
+        'Reload',
+        'Battle Royale',
+        'Reload',
+        'EU',
+      ),
+      makeFilterEvent(
+        'tournament-zero-nae',
+        'NAE Zero-Build-Turnier',
+        'Turnier',
+        'Zero Build',
+        'Zero Build',
+        null,
+        'NAE',
+      ),
+      makeFilterEvent(
+        'training-zero-global',
+        'Globales Training',
+        'Trainingsrunde',
+        'Zero Build',
+        'Zero Build',
+        null,
+        'GLOBAL',
+      ),
+    ];
     const view = await render(<CalendarScreen />);
     const filter = view.getByTestId('calendar-filter');
 
@@ -502,6 +560,7 @@ test.each(['android', 'ios'] as const)(
     expect(filter.props.accessibilityState).toEqual({ expanded: false });
 
     await fireEvent.press(filter);
+    announceForAccessibilitySpy.mockClear();
 
     expect(view.getByText('TERMINART').props.accessibilityRole).toBe('header');
     expect(view.getByText('SPIELMERKMAL').props.accessibilityRole).toBe('header');
@@ -528,14 +587,18 @@ test.each(['android', 'ios'] as const)(
     });
 
     await fireEvent.press(view.getByTestId('calendar-filter-category-Liga'));
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(1);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Filterstatus aktualisiert. Terminart: Liga; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen. 1 passender Termin.',
+    );
     expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-category-Alle Termine').props.accessibilityState.selected).toBe(false);
-    expect(announceForAccessibilitySpy).toHaveBeenNthCalledWith(
-      1,
-      'Filterstatus aktualisiert. Terminart: Liga; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen.',
-    );
 
     await fireEvent.press(view.getByTestId('calendar-filter-category-Turnier'));
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(2);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Filterstatus aktualisiert. Terminart: Turnier; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen. 2 passende Termine.',
+    );
     expect(view.getByTestId('calendar-filter-category-Turnier').props).toMatchObject({
       accessibilityRole: 'button',
       accessibilityLabel: 'Terminart: Turnier',
@@ -545,6 +608,10 @@ test.each(['android', 'ios'] as const)(
     expect(view.getByTestId('calendar-filter-category-Liga').props.accessibilityState.selected).toBe(false);
 
     await fireEvent.press(view.getByTestId('calendar-filter-feature-Reload'));
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(3);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Filterstatus aktualisiert. Terminart: Turnier; Spielmerkmal: Reload; Region: Alle Regionen. 1 passender Termin.',
+    );
     expect(view.getByTestId('calendar-filter-feature-Reload').props).toMatchObject({
       accessibilityRole: 'button',
       accessibilityLabel: 'Spielmerkmal: Reload',
@@ -555,12 +622,13 @@ test.each(['android', 'ios'] as const)(
     expect(view.getByTestId('calendar-filter').props.accessibilityLabel).toBe(
       'Kalenderfilter. Terminart: Turnier; Spielmerkmal: Reload; Region: Alle Regionen',
     );
-    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
-      'Filterstatus aktualisiert. Terminart: Turnier; Spielmerkmal: Reload; Region: Alle Regionen.',
-    );
 
     await fireEvent.press(resetButton);
 
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(4);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Kalenderfilter zurückgesetzt. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen. 4 passende Termine.',
+    );
     expect(view.getByTestId('calendar-filter-category-Alle Termine').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-feature-Alle Spielmerkmale').props.accessibilityState.selected).toBe(true);
     expect(view.getByTestId('calendar-filter-reset').props.accessibilityState.disabled).toBe(true);
@@ -568,8 +636,16 @@ test.each(['android', 'ios'] as const)(
       'Kalenderfilter. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: Alle Regionen',
     );
     expect(view.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true);
+    await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(5);
     expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
-      'Kalenderfilter zurückgesetzt. Alle Terminarten, Spielmerkmale und Regionen.',
+      'Filterstatus aktualisiert. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: NAE. 2 passende Termine.',
+    );
+
+    await fireEvent.press(view.getByTestId('calendar-filter-category-Qualifikation'));
+    expect(announceForAccessibilitySpy).toHaveBeenCalledTimes(6);
+    expect(announceForAccessibilitySpy).toHaveBeenLastCalledWith(
+      'Filterstatus aktualisiert. Terminart: Qualifikation; Spielmerkmal: Alle Spielmerkmale; Region: NAE. Keine passenden Termine.',
     );
   },
 );

@@ -17,6 +17,7 @@ import {
   type CalendarGameFeatureFilter,
   type CalendarRegionFilter,
   type EventCategory,
+  type TournamentEvent,
 } from '@/data/events';
 import {
   hasSeenLocationDisclosure,
@@ -63,13 +64,32 @@ function calendarFilterStatus(
   return `Terminart: ${category}; Spielmerkmal: ${feature}; Region: ${region}`;
 }
 
-function announceCalendarFilterStatus(
+function matchingEventCount(
+  events: TournamentEvent[],
   category: CalendarCategoryFilter,
   feature: CalendarGameFeatureFilter,
   region: CalendarRegionFilter,
 ) {
+  return getAvailableEvents(events).filter((event) =>
+    matchesEventFilter(event, category, feature, region),
+  ).length;
+}
+
+function matchingEventCountAnnouncement(count: number) {
+  if (count === 0) return 'Keine passenden Termine.';
+  if (count === 1) return '1 passender Termin.';
+  return `${count} passende Termine.`;
+}
+
+function announceCalendarFilterStatus(
+  category: CalendarCategoryFilter,
+  feature: CalendarGameFeatureFilter,
+  region: CalendarRegionFilter,
+  count: number,
+  prefix = 'Filterstatus aktualisiert',
+) {
   AccessibilityInfo.announceForAccessibility(
-    `Filterstatus aktualisiert. ${calendarFilterStatus(category, feature, region)}.`,
+    `${prefix}. ${calendarFilterStatus(category, feature, region)}. ${matchingEventCountAnnouncement(count)}`,
   );
 }
 
@@ -657,7 +677,12 @@ export default function CalendarScreen() {
                     testID={`calendar-filter-category-${category}`}
                     onPress={() => {
                       setSelectedCategory(category);
-                      announceCalendarFilterStatus(category, selectedGameFeature, selectedRegion);
+                      announceCalendarFilterStatus(
+                        category,
+                        selectedGameFeature,
+                        selectedRegion,
+                        matchingEventCount(events, category, selectedGameFeature, selectedRegion),
+                      );
                     }}
                     style={({ pressed }) => [styles.filterOption, pressed && styles.pressed]}
                   >
@@ -684,7 +709,12 @@ export default function CalendarScreen() {
                     testID={`calendar-filter-feature-${feature}`}
                     onPress={() => {
                       setSelectedGameFeature(feature);
-                      announceCalendarFilterStatus(selectedCategory, feature, selectedRegion);
+                      announceCalendarFilterStatus(
+                        selectedCategory,
+                        feature,
+                        selectedRegion,
+                        matchingEventCount(events, selectedCategory, feature, selectedRegion),
+                      );
                     }}
                     style={({ pressed }) => [styles.filterOption, pressed && styles.pressed]}
                   >
@@ -771,7 +801,12 @@ export default function CalendarScreen() {
                         testID={`calendar-filter-region-${region}`}
                         onPress={() => {
                           void selectRegionManually(region);
-                          announceCalendarFilterStatus(selectedCategory, selectedGameFeature, region);
+                          announceCalendarFilterStatus(
+                            selectedCategory,
+                            selectedGameFeature,
+                            region,
+                            matchingEventCount(events, selectedCategory, selectedGameFeature, region),
+                          );
                         }}
                         style={({ pressed }) => [
                           styles.regionOption,
@@ -806,8 +841,17 @@ export default function CalendarScreen() {
                 onPress={() => {
                   resetCalendarFilters();
                   selectRegionManually('Alle Regionen');
-                  AccessibilityInfo.announceForAccessibility(
-                    'Kalenderfilter zurückgesetzt. Alle Terminarten, Spielmerkmale und Regionen.',
+                  announceCalendarFilterStatus(
+                    'Alle Termine',
+                    'Alle Spielmerkmale',
+                    'Alle Regionen',
+                    matchingEventCount(
+                      events,
+                      'Alle Termine',
+                      'Alle Spielmerkmale',
+                      'Alle Regionen',
+                    ),
+                    'Kalenderfilter zurückgesetzt',
                   );
                 }}
                 style={({ pressed }) => [
