@@ -16,6 +16,7 @@
 - [Gesperrte Supabase-Mailvorlage](supabase-locked-email-template.md) — Die Magic-Link-Vorlage kann im CupCal-Supabase-Projekt schreibgeschützt sein; einen unterstützten Rücksprung nicht voraussetzen.
 - [Supabase-Profile für Auth-Konten](supabase-user-profiles.md) — Jedes CupCal-Auth-Konto braucht einen passenden Eintrag in `public.user_profiles`.
 - [Supabase-Migrationen für Live-Tests](supabase-live-migrations.md) — Vor Konto-Isolationstests muss das Live-Schema die lokalen Favoritenmigrationen enthalten.
+- [Supabase-Postgres-Testimages](supabase-postgres-test-images.md) — Beim direkten Image-Start Standard-CMD und Healthcheck erhalten; vorhandene Rollen nur anlegen, nicht ändern.
 - [Supabase-CLI-Migrationstests](supabase-cli-migrations.md) — `supabase start` wendet lokale Migrationen an; `db reset` kann beim Neustart von Kong in dieser Umgebung scheitern.
 - [Supabase-Realtime-Testabos](supabase-realtime-test-subscriptions.md) — `SUBSCRIBED` kann vor aktiver Postgres-Changes-Replikation kommen; lokale E2E-Tests sollen auf die Bestätigung warten.
 - [Supabase-Realtime-Löschidentität](supabase-realtime-delete-identity.md) — Veröffentlichte Favoritentabellen brauchen eine Replica Identity für Updates; eine separate undurchsichtige Kennung schützt Löschpayloads.
