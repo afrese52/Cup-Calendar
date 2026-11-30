@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   type AlertButton,
   type TextInstance,
   type TextInputInstance,
@@ -114,6 +115,7 @@ const getRecoveryErrorPresentation = (error: unknown) => {
 };
 
 export default function ResetPasswordScreen() {
+  const { fontScale } = useWindowDimensions();
   const colors = useColors();
   const [isCheckingLink, setIsCheckingLink] = useState(true);
   const [isRecoveryReady, setIsRecoveryReady] = useState(isPasswordRecoveryPending());
@@ -446,6 +448,8 @@ export default function ResetPasswordScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <KeyboardAwareScrollViewCompat
+        testID="reset-password-scroll-view"
+        style={styles.scroll}
         contentContainerStyle={[
           styles.content,
           {
@@ -453,6 +457,7 @@ export default function ResetPasswordScreen() {
             paddingBottom: Platform.OS === 'web' ? 34 : 32,
           },
         ]}
+        scrollEnabled
         showsVerticalScrollIndicator={false}
         bottomOffset={20}
       >
@@ -469,7 +474,10 @@ export default function ResetPasswordScreen() {
           accessible={isSaved}
           accessibilityRole={isSaved ? 'status' : undefined}
           accessibilityLiveRegion={isSaved ? 'polite' : undefined}
-          style={[styles.description, { color: colors.mutedForeground }]}
+          style={[
+            styles.description,
+            { color: colors.mutedForeground, lineHeight: Math.max(21, 21 * fontScale) },
+          ]}
         >
           {isSaved
             ? PASSWORD_RESET_SUCCESS_ANNOUNCEMENT
@@ -491,7 +499,10 @@ export default function ResetPasswordScreen() {
               accessibilityRole="text"
               accessibilityLabel={PASSWORD_LENGTH_POLICY_MESSAGE}
               testID="reset-password-policy"
-              style={[styles.passwordPolicy, { color: colors.mutedForeground }]}
+              style={[
+                styles.passwordPolicy,
+                { color: colors.mutedForeground, lineHeight: Math.max(18, 18 * fontScale) },
+              ]}
             >
               {PASSWORD_LENGTH_POLICY_MESSAGE}
             </Text>
@@ -676,6 +687,7 @@ export default function ResetPasswordScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  scroll: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24 },
   icon: {
     width: 48,

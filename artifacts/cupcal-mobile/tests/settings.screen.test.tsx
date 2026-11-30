@@ -415,6 +415,55 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('hält Passwortregel, Felder und Hauptaktion bei 200 Prozent Schrift erreichbar', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+
+    const scrollView = view.getByTestId('settings-scroll-view');
+    const policy = view.getByTestId('auth-password-requirement');
+    const fullPolicy =
+      'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
+    expect(Dimensions.get('window').fontScale).toBe(2);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(policy.props.children).toBe(fullPolicy);
+    expect(policy.props.accessibilityLabel).toBe(fullPolicy);
+    expect(policy.props.allowFontScaling).not.toBe(false);
+    expect(policy.props.numberOfLines).toBeUndefined();
+    expect(policy.props.ellipsizeMode).toBeUndefined();
+    expect(StyleSheet.flatten(policy.props.style).lineHeight).toBe(34);
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 600 },
+        contentSize: { width: 320, height: 1200 },
+        layoutMeasurement: { width: 320, height: 320 },
+      },
+    });
+    const emailInput = view.getByTestId('auth-email-input');
+    const passwordInput = view.getByTestId('auth-password-input');
+    const submitButton = view.getByTestId('auth-submit-button');
+    expect(emailInput.props.allowFontScaling).not.toBe(false);
+    expect(passwordInput.props.allowFontScaling).not.toBe(false);
+    expect(StyleSheet.flatten(emailInput.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(passwordInput.props.style).height).toBeUndefined();
+    expect(submitButton.props.accessibilityLabel).toBe('Konto erstellen');
+  } finally {
+    await act(async () => {
+      Dimensions.set({
+        window: defaultWindowDimensions,
+        screen: defaultScreenDimensions,
+      });
+    });
+  }
+});
+
 test('weist bei der Registrierung fünf Emojis sichtbar ab und akzeptiert sechs', async () => {
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
