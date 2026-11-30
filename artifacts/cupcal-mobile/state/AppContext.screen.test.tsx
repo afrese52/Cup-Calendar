@@ -1032,6 +1032,37 @@ test('zeigt nach Abmeldung während Kontoladen und Sync nur Gastfavoriten', asyn
   expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith(null);
 });
 
+test('verwirft einen verspäteten Speicherfehler des Kontos nach Abmeldung', async () => {
+  const accountALoad = deferred<string[]>();
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) => {
+    if (userId === 'konto-a') return accountALoad.promise;
+    return Promise.resolve(['gast-favorit']);
+  });
+  const view = await renderProvider();
+  await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit'));
+
+  await emitUser('konto-a');
+  await waitFor(() => expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith('konto-a'));
+
+  await act(async () => {
+    mockedSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('auth-state').props.children).toBe('false');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit');
+    expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith(null);
+  });
+
+  await act(async () => {
+    accountALoad.reject(new Error('device storage unavailable'));
+    await accountALoad.promise.catch(() => undefined);
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit');
+  expect(view.getByTestId('storage-error').props.children).toBe('');
+  expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+});
+
 test('überschreibt neue Favoriten nicht mit einer verspäteten Sync-Antwort des vorherigen Kontos', async () => {
   const accountARemote = deferred<RemoteBookmark[]>();
   let accountAFetches = 0;
