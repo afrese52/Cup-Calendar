@@ -308,6 +308,38 @@ test('weist beim Zurücksetzen fünf Emojis sichtbar ab und akzeptiert sechs', a
   expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, '😀'.repeat(6));
 });
 
+test('behält einen Speicher-Netzwerkfehler beim Bearbeiten und ersetzt ihn beim nächsten Versuch', async () => {
+  const networkErrorMessage =
+    'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
+  const serverErrorMessage =
+    'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
+  mockSaveNewPassword
+    .mockRejectedValueOnce(new Error('Network request failed'))
+    .mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { status: 503 }));
+
+  const view = await render(<ResetPasswordScreen />);
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  const passwordInput = view.getByTestId('reset-password-input');
+  const confirmInput = view.getByTestId('reset-password-confirm-input');
+  await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(confirmInput, 'Mein-neues-Passwort-123');
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByText(networkErrorMessage)).toBeTruthy();
+
+  await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-456');
+  expect(view.getByText(networkErrorMessage)).toBeTruthy();
+  await fireEvent.changeText(confirmInput, 'Mein-neues-Passwort-456');
+  expect(view.getByText(networkErrorMessage)).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByText(serverErrorMessage)).toBeTruthy();
+  expect(view.queryByText(networkErrorMessage)).toBeNull();
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(2);
+  expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, 'Mein-neues-Passwort-456');
+});
+
 test.each([
   { field: 'Neues Passwort', testID: 'reset-password-input' },
   { field: 'Passwortbestätigung', testID: 'reset-password-confirm-input' },
