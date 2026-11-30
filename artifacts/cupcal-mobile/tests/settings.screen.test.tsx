@@ -1388,6 +1388,43 @@ test('zeigt einen Registrierungsfehler sichtbar an', async () => {
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
 });
 
+test('bewahrt bei Registrierungsfehler die E-Mail-Leerzeichen und sendet beim Versuch die bereinigte Adresse', async () => {
+  auth.signUp
+    .mockResolvedValueOnce({
+      data: { session: null },
+      error: new Error('weak password'),
+    })
+    .mockResolvedValueOnce({
+      data: { session: null },
+      error: null,
+    });
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), '  test@example.invalid  ');
+  await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
+
+  const submitButton = view.getByTestId('auth-submit-button');
+  await fireEvent.press(submitButton);
+
+  expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+  expect(view.getByTestId('auth-email-input').props.value).toBe('  test@example.invalid  ');
+  expect(auth.signUp).toHaveBeenNthCalledWith(1, {
+    email: 'test@example.invalid',
+    password: 'test-password',
+    options: { emailRedirectTo: 'cupcal-test://auth/confirm' },
+  });
+
+  await fireEvent.press(submitButton);
+
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getByTestId('auth-email-input').props.value).toBe('  test@example.invalid  ');
+  expect(auth.signUp).toHaveBeenNthCalledWith(2, {
+    email: 'test@example.invalid',
+    password: 'test-password',
+    options: { emailRedirectTo: 'cupcal-test://auth/confirm' },
+  });
+});
+
 test.each([
   ['iOS', 'ios', 'Anmeldung', 'sign-in'],
   ['Android', 'android', 'Anmeldung', 'sign-in'],
