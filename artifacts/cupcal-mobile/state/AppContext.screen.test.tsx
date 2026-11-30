@@ -919,6 +919,88 @@ test('behält den verständlichen Ladefehler, wenn das erneute Laden erneut sche
   expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('true');
 });
 
+test('verwirft verspätete lokale Favoriten eines Neuladeversuchs nach dem Kontowechsel', async () => {
+  const accountARetry = deferred<string[]>();
+  let accountALoadCount = 0;
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) => {
+    if (userId === 'konto-a') {
+      accountALoadCount += 1;
+      return accountALoadCount === 1
+        ? Promise.reject(new Error('device storage unavailable'))
+        : accountARetry.promise;
+    }
+    return Promise.resolve(userId === 'konto-b' ? ['favorit-b'] : []);
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async (userId: string) =>
+    userId === 'konto-b' ? [{
+      event_id: 'favorit-b',
+      is_favorite: true,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision: 1,
+    }] : [],
+  );
+  const view = await renderProvider();
+
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('true'));
+  await act(async () => {
+    void fireEvent.press(view.getByTestId('retry-local-bookmark-load'));
+  });
+  await waitFor(() => expect(accountALoadCount).toBe(2));
+
+  await emitUser('konto-b');
+  await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-b'));
+  await act(async () => {
+    accountARetry.resolve(['favorit-a']);
+    await accountARetry.promise;
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-b');
+  expect(view.getByTestId('storage-error').props.children).toBe('');
+  expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+});
+
+test('zeigt einen verspäteten Ladefehler des Neuladeversuchs nicht für das neue Konto', async () => {
+  const accountARetry = deferred<string[]>();
+  let accountALoadCount = 0;
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) => {
+    if (userId === 'konto-a') {
+      accountALoadCount += 1;
+      return accountALoadCount === 1
+        ? Promise.reject(new Error('device storage unavailable'))
+        : accountARetry.promise;
+    }
+    return Promise.resolve(userId === 'konto-b' ? ['favorit-b'] : []);
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async (userId: string) =>
+    userId === 'konto-b' ? [{
+      event_id: 'favorit-b',
+      is_favorite: true,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision: 1,
+    }] : [],
+  );
+  const view = await renderProvider();
+
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('true'));
+  await act(async () => {
+    void fireEvent.press(view.getByTestId('retry-local-bookmark-load'));
+  });
+  await waitFor(() => expect(accountALoadCount).toBe(2));
+
+  await emitUser('konto-b');
+  await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-b'));
+  await act(async () => {
+    accountARetry.reject(new Error('late account A storage failure'));
+    await accountARetry.promise.catch(() => undefined);
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-b');
+  expect(view.getByTestId('storage-error').props.children).toBe('');
+  expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+});
+
 test('zeigt einen Favoriten erst nach erfolgreichem lokalem Speichern an', async () => {
   bookmarkStore.setBookmarksFavorite.mockRejectedValue(new Error('device storage unavailable'));
   const view = await renderProvider();

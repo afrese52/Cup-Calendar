@@ -88,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [canRetryLocalBookmarkLoad, setCanRetryLocalBookmarkLoad] = useState(false);
   const [isRetryingLocalBookmarkLoad, setIsRetryingLocalBookmarkLoad] = useState(false);
-  const localBookmarkLoadRetryInFlight = useRef(false);
+  const localBookmarkLoadRetryInFlight = useRef<string | null>(null);
   const hasLoadedServerEvents = useRef(false);
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -195,6 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setBookmarkedIds([]);
         setStorageError(null);
         setCanRetryLocalBookmarkLoad(false);
+        setIsRetryingLocalBookmarkLoad(false);
         setBookmarkSyncStatus('local');
         setBookmarkSyncError(null);
         setBookmarkRealtimeUnavailable(false);
@@ -633,26 +634,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [syncBookmarks]);
 
   const retryLocalBookmarkLoad = useCallback(async () => {
-    if (localBookmarkLoadRetryInFlight.current) return;
-    localBookmarkLoadRetryInFlight.current = true;
-    setIsRetryingLocalBookmarkLoad(true);
     const activeUserId = currentUserId.current;
+    const sessionVersion = currentSessionVersion.current;
+    const retryKey = `${activeUserId ?? 'guest'}:${sessionVersion}`;
+    if (localBookmarkLoadRetryInFlight.current === retryKey) return;
+    localBookmarkLoadRetryInFlight.current = retryKey;
+    setIsRetryingLocalBookmarkLoad(true);
+    const isCurrentSession = () =>
+      currentUserId.current === activeUserId &&
+      currentSessionVersion.current === sessionVersion;
     try {
       const localIds = await loadBookmarksForUser(activeUserId);
-      if (currentUserId.current !== activeUserId) return;
+      if (!isCurrentSession()) return;
       currentBookmarkIds.current = localIds;
       setBookmarkedIds(localIds);
       setStorageError(null);
       setCanRetryLocalBookmarkLoad(false);
       if (activeUserId) await syncBookmarks(activeUserId);
     } catch {
-      if (currentUserId.current === activeUserId) {
+      if (isCurrentSession()) {
         setStorageError('Favoriten konnten nicht geladen werden.');
         setCanRetryLocalBookmarkLoad(true);
       }
     } finally {
-      localBookmarkLoadRetryInFlight.current = false;
-      setIsRetryingLocalBookmarkLoad(false);
+      if (localBookmarkLoadRetryInFlight.current === retryKey) {
+        localBookmarkLoadRetryInFlight.current = null;
+      }
+      if (isCurrentSession()) setIsRetryingLocalBookmarkLoad(false);
     }
   }, [syncBookmarks]);
 
