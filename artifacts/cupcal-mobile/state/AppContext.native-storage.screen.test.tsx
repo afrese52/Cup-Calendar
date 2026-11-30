@@ -5,10 +5,16 @@ import { Platform, Pressable, Text } from 'react-native';
 import { AppProvider, useCupCal } from './AppContext';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
+  const values = new Map<string, string>();
   const storage = {
-    getItem: jest.fn(async () => null),
-    setItem: jest.fn(async () => undefined),
-    removeItem: jest.fn(async () => undefined),
+    __values: values,
+    getItem: jest.fn(async (key: string) => values.get(key) ?? null),
+    setItem: jest.fn(async (key: string, value: string) => {
+      values.set(key, value);
+    }),
+    removeItem: jest.fn(async (key: string) => {
+      values.delete(key);
+    }),
   };
   return { __esModule: true, default: storage, ...storage };
 });
@@ -56,11 +62,12 @@ jest.mock('@/services/supabase', () => {
 });
 
 function NativeStorageState() {
-  const { bookmarkedIds, storageError, toggleBookmark } = useCupCal();
+  const { bookmarkedIds, storageError, toggleBookmark, bookmarkSyncStatus } = useCupCal();
   return (
     <>
       <Text testID="bookmark-ids">{bookmarkedIds.join(',')}</Text>
       <Text testID="storage-error">{storageError ?? ''}</Text>
+      <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Pressable testID="toggle-bookmark" onPress={() => toggleBookmark('turnier-test')}>
         <Text>Favorit ändern</Text>
       </Pressable>
@@ -69,6 +76,7 @@ function NativeStorageState() {
 }
 
 const nativeStorage = jest.requireMock('@react-native-async-storage/async-storage') as {
+  __values: Map<string, string>;
   getItem: jest.Mock<(...args: any[]) => any>;
   setItem: jest.Mock<(...args: any[]) => any>;
   removeItem: jest.Mock<(...args: any[]) => any>;
@@ -80,9 +88,16 @@ function setPlatformOS(platform: 'android' | 'ios') {
 }
 
 beforeEach(() => {
-  nativeStorage.getItem.mockReset().mockResolvedValue(null);
-  nativeStorage.setItem.mockReset().mockResolvedValue(undefined);
-  nativeStorage.removeItem.mockReset().mockResolvedValue(undefined);
+  nativeStorage.__values.clear();
+  nativeStorage.getItem.mockReset().mockImplementation(
+    async (key: string) => nativeStorage.__values.get(key) ?? null,
+  );
+  nativeStorage.setItem.mockReset().mockImplementation(async (key: string, value: string) => {
+    nativeStorage.__values.set(key, value);
+  });
+  nativeStorage.removeItem.mockReset().mockImplementation(async (key: string) => {
+    nativeStorage.__values.delete(key);
+  });
 });
 
 afterEach(() => {
@@ -116,23 +131,50 @@ test.each(['ios', 'android'] as const)(
   'hält auf %s die sichtbaren Favoriten bei einem nativen AsyncStorage-Schreibfehler unverändert',
   async (platform) => {
     setPlatformOS(platform);
-    nativeStorage.setItem.mockRejectedValue(new Error('native storage write failed'));
+    nativeStorage.__values.set(
+      'cupcal.bookmarks.v2',
+      JSON.stringify({
+        anonymousIds: [],
+        anonymousImportDeclinedUserIds: [],
+        accounts: {
+          'konto-test': {
+            eventIds: ['bereits-gespeichert'],
+            pending: {
+              'bereits-gespeichert': {
+                isFavorite: true,
+                updatedAt: '2026-01-01T00:00:00.000Z',
+              },
+            },
+            initialized: true,
+          },
+        },
+      }),
+    );
 
     const view = await render(
       <AppProvider>
         <NativeStorageState />
       </AppProvider>,
     );
-    await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe(''));
+    await waitFor(() => {
+      expect(view.getByTestId('bookmark-ids').props.children).toBe('bereits-gespeichert');
+      expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending');
+    });
+    const persistedBeforeFailure = nativeStorage.__values.get('cupcal.bookmarks.v2');
+    expect(persistedBeforeFailure).toBeDefined();
+    nativeStorage.setItem.mockImplementationOnce(async () => {
+      throw new Error('native storage write failed');
+    });
 
     await act(async () => {
       await fireEvent.press(view.getByTestId('toggle-bookmark'));
     });
 
-    expect(view.getByTestId('bookmark-ids').props.children).toBe('');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('bereits-gespeichert');
     expect(view.getByTestId('storage-error').props.children).toBe(
       'Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.',
     );
     expect(nativeStorage.setItem).toHaveBeenCalled();
+    expect(nativeStorage.__values.get('cupcal.bookmarks.v2')).toBe(persistedBeforeFailure);
   },
 );
