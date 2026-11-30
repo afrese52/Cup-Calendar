@@ -756,5 +756,39 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
     "Direkte Tabellenänderungen dürfen die Revision nicht fälschen, und die Favoriten-RPC muss weiter korrekt hochzählen.",
   );
 
+  const correctionSnapshot =
+    `fresh-correction-event:Korrekturtest:FNCS:Community:${accountId}:admin@cupcal.test:true`;
+  psql(`
+    DELETE FROM public.fortnite_events
+    WHERE id = 'fresh-correction-event';
+  `);
+  assert.equal(
+    psql(`
+      SELECT event_id || ':' || event_title || ':' || previous_tournament_type || ':'
+        || tournament_type || ':' || admin_user_id::text || ':' || admin_email || ':'
+        || (corrected_at IS NOT NULL)::text
+      FROM public.admin_tournament_type_correction_history
+      WHERE event_id = 'fresh-correction-event';
+    `),
+    correctionSnapshot,
+    "Der Korrekturbeleg muss nach dem Löschen des Termins mit allen Momentaufnahmen lesbar bleiben.",
+  );
+
+  psql(`
+    DELETE FROM auth.users
+    WHERE id = '${accountId}';
+  `);
+  assert.equal(
+    psql(`
+      SELECT event_id || ':' || event_title || ':' || previous_tournament_type || ':'
+        || tournament_type || ':' || admin_user_id::text || ':' || admin_email || ':'
+        || (corrected_at IS NOT NULL)::text
+      FROM public.admin_tournament_type_correction_history
+      WHERE event_id = 'fresh-correction-event';
+    `),
+    correctionSnapshot,
+    "Der Korrekturbeleg muss nach dem Löschen des Admin-Kontos weiterhin alle gespeicherten Momentaufnahmen liefern.",
+  );
+
   console.info(`Erfolgreich angewendet: ${migrationFiles.join(", ")}`);
 });
