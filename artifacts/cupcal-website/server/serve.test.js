@@ -684,6 +684,76 @@ test('retries a failed compression and caches only the successful response', asy
   }
 });
 
+test('shares an in-flight compression and retries after the shared attempt fails', async () => {
+  const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
+  const concurrentRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-concurrent-'));
+  await writeFile(join(concurrentRoot, 'index.html'), original);
+  let compressionAttempts = 0;
+  let rejectFirstCompression;
+  let signalFirstCompressionStarted;
+  const firstCompressionStarted = new Promise((resolve) => {
+    signalFirstCompressionStarted = resolve;
+  });
+
+  const concurrentServer = createStaticServer({
+    root: concurrentRoot,
+    basePath: '/',
+    compress: async (body, encoding) => {
+      assert.equal(encoding, 'gzip');
+      compressionAttempts += 1;
+      if (compressionAttempts === 1) {
+        signalFirstCompressionStarted();
+        return new Promise((resolve, reject) => {
+          rejectFirstCompression = reject;
+        });
+      }
+      return gzipSync(body);
+    },
+  });
+  await new Promise((resolve, reject) => {
+    concurrentServer.once('error', reject);
+    concurrentServer.listen(0, '127.0.0.1', resolve);
+  });
+  const concurrentOrigin = `http://127.0.0.1:${concurrentServer.address().port}`;
+
+  try {
+    const concurrentResponses = Promise.all(
+      Array.from({ length: 3 }, () =>
+        getResponse(
+          '/',
+          { 'accept-encoding': 'gzip' },
+          concurrentOrigin,
+        ),
+      ),
+    );
+    await firstCompressionStarted;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(compressionAttempts, 1);
+
+    rejectFirstCompression(new Error('simulated temporary compression failure'));
+    const failedResponses = await concurrentResponses;
+    for (const response of failedResponses) {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers['content-encoding'], undefined);
+      assert.equal(response.body.toString(), original);
+    }
+    assert.equal(compressionAttempts, 1);
+
+    const successfulRetry = await getResponse(
+      '/',
+      { 'accept-encoding': 'gzip' },
+      concurrentOrigin,
+    );
+    assert.equal(successfulRetry.status, 200);
+    assert.equal(successfulRetry.headers['content-encoding'], 'gzip');
+    assert.equal(gunzipSync(successfulRetry.body).toString(), original);
+    assert.equal(compressionAttempts, 2);
+  } finally {
+    await new Promise((resolve) => concurrentServer.close(resolve));
+    await rm(concurrentRoot, { recursive: true, force: true });
+  }
+});
+
 test('rejects paths that escape the public directory', () => {
   assert.equal(resolvePublicFile('/workspace/public', '/../secret.txt'), null);
   assert.equal(resolvePublicFile('/workspace/public', '/%2e%2e/secret.txt'), null);

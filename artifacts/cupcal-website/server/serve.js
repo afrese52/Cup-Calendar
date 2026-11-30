@@ -14,6 +14,7 @@ const NOT_FOUND_BODY = 'Not Found';
 const COMPRESSION_WARNING_THRESHOLD = 5;
 const COMPRESSION_WARNING_WINDOW_MS = 60_000;
 const bodyCache = new Map();
+const pendingBodyCache = new Map();
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -130,13 +131,24 @@ async function getRepresentation(
 ) {
   const cacheKey = `${filePath}:${encoding || 'identity'}`;
   if (bodyCache.has(cacheKey)) return bodyCache.get(cacheKey);
+  if (pendingBodyCache.has(cacheKey)) return pendingBodyCache.get(cacheKey);
 
-  const representation = encoding
-    ? await compress(original, encoding)
-    : original;
+  const pendingRepresentation = (async () => {
+    const representation = encoding
+      ? await compress(original, encoding)
+      : original;
+    bodyCache.set(cacheKey, representation);
+    return representation;
+  })();
+  pendingBodyCache.set(cacheKey, pendingRepresentation);
 
-  bodyCache.set(cacheKey, representation);
-  return representation;
+  try {
+    return await pendingRepresentation;
+  } finally {
+    if (pendingBodyCache.get(cacheKey) === pendingRepresentation) {
+      pendingBodyCache.delete(cacheKey);
+    }
+  }
 }
 
 function cacheControlFor(pathname, isHtml) {
