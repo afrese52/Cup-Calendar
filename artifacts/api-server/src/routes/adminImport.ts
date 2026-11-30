@@ -11,6 +11,7 @@ import {
   listRecentMhtImports,
   commitMhtImport,
   MhtImportTransactionError,
+  MhtImportDuplicateEventError,
   ALLOWED_TOURNAMENT_TYPES,
   getEventTournamentType,
   searchTournamentTypeCorrectionEvents,
@@ -645,6 +646,10 @@ router.post(
         res.status(503).json({
           error: "Die Datenbank ist noch nicht für Turnierserie und Regelwerk migriert. Wende die neue Supabase-Migration an und wiederhole den Import.",
         });
+        return;
+      }
+      if (error instanceof MhtImportDuplicateEventError) {
+        res.status(400).json({ error: error.message });
         return;
       }
       if (error instanceof MhtImportTransactionError) {

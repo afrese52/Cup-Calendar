@@ -227,6 +227,15 @@ export class MhtImportTransactionError extends Error {
   }
 }
 
+export class MhtImportDuplicateEventError extends Error {
+  constructor() {
+    super(
+      "Die geprüfte Importdatei enthält dieselbe Event-/Rundenkennung mehrfach. Der Import wurde abgelehnt; es wurden keine Termine oder Historieneinträge übernommen.",
+    );
+    this.name = "MhtImportDuplicateEventError";
+  }
+}
+
 const SUPABASE_API_PATH_SUFFIX = /\/(?:auth|rest|storage|functions)\/v1$/i;
 
 export function normalizeSupabaseBaseUrl(value: string): string {
@@ -363,12 +372,23 @@ export function buildMhtEventUpsertRows(events: MhtImportEvent[]) {
     }));
 }
 
+function assertUniqueMhtEventIds(rows: ReturnType<typeof buildMhtEventUpsertRows>): void {
+  const seenIds = new Set<string>();
+  for (const row of rows) {
+    if (seenIds.has(row.id)) {
+      throw new MhtImportDuplicateEventError();
+    }
+    seenIds.add(row.id);
+  }
+}
+
 export async function upsertMhtEvents(
   events: MhtImportEvent[],
   admin: SupabaseClient = getSupabaseAdmin(),
 ): Promise<void> {
   const rows = buildMhtEventUpsertRows(events);
   if (rows.length === 0) return;
+  assertUniqueMhtEventIds(rows);
 
   const { error } = await admin
     .from("fortnite_events")
@@ -416,6 +436,7 @@ export async function commitMhtImport(
   if (rows.length === 0) {
     throw new MhtImportTransactionError();
   }
+  assertUniqueMhtEventIds(rows);
 
   const { data, error } = await admin.rpc("commit_mht_import", {
     p_events: rows,
