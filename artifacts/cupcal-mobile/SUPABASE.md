@@ -187,6 +187,45 @@ Die Supabase-Tests bestätigen zusätzlich: Wenn nach einer simulierten
 Wiederherstellung der geschützte Gerätespeicher leer ist, gibt `getSession()`
 keine Sitzung zurück und keinen Fehler aus.
 
+### Android-Prüfung auf echter Hardware
+
+Diese Prüfung muss mit einem installierten nativen CupCal-Build unter der
+Paketkennung `de.cup.calendar` erfolgen; Expo Go prüft nicht dieselben
+Installations- und Backup-Grenzen. Vor der Deinstallation ein Testkonto
+verwenden und sicherstellen, dass benötigte Favoriten synchronisiert sind.
+Eine Neuinstallation kann die lokale Sitzung entfernen. Für Cloud-Wiederherstellung
+oder Geräteübertragung ein Ersatz- beziehungsweise Zielgerät verwenden; das
+Hauptgerät nicht allein für diesen Test zurücksetzen und keine vorhandenen
+Zieldaten ohne Sicherung überschreiben.
+
+1. **App-Update und Neustart:** Falls ein neueres CupCal-Update verfügbar ist,
+   es aus Google Play installieren. Danach CupCal beenden und erneut öffnen;
+   auf demselben Gerät soll die Sitzung erhalten bleiben. Ohne verfügbares
+   Update den Updatefall als nicht geprüft notieren.
+2. **Neuinstallation:** CupCal auf dem Testgerät deinstallieren und mit derselben
+   Paketkennung erneut installieren. CupCal soll ohne übertragbaren Schlüssel
+   nutzbar abgemeldet starten und eine neue Anmeldung verlangen.
+3. **Cloud-Backup:** Ein Backup auf ein Ersatzgerät oder ein frisch
+   eingerichtetes Android-Gerät wiederherstellen und CupCal installieren. Die
+   Sitzung soll nicht aus dem Backup wiederhergestellt werden; CupCal soll ohne
+   fehlerhaften Sitzungszustand eine neue Anmeldung verlangen.
+4. **Geräteübertragung:** CupCal mit der Android-Geräteübertragung auf ein
+   anderes Gerät übernehmen. Prüfen, dass es dort ebenfalls abgemeldet und
+   ohne Fehler startet.
+5. Vor und nach jedem Fall Modell, Android-Version, CupCal-Version,
+   App-Modus und Sitzungsergebnis notieren.
+
+**Ergebnisstand:** Die Speicheradaptertests bestätigen das Verhalten bei
+fehlendem Geräteschlüssel. Die vier Fälle sind auf echter Android-Hardware
+noch nicht dokumentiert.
+
+| Fall | Geräteprüfung | Gerät / Android-Version / CupCal-Version / App-Modus |
+| --- | --- | --- |
+| App-Update und Neustart auf demselben Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| Neuinstallation auf demselben Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| Wiederherstellung aus Cloud-Backup | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| Übertragung auf ein anderes Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+
 **Ergebnisstand:** Eine iOS-Prüfung auf echter Hardware wurde auf Wunsch nicht
 durchgeführt und ist für diesen Abschluss nicht erforderlich. Die Tabelle
 kennzeichnet die Fälle daher weiterhin als nicht auf echter Hardware geprüft.
