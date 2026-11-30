@@ -13,6 +13,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { buildImportHistoryCsv } from '@/services/import-history-csv';
+import { shareImportHistoryCsv } from '@/services/share-import-history-csv';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
@@ -187,6 +189,7 @@ export default function AdminImportScreen() {
   const [historyEndDateText, setHistoryEndDateText] = useState('');
   const [activeHistoryRange, setActiveHistoryRange] = useState<{ startDate: string; endDate: string } | null>(null);
   const [showHistoryRangeError, setShowHistoryRangeError] = useState(false);
+  const [isExportingHistory, setIsExportingHistory] = useState(false);
   const historyRangeInput = dateRangeFromInputs(historyStartDateText, historyEndDateText);
   const historyQuery = useGetAdminImportHistory(activeHistoryRange ?? undefined, {
     query: {
@@ -217,6 +220,36 @@ export default function AdminImportScreen() {
     setHistoryEndDateText('');
     setActiveHistoryRange(null);
     setShowHistoryRangeError(false);
+  };
+
+  const exportImportHistory = async () => {
+    const entries = historyQuery.data?.entries;
+    if (!entries?.length || isExportingHistory) return;
+
+    setIsExportingHistory(true);
+    try {
+      if (Platform.OS === 'web') {
+        const csv = buildImportHistoryCsv(entries);
+        const date = new Date().toISOString().slice(0, 10);
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `cupcal-importverlauf-${date}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        await shareImportHistoryCsv(entries);
+      }
+    } catch {
+      Alert.alert(
+        'Export fehlgeschlagen',
+        'Der Importverlauf konnte nicht als CSV exportiert werden.',
+      );
+    } finally {
+      setIsExportingHistory(false);
+    }
   };
 
   const chooseFile = async () => {
@@ -1031,6 +1064,29 @@ export default function AdminImportScreen() {
                   Einträge ohne gespeicherten Zeitraum werden bei aktiver Filterung nicht angezeigt.
                 </Text>
               ) : null}
+              {historyQuery.data?.entries.length ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Importverlauf als CSV exportieren"
+                  accessibilityState={{ disabled: isExportingHistory, busy: isExportingHistory }}
+                  disabled={isExportingHistory}
+                  onPress={() => void exportImportHistory()}
+                  style={({ pressed }) => [
+                    styles.historyExportButton,
+                    { borderColor: colors.border },
+                    pressed ? styles.pressed : null,
+                    isExportingHistory ? styles.disabled : null,
+                  ]}
+                  testID="export-import-history-csv"
+                >
+                  {isExportingHistory
+                    ? <ActivityIndicator color={colors.primary} />
+                    : <Feather name="download" size={16} color={colors.primary} />}
+                  <Text style={[styles.historyExportButtonText, { color: colors.foreground }]}>
+                    {isExportingHistory ? 'CSV wird vorbereitet …' : 'Importverlauf als CSV exportieren'}
+                  </Text>
+                </Pressable>
+              ) : null}
               {historyQuery.isLoading ? (
                 <View style={styles.historyState}>
                   <ActivityIndicator color={colors.primary} />
@@ -1231,6 +1287,8 @@ const styles = StyleSheet.create({
   historyClearButton: { minHeight: 42, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   historyClearButtonText: { fontSize: 12, fontWeight: '600' },
   historyFilterNote: { fontSize: 11, lineHeight: 16, marginTop: 7 },
+  historyExportButton: { minHeight: 42, borderWidth: 1, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, marginTop: 10 },
+  historyExportButtonText: { fontSize: 12, fontWeight: '700' },
   historyState: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9 },
   historyRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12, gap: 5 },
   historyRowHeader: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },

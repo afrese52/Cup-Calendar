@@ -2,6 +2,7 @@ import React from 'react';
 import { afterAll, afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Alert, Dimensions, Platform, StyleSheet } from 'react-native';
+import * as Sharing from 'expo-sharing';
 import AdminImportScreen from '../app/admin/import';
 
 const mockGetDocumentAsync = jest.fn<(...args: any[]) => Promise<any>>();
@@ -9,6 +10,7 @@ const mockReadFile = jest.fn<(...args: any[]) => Promise<string>>();
 const mockPreviewImport = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportSchedule = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportHistory = jest.fn<(...args: any[]) => any>();
+const mockWriteImportHistoryCsv = jest.fn<(...args: any[]) => void>();
 const mockCorrectionHistory = jest.fn<(...args: any[]) => any>();
 const mockSearchStoredEvents = jest.fn<(...args: any[]) => any>();
 const mockPreviewTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
@@ -30,15 +32,22 @@ jest.mock('expo-document-picker', () => ({
 }));
 jest.mock('expo-file-system', () => ({
   File: jest.fn().mockImplementation((...args: any[]) => {
-    const uri = args[0] as string;
+    const uri = args[1] === undefined
+      ? args[0] as string
+      : `file:///cache/${String(args[1])}`;
     return {
+      uri,
+      create: jest.fn(),
+      write: (...writeArgs: any[]) => mockWriteImportHistoryCsv(...writeArgs),
       get size() {
         return mockNativeFileSize;
       },
       text: () => mockReadFile(uri),
     };
   }),
+  Paths: { cache: {} },
 }));
+jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
 }));
@@ -212,6 +221,8 @@ beforeEach(() => {
     isLoading: false,
     isError: false,
   });
+  mockWriteImportHistoryCsv.mockReset();
+  jest.mocked(Sharing.shareAsync).mockClear();
   mockCorrectionHistory.mockReset().mockReturnValue({
     data: { entries: [] },
     isLoading: false,
@@ -1926,6 +1937,123 @@ test('zeigt bei älteren Historieneinträgen weiterhin die Gesamtzahl ohne erfun
     accessibilityRole: 'text',
     accessibilityLabel: 'Neu: 1. Aktualisiert: 0. Übersprungen insgesamt: 3. Für diesen älteren Eintrag ist keine Aufschlüsselung gespeichert.',
   });
+});
+
+test('exportiert gefilterte Historieneinträge CSV-sicher und lässt alte Zeiträume leer', async () => {
+  setPlatformOS('android');
+  mockImportHistory.mockReturnValue({
+    data: {
+      entries: [
+        {
+          id: 40,
+          importedAt: '2026-11-18T12:34:00.000Z',
+          adminUserId: 'admin-id',
+          adminEmail: 'admin@example.org',
+          sourceHint: '=HYPERLINK("https://example.com";"X")',
+          startDate: '2026-11-12',
+          endDate: '2026-11-18',
+          insertedCount: 2,
+          updatedCount: 1,
+          skippedCount: 3,
+          skippedWarningCount: 1,
+          skippedPastCount: 1,
+          skippedInvalidCount: 1,
+        },
+        {
+          id: 41,
+          importedAt: '2026-11-10T09:00:00.000Z',
+          adminUserId: 'admin-id',
+          adminEmail: 'admin@example.org',
+          sourceHint: null,
+          startDate: null,
+          endDate: null,
+          insertedCount: 1,
+          updatedCount: 0,
+          skippedCount: 2,
+          skippedWarningCount: null,
+          skippedPastCount: null,
+          skippedInvalidCount: null,
+        },
+      ],
+    },
+    isLoading: false,
+    isError: false,
+  });
+
+  const screen = await openImportScreen();
+  await fireEvent.press(screen.getByTestId('export-import-history-csv'));
+
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledWith(
+    expect.stringMatching(/^file:\/\/\/cache\/cupcal-importverlauf-\d+-\d+\.csv$/),
+    expect.objectContaining({ mimeType: 'text/csv' }),
+  ));
+  const csv = mockWriteImportHistoryCsv.mock.calls[0]?.[0] as string;
+  expect(csv).toContain('\uFEFF"Importzeitpunkt";"Zeitraum von";"Zeitraum bis";"Quelle";"Neu";"Aktualisiert";"Übersprungen";"Unklare Zuordnung";"Vergangene Termine";"Fehlerhafte Karten"');
+  expect(csv).toContain('"2026-11-18T12:34:00.000Z";"2026-11-12";"2026-11-18";"\'=HYPERLINK(""https://example.com"";""X"")";"2";"1";"3";"1";"1";"1"');
+  expect(csv).toContain('"2026-11-10T09:00:00.000Z";"";"";"";"1";"0";"2";"";"";""');
+});
+
+test('lädt den Importverlauf im Web als CSV-Datei herunter', async () => {
+  setPlatformOS('web');
+  mockImportHistory.mockReturnValue({
+    data: {
+      entries: [{
+        id: 42,
+        importedAt: '2026-11-18T12:34:00.000Z',
+        adminUserId: 'admin-id',
+        adminEmail: 'admin@example.org',
+        sourceHint: 'fortnite.com',
+        startDate: '2026-11-12',
+        endDate: '2026-11-18',
+        insertedCount: 2,
+        updatedCount: 1,
+        skippedCount: 0,
+      }],
+    },
+    isLoading: false,
+    isError: false,
+  });
+
+  const link = { href: '', download: '', click: jest.fn(), remove: jest.fn() };
+  const mockCreateObjectUrl = jest.fn((_blob: Blob) => 'blob:import-history');
+  const mockRevokeObjectUrl = jest.fn();
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const createObjectUrlDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const revokeObjectUrlDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: jest.fn(() => link),
+      body: { appendChild: jest.fn() },
+    },
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { setTimeout: jest.fn() },
+  });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: mockCreateObjectUrl });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: mockRevokeObjectUrl });
+
+  try {
+    const screen = await openImportScreen();
+    await fireEvent.press(screen.getByTestId('export-import-history-csv'));
+
+    await waitFor(() => expect(link.click).toHaveBeenCalledTimes(1));
+    expect(mockCreateObjectUrl).toHaveBeenCalledWith(expect.any(Blob));
+    expect(link.href).toBe('blob:import-history');
+    expect(link.download).toMatch(/^cupcal-importverlauf-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(link.remove).toHaveBeenCalledTimes(1);
+  } finally {
+    if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor);
+    else Reflect.deleteProperty(globalThis, 'document');
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (createObjectUrlDescriptor) Object.defineProperty(URL, 'createObjectURL', createObjectUrlDescriptor);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+    if (revokeObjectUrlDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeObjectUrlDescriptor);
+    else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
 });
 
 test.each(['android', 'ios'])(
