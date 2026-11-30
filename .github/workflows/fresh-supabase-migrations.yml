@@ -14,7 +14,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres-version: ["15", "17"]
+        include:
+          - postgres-version: "15"
+            supabase-postgres-image: "supabase/postgres:15.20.0.006"
+          - postgres-version: "17"
+            supabase-postgres-image: "supabase/postgres:17.12.0.006"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -32,16 +36,17 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install --yes postgresql-client
 
-      - name: Start PostgreSQL ${{ matrix.postgres-version }}
+      - name: Start Supabase PostgreSQL ${{ matrix.postgres-version }}
         run: |
           docker run --detach \
             --name cupcal-postgres \
             --publish 5432:5432 \
             --env POSTGRES_PASSWORD=postgres \
-            postgres:${{ matrix.postgres-version }} \
+            ${{ matrix.supabase-postgres-image }} \
+            postgres -D /etc/postgresql \
             -c wal_level=logical
-          for attempt in {1..30}; do
-            if pg_isready --host 127.0.0.1 --port 5432 --username postgres; then
+          for attempt in {1..60}; do
+            if [[ "$(docker inspect --format='{{.State.Health.Status}}' cupcal-postgres)" == "healthy" ]]; then
               exit 0
             fi
             sleep 1
