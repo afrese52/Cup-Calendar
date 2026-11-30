@@ -979,6 +979,7 @@ export default function AdminImportScreen() {
                     {preview.issues.map((issue, index) => (
                       <View
                         key={`${issue.id ?? issue.title ?? 'karte'}-${index}`}
+                        testID={`import-issue-row-${index}`}
                         style={[styles.issueRow, { borderBottomColor: colors.border }]}
                       >
                         <Text style={[styles.eventTitle, { color: colors.foreground }]}>
