@@ -44,6 +44,7 @@
 - [WebKit-Tests in Replit](webkit-replit-tests.md) — Playwright WebKit braucht GTK unter Xvfb, Nix-Bibliotheken und ein geladenes GIO-TLS-Modul.
 - [React-Native-Web-Tastaturtests](react-native-web-keyboard-tests.md) — Den RNW-Tastaturpfad im Screen-Renderer mit echten Pressable-Key-Handlern testen, nicht nur `onClick` aufrufen.
 - [Expo-Geräteautomation](expo-native-automation.md) — Expo Go kann laufen, obwohl kein steuerbares MCP-Gerät verbunden ist; Cloud-Simulatoren sind in fresea nicht verfügbar.
+- [Gerätetests und Task-Fortsetzung](task-queue-device-testing.md) — Keine echten Gerätetests bis alle Projektaufgaben erledigt sind; zugewiesene Tasks ohne erneute Auswahlfrage fortsetzen.
 - [Gemischte Schreibrichtungen in Screenreader-Labels](bidi-accessibility-labels.md) — Isoliere fremdsprachige Werte in Labels, damit ein deutscher Präfix ihre Leserichtung nicht beeinflusst.
 - [Recovery nach App-Neustart](password-recovery-restart.md) — Recovery-Berechtigung getrennt von der Sitzung speichern und beim Start an die tatsächlich wiederhergestellte Benutzer-ID binden.
 - [Recovery-Link-Fehlertexte](password-recovery-error-messages.md) — Nur bekannte OAuth-Fehlercodes konkret übersetzen; unbekannte Linkdetails nicht an Nutzer weitergeben.

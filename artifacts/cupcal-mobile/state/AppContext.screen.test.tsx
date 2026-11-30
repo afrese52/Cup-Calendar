@@ -143,6 +143,7 @@ function BookmarkState() {
     bookmarkRealtimeUnavailable,
     storageError,
     canRetryLocalBookmarkLoad,
+    isRetryingLocalBookmarkLoad,
     toggleBookmark,
     clearBookmarks,
     retryLocalBookmarkLoad,
@@ -157,6 +158,7 @@ function BookmarkState() {
       <Text testID="bookmark-realtime-unavailable">{String(bookmarkRealtimeUnavailable)}</Text>
       <Text testID="storage-error">{storageError ?? ''}</Text>
       <Text testID="can-retry-local-bookmark-load">{String(canRetryLocalBookmarkLoad)}</Text>
+      <Text testID="is-retrying-local-bookmark-load">{String(isRetryingLocalBookmarkLoad)}</Text>
       <Pressable testID="toggle-bookmark" onPress={() => toggleBookmark('turnier-neu')}>
         <Text>Favorit ändern</Text>
       </Pressable>
@@ -171,6 +173,15 @@ function BookmarkState() {
       </Pressable>
       <Pressable testID="retry-local-bookmark-load" onPress={() => retryLocalBookmarkLoad()}>
         <Text>Favoriten erneut laden</Text>
+      </Pressable>
+      <Pressable
+        testID="retry-local-bookmark-load-twice"
+        onPress={() => {
+          void retryLocalBookmarkLoad();
+          void retryLocalBookmarkLoad();
+        }}
+      >
+        <Text>Favoriten schnell erneut laden</Text>
       </Pressable>
     </>
   );
@@ -902,6 +913,40 @@ test('lädt lokale Favoriten nach einem Ladefehler erneut und entfernt den Fehle
   expect(view.getByTestId('bookmark-ids').props.children).toBe('erneut-geladen');
   expect(view.getByTestId('storage-error').props.children).toBe('');
   expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+});
+
+test('blockiert schnelle parallele lokale Favoriten-Neuversuche bis die Antwort eintrifft', async () => {
+  const slowRetry = deferred<string[]>();
+  let loadCount = 0;
+  bookmarkStore.loadBookmarksForUser.mockImplementation(() => {
+    loadCount += 1;
+    if (loadCount === 1) return Promise.reject(new Error('device storage unavailable'));
+    return slowRetry.promise;
+  });
+  const view = await renderProvider();
+
+  await waitFor(() =>
+    expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('true'),
+  );
+  await act(async () => {
+    await fireEvent.press(view.getByTestId('retry-local-bookmark-load-twice'));
+  });
+
+  expect(loadCount).toBe(2);
+  expect(view.getByTestId('is-retrying-local-bookmark-load').props.children).toBe('true');
+
+  await act(async () => {
+    await fireEvent.press(view.getByTestId('retry-local-bookmark-load-twice'));
+  });
+  expect(loadCount).toBe(2);
+
+  await act(async () => {
+    slowRetry.resolve(['erneut-geladen']);
+    await slowRetry.promise;
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('erneut-geladen');
+  expect(view.getByTestId('is-retrying-local-bookmark-load').props.children).toBe('false');
 });
 
 test('behält den verständlichen Ladefehler, wenn das erneute Laden erneut scheitert', async () => {
