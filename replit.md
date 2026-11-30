@@ -48,6 +48,11 @@ Inoffizielle Android-first Begleit-App für Fortnite-Wettbewerbe mit Kalender, F
 
 - Jegliche Kommunikation, Aufgaben und Beschreibungen im Projekt erfolgen auf Deutsch.
 
+## Task-Agenten und Übernahme erledigter Änderungen
+
+- Agenten außerhalb des Main Agents übernehmen die Änderungen abgeschlossener, ihnen zugewiesener Tasks automatisch in die vorgesehene Arbeitsbasis. Sie fragen den Nutzer nicht erneut, ob diese Änderungen übernommen werden sollen.
+- Den von Replit vorgegebenen Merge- und Freigabeablauf einhalten; technische Plattformschritte nicht umgehen. Falls dadurch eine Übernahme noch aussteht, den Status klar mitteilen, aber keine erneute Zustimmung zur inhaltlichen Übernahme erfragen.
+
 ## Gotchas
 
 _Populate as you build — sharp edges, "always run X before Y" rules._
