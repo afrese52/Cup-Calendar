@@ -218,6 +218,11 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
           aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
           <span>Battle Royale Solo Cash Cup</span>
         </a>
+        <a id="schedule-event-link-preview-age-duplicate"
+          href="/competitive/events/PreviewAgeCup?round=PreviewAgeRound"
+          aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+          <span>Battle Royale Solo Cash Cup – doppelte Karte</span>
+        </a>
         <a id="schedule-event-link-preview-foreign"
           href="https://events.example/competitive/events/ForeignPreviewCup?round=ForeignPreviewRound"
           aria-label="20:00–21:00 Uhr - Battle Royale Duos Cash Cup">
@@ -264,8 +269,16 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     const fresh = await preview(freshDate);
     const freshSnapshot = Date.parse(fresh.result.snapshotAt);
     assert.equal(fresh.result.isSnapshotStale, false);
-    assert.equal(fresh.result.invalidCount, 4);
+    assert.equal(fresh.result.cardCount, 6);
+    assert.equal(fresh.result.importableCount, 1);
+    assert.equal(fresh.result.events.length, 1);
+    assert.equal(fresh.result.events[0].id, "epic:PreviewAgeCup:PreviewAgeRound");
+    assert.equal(fresh.result.invalidCount, 5);
     assert.deepEqual(fresh.result.issues, [{
+      id: "epic:PreviewAgeCup:PreviewAgeRound",
+      title: "Battle Royale Solo Cash Cup – doppelte Karte",
+      errors: ["Doppelte Event-/Rundenkennung."],
+    }, {
       id: "epic:ForeignPreviewCup:ForeignPreviewRound",
       title: "Battle Royale Duos Cash Cup",
       errors: ["Der Eventlink verweist nicht auf eine offizielle Fortnite-Domain."],
@@ -440,6 +453,60 @@ test("liest Eventkarten und wandelt die Berliner Ortszeit nach UTC um", () => {
   assert.equal(result.events[0].end_time, "2026-11-10T21:00:00.000Z");
   assert.equal(result.events[0].team_format, "Solo");
   assert.equal(result.events[0].tournament_type, "Cash Cup");
+});
+
+test("übernimmt dieselbe Eventkennung nur einmal und weist die zweite Karte aus", () => {
+  const html = `
+    <html><body>
+      <h2>10. November 2026</h2>
+      <a id="schedule-event-link-first"
+        href="/competitive/events/DuplicateCup?round=DuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup</span>
+      </a>
+      <a id="schedule-event-link-second"
+        href="/competitive/events/DuplicateCup?round=DuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup – zweite Karte</span>
+      </a>
+    </body></html>`;
+  const result = parseMhtSchedule(makeMht(html));
+
+  assert.equal(result.cardCount, 2);
+  assert.equal(result.validCount, 1);
+  assert.equal(result.invalidCount, 1);
+  assert.deepEqual(result.events.map(({ id }) => id), ["epic:DuplicateCup:DuplicateRound"]);
+  assert.deepEqual(result.issues.map(({ id, title, errors }) => ({ id, title, errors })), [{
+    id: "epic:DuplicateCup:DuplicateRound",
+    title: "Battle Royale Solo Cash Cup – zweite Karte",
+    errors: ["Doppelte Event-/Rundenkennung."],
+  }]);
+});
+
+test("lässt eine gültige Karte nach einer ungültigen Karte mit gleicher Kennung zu", () => {
+  const html = `
+    <html><body>
+      <h2>10. November 2026</h2>
+      <a id="schedule-event-link-invalid-first"
+        href="/competitive/events/RecoverDuplicateCup?round=RecoverDuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo">
+        <span>Battle Royale Solo</span>
+      </a>
+      <a id="schedule-event-link-valid-second"
+        href="/competitive/events/RecoverDuplicateCup?round=RecoverDuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup</span>
+      </a>
+    </body></html>`;
+  const result = parseMhtSchedule(makeMht(html));
+
+  assert.equal(result.validCount, 1);
+  assert.equal(result.invalidCount, 1);
+  assert.equal(result.events[0].id, "epic:RecoverDuplicateCup:RecoverDuplicateRound");
+  assert.deepEqual(result.issues.map(({ id, errors }) => ({ id, errors })), [{
+    id: "epic:RecoverDuplicateCup:RecoverDuplicateRound",
+    errors: ["Turnierart fehlt oder ist nicht eindeutig angegeben."],
+  }]);
 });
 
 test("erkennt dokumentierte, anonymisierte offizielle Eventlink-Muster", () => {
