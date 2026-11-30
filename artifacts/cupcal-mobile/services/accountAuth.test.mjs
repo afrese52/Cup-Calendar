@@ -429,28 +429,45 @@ test('zählt zusammengesetzte Emojis bei der Registrierung nach Codepoints', asy
     {
       name: 'Hautfarbton-Emojis unter der Grenze',
       password: '👍🏽👍🏽',
+      codePoints: 4,
       accepted: false,
     },
     {
       name: 'Hautfarbton-Emojis genau an der Grenze',
       password: '👍🏽'.repeat(3),
+      codePoints: 6,
       accepted: true,
     },
     {
       name: 'ZWJ-Emoji unter der Grenze',
       password: '👩‍💻',
+      codePoints: 3,
       accepted: false,
     },
     {
       name: 'ZWJ-Emojis genau an der Grenze',
       password: '👩‍💻'.repeat(2),
+      codePoints: 6,
+      accepted: true,
+    },
+    {
+      name: 'Flaggen-Emoji unter der Grenze',
+      password: '🇺🇸abc',
+      codePoints: 5,
+      accepted: false,
+    },
+    {
+      name: 'Flaggen-Emoji genau an der Grenze',
+      password: '🇺🇸abcd',
+      codePoints: 6,
       accepted: true,
     },
   ];
 
-  for (const { name, password, accepted } of cases) {
+  for (const { name, password, codePoints, accepted } of cases) {
     await t.test(name, async () => {
-      assert.equal(Array.from(password).length < 6, !accepted);
+      assert.equal(Array.from(password).length, codePoints);
+      assert.equal(codePoints < 6, !accepted);
       let receivedPassword;
       const result = await submitAccountAuth(createAuth({
         signUp: async ({ password: submittedPassword }) => {

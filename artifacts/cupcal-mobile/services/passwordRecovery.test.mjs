@@ -750,28 +750,45 @@ test('zählt zusammengesetzte Emojis bei der Passwortwiederherstellung nach Code
     {
       name: 'Hautfarbton-Emojis unter der Grenze',
       password: '👍🏽👍🏽',
+      codePoints: 4,
       accepted: false,
     },
     {
       name: 'Hautfarbton-Emojis genau an der Grenze',
       password: '👍🏽'.repeat(PASSWORD_MIN_LENGTH / 2),
+      codePoints: PASSWORD_MIN_LENGTH,
       accepted: true,
     },
     {
       name: 'ZWJ-Emoji unter der Grenze',
       password: '👩‍💻',
+      codePoints: 3,
       accepted: false,
     },
     {
       name: 'ZWJ-Emojis genau an der Grenze',
       password: '👩‍💻'.repeat(PASSWORD_MIN_LENGTH / 3),
+      codePoints: PASSWORD_MIN_LENGTH,
+      accepted: true,
+    },
+    {
+      name: 'Flaggen-Emoji unter der Grenze',
+      password: '🇺🇸abc',
+      codePoints: PASSWORD_MIN_LENGTH - 1,
+      accepted: false,
+    },
+    {
+      name: 'Flaggen-Emoji genau an der Grenze',
+      password: '🇺🇸abcd',
+      codePoints: PASSWORD_MIN_LENGTH,
       accepted: true,
     },
   ];
 
-  for (const { name, password, accepted } of cases) {
+  for (const { name, password, codePoints, accepted } of cases) {
     await t.test(name, async () => {
-      assert.equal(Array.from(password).length < PASSWORD_MIN_LENGTH, !accepted);
+      assert.equal(Array.from(password).length, codePoints);
+      assert.equal(codePoints < PASSWORD_MIN_LENGTH, !accepted);
       let updatedPassword;
       const recovery = createPasswordRecovery(createAuth({
         updateUser: async ({ password: submittedPassword }) => {
