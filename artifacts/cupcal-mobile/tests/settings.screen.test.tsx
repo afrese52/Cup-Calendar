@@ -312,26 +312,47 @@ test.each(['ios', 'android'] as const)(
 );
 
 test.each([
-  ['Anmeldung', 'sign-in'],
-  ['Registrierung', 'sign-up'],
-  ['Passwortlink', 'forgot-password'],
-] as const)('setzt den Screenreader-Fokus nach fehlenden Eingaben bei %s auf die Fehlermeldung', async (_name, mode) => {
-  const view = await openSettings();
-  if (mode === 'sign-up') {
-    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
-  } else if (mode === 'forgot-password') {
-    await fireEvent.press(view.getByTestId('forgot-password-button'));
-  }
-  sendAccessibilityFocus.mockClear();
+  ['iOS', 'Anmeldung', 'ios', 'sign-in'],
+  ['Android', 'Anmeldung', 'android', 'sign-in'],
+  ['iOS', 'Registrierung', 'ios', 'sign-up'],
+  ['Android', 'Registrierung', 'android', 'sign-up'],
+  ['iOS', 'Passwortlink', 'ios', 'forgot-password'],
+  ['Android', 'Passwortlink', 'android', 'forgot-password'],
+] as const)(
+  'hält die Fehlermeldung nach fehlenden Eingaben bei %s für %s erreichbar',
+  async (_platformName, _modeName, platform, mode) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
 
-  await fireEvent.press(view.getByTestId('auth-submit-button'));
+    try {
+      const view = await openSettings();
+      if (mode === 'sign-up') {
+        await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      } else if (mode === 'forgot-password') {
+        await fireEvent.press(view.getByTestId('forgot-password-button'));
+      }
+      sendAccessibilityFocus.mockClear();
 
-  const errorMessage = await view.findByTestId('auth-error-message');
-  expect(errorMessage.props.accessible).toBe(true);
-  expect(errorMessage.props.accessibilityRole).toBe('alert');
-  await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
-  expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus');
-});
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(errorMessage.props).toMatchObject({
+        accessible: true,
+        accessibilityRole: 'alert',
+        accessibilityLiveRegion: 'assertive',
+      });
+      expect(view.getByText(errorMessage.props.children)).toBeTruthy();
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+        expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus');
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test.each(['ios', 'android'] as const)(
   'meldet eine erfolgreiche Anmeldung auf %s nur über den Kontostatus an',
@@ -512,23 +533,45 @@ test('weist bei der Registrierung fünf Emojis sichtbar ab und akzeptiert sechs'
   });
 });
 
-test('zeigt einen Anmeldefehler sichtbar an', async () => {
-  auth.signInWithPassword.mockResolvedValue({
-    error: new Error('Invalid login credentials'),
-  });
-  const view = await openSettings();
-  await enterCredentials(view);
+test.each(['ios', 'android'] as const)(
+  'gibt einen Anmeldefehler auf %s über einen erreichbaren Screenreader-Pfad aus',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
 
-  await fireEvent.press(view.getByTestId('auth-submit-button'));
+    try {
+      auth.signInWithPassword.mockResolvedValue({
+        error: new Error('Invalid login credentials'),
+      });
+      const view = await openSettings();
+      await enterCredentials(view);
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
 
-  const errorMessage = await view.findByTestId('auth-error-message');
-  expect(errorMessage.props.accessibilityRole).toBe('alert');
-  expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
-  expect(errorMessage.props.children).toBe(
-    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
-  );
-  await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
-});
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(errorMessage.props).toMatchObject({
+        accessible: true,
+        accessibilityRole: 'alert',
+        accessibilityLiveRegion: 'assertive',
+      });
+      expect(errorMessage.props.children).toBe(
+        'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+      );
+      expect(view.getByText(errorMessage.props.children)).toBeTruthy();
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+        expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus');
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('ermöglicht nach abgelehnter Anmeldung einen korrigierten zweiten Versuch', async () => {
   auth.signInWithPassword.mockResolvedValueOnce({
@@ -1551,14 +1594,21 @@ test.each([
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         await fireEvent.press(view.getByTestId('auth-submit-button'));
         const errorMessage = await view.findByTestId('auth-error-message');
-        expect(errorMessage.props.accessible).toBe(true);
-        expect(errorMessage.props.accessibilityRole).toBe('alert');
-        expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
-        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(attempt));
-        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[attempt - 1]!;
-        expect(focusEvent).toBe('focus');
-        expect((focusTarget as { props?: { testID?: string } } | null)?.props?.testID)
-          .toBe('auth-error-message');
+        expect(errorMessage.props).toMatchObject({
+          accessible: true,
+          accessibilityRole: 'alert',
+          accessibilityLiveRegion: 'assertive',
+        });
+        if (platform === 'ios') {
+          await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(attempt));
+          const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[attempt - 1]!;
+          expect(focusEvent).toBe('focus');
+          expect((focusTarget as { props?: { testID?: string } } | null)?.props?.testID)
+            .toBe('auth-error-message');
+        } else {
+          expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+          expect(announceForAccessibility).not.toHaveBeenCalled();
+        }
         if (attempt === 1) {
           firstErrorText = errorMessage.props.children;
         } else {
@@ -1566,7 +1616,8 @@ test.each([
         }
       }
 
-      expect(sendAccessibilityFocus).toHaveBeenCalledTimes(2);
+      if (platform === 'ios') expect(sendAccessibilityFocus).toHaveBeenCalledTimes(2);
+      else expect(sendAccessibilityFocus).not.toHaveBeenCalled();
       if (mode === 'sign-in') expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
       if (mode === 'sign-up') expect(auth.signUp).toHaveBeenCalledTimes(2);
       if (mode === 'forgot-password') expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
@@ -1925,6 +1976,113 @@ test('hält Wiederherstellungsfehler und Aktionen bei 200 Prozent Schrift auf kl
   expect(compactScreen.getByTestId('auth-submit-button')).toBeTruthy();
   expect(compactScreen.getByTestId('auth-mode-toggle')).toBeTruthy();
 });
+
+test.each([
+  [
+    'Anmeldung',
+    'sign-in',
+    new Error('Invalid login credentials'),
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+  ],
+  [
+    'Registrierung',
+    'sign-up',
+    Object.assign(new Error('User already registered'), { code: 'user_already_registered' }),
+    'Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich an oder fordere einen neuen Passwort-Link an.',
+  ],
+] as const)(
+  'zeigt den vollständigen %s-Fehler bei 200 Prozent Schrift und hält Eingaben und Aktionen erreichbar',
+  async (_name, mode, error, expectedError) => {
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
+    if (mode === 'sign-in') {
+      auth.signInWithPassword.mockResolvedValue({ error });
+    } else {
+      auth.signUp.mockResolvedValue({ data: { session: null }, error });
+    }
+
+    const view = await openSettings();
+    const scrollView = view.getByTestId('settings-scroll-view');
+    const compactScreen = within(scrollView);
+    if (mode === 'sign-up') {
+      await fireEvent.press(compactScreen.getByTestId('auth-mode-toggle'));
+    }
+    await fireEvent.changeText(compactScreen.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.changeText(compactScreen.getByTestId('auth-password-input'), 'test-password');
+    await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+
+    const errorMessage = await compactScreen.findByTestId('auth-error-message');
+    const emailInput = compactScreen.getByTestId('auth-email-input');
+    const passwordInput = compactScreen.getByTestId('auth-password-input');
+    const submitButton = compactScreen.getByTestId('auth-submit-button');
+    const submitLabel = within(submitButton).getByText(
+      mode === 'sign-in' ? 'Anmelden' : 'Konto erstellen',
+    );
+    const modeToggle = compactScreen.getByTestId('auth-mode-toggle');
+    const modeToggleLabel = within(modeToggle).getByText(
+      mode === 'sign-in' ? 'Noch kein Konto? Registrieren' : 'Schon ein Konto? Anmelden',
+    );
+    expect(StyleSheet.flatten(submitButton.props.style)).toMatchObject({ minHeight: 48 });
+    expect(StyleSheet.flatten(submitButton.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(submitButton.props.style).maxHeight).toBeUndefined();
+    expect(StyleSheet.flatten(modeToggle.props.style)).toMatchObject({ minHeight: 40 });
+    expect(StyleSheet.flatten(modeToggle.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(modeToggle.props.style).maxHeight).toBeUndefined();
+
+    expect(Dimensions.get('window').fontScale).toBe(2);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(errorMessage.props.children).toBe(expectedError);
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.allowFontScaling).not.toBe(false);
+    expect(errorMessage.props.numberOfLines).toBeUndefined();
+    expect(errorMessage.props.ellipsizeMode).toBeUndefined();
+    expect(StyleSheet.flatten(errorMessage.props.style).lineHeight).toBe(30);
+    expect(emailInput.props.value).toBe('test@example.invalid');
+    expect(passwordInput.props.value).toBe('test-password');
+    expect(StyleSheet.flatten(submitLabel.props.style)).toMatchObject({
+      width: '100%',
+      flexShrink: 1,
+      textAlign: 'center',
+    });
+    expect(submitLabel.props.allowFontScaling).not.toBe(false);
+    expect(submitLabel.props.numberOfLines).toBeUndefined();
+    expect(submitLabel.props.ellipsizeMode).toBeUndefined();
+    expect(modeToggleLabel.props.allowFontScaling).not.toBe(false);
+    expect(modeToggleLabel.props.numberOfLines).toBeUndefined();
+    expect(modeToggleLabel.props.ellipsizeMode).toBeUndefined();
+    expect(submitButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(modeToggle).toBeTruthy();
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 600 },
+        contentSize: { width: compactDimensions.width, height: 1200 },
+        layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+      },
+    });
+
+    expect(compactScreen.getByTestId('auth-email-input')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-password-input')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-error-message').props.children).toBe(expectedError);
+    expect(compactScreen.getByTestId('auth-submit-button')).toBeTruthy();
+    expect(compactScreen.getByTestId('auth-mode-toggle')).toBeTruthy();
+    if (mode === 'sign-in') {
+      expect(compactScreen.getByTestId('forgot-password-button')).toBeTruthy();
+      expect(compactScreen.getByTestId('resend-confirmation-button')).toBeTruthy();
+      expect(compactScreen.getByText('Bestätigungslink erneut senden')).toBeTruthy();
+    }
+    await fireEvent.press(compactScreen.getByTestId('auth-submit-button'));
+    expect(compactScreen.getByTestId('auth-error-message').props.children).toBe(expectedError);
+    if (mode === 'sign-in') {
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+    } else {
+      expect(auth.signUp).toHaveBeenCalledTimes(2);
+    }
+  },
+);
 
 test('hält Eingabe, Rückmeldung und Zurück-Aktion auf kleinem Display erreichbar', async () => {
   const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
@@ -3947,14 +4105,18 @@ test.each(['ios', 'android'] as const)(
       expect(errorMessage.props.children).toBe(
         'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
       );
+      expect(errorMessage.props.accessible).toBe(true);
       expect(errorMessage.props.accessibilityRole).toBe('alert');
       expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
       expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
       expect(announceForAccessibility).toHaveBeenCalledTimes(platform === 'ios' ? 1 : 0);
       if (platform === 'ios') {
         expect(announceForAccessibility).toHaveBeenCalledWith('Abmeldung läuft. Bitte warten.');
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+        expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus');
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
       }
-      expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus');
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
@@ -4234,11 +4396,13 @@ test.each(['ios', 'android'] as const)(
       );
       expect(errorMessage.props.children).not.toContain(rawServerMessage);
       expect(errorMessage.props.children).not.toContain(rawServerCode);
-      await waitFor(() => {
-        const focusedError = sendAccessibilityFocus.mock.calls.find(([target]) =>
-          (target as { props?: { testID?: string } }).props?.testID === 'auth-error-message');
-        expect(focusedError?.[1]).toBe('focus');
-      });
+      const focusedError = () => sendAccessibilityFocus.mock.calls.find(([target]) =>
+        (target as { props?: { testID?: string } }).props?.testID === 'auth-error-message');
+      if (platform === 'ios') {
+        await waitFor(() => expect(focusedError()?.[1]).toBe('focus'));
+      } else {
+        expect(focusedError()).toBeUndefined();
+      }
 
       expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
       const retryButton = view.getByTestId('delete-account-confirm-button');
@@ -4552,11 +4716,13 @@ test.each(['ios', 'android'] as const)(
       expect(errorMessage.props.children).not.toContain(rawServerMessage);
       expect(errorMessage.props.children).not.toContain(rawServerCode);
       expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
-      await waitFor(() => {
-        const focusedError = sendAccessibilityFocus.mock.calls.find(([target]) =>
-          (target as { props?: { testID?: string } }).props?.testID === 'auth-error-message');
-        expect(focusedError?.[1]).toBe('focus');
-      });
+      const focusedError = () => sendAccessibilityFocus.mock.calls.find(([target]) =>
+        (target as { props?: { testID?: string } }).props?.testID === 'auth-error-message');
+      if (platform === 'ios') {
+        await waitFor(() => expect(focusedError()?.[1]).toBe('focus'));
+      } else {
+        expect(focusedError()).toBeUndefined();
+      }
 
       const retryButton = view.getByTestId('delete-account-confirm-button');
       expect(retryButton.props.accessibilityState).toMatchObject({

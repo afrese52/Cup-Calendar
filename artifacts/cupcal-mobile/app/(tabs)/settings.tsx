@@ -290,7 +290,7 @@ export default function SettingsScreen() {
   }, [accountDeletionRetryAvailableAt]);
 
   useEffect(() => {
-    if (!authError || isSubmittingAuth || Platform.OS === 'web') return;
+    if (!authError || isSubmittingAuth || Platform.OS !== 'ios') return;
 
     if (authErrorRef.current) {
       AccessibilityInfo.sendAccessibilityEvent(authErrorRef.current, 'focus');
@@ -1072,7 +1072,15 @@ export default function SettingsScreen() {
                   accessibilityRole="alert"
                   accessibilityLiveRegion="assertive"
                   testID="auth-error-message"
-                  style={[styles.authNotice, { color: colors.destructive }]}
+                  style={[
+                    styles.authNotice,
+                    {
+                      color: colors.destructive,
+                      ...(authMode === 'forgot-password'
+                        ? {}
+                        : { lineHeight: Math.max(18, 15 * fontScale) }),
+                    },
+                  ]}
                 >
                   {authError}
                 </Text>

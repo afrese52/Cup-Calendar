@@ -333,6 +333,29 @@ test('falls back to the original page and asset when compression fails', async (
     assert.equal(pageResponse.headers['content-length'], String(Buffer.byteLength(originalPage)));
     assert.equal(pageResponse.body.toString(), originalPage);
 
+    const pageHeadResponse = await getResponse(
+      '/',
+      { 'accept-encoding': 'br, gzip' },
+      fallbackOrigin,
+      'HEAD',
+    );
+    assert.equal(pageHeadResponse.status, pageResponse.status);
+    assert.equal(pageHeadResponse.headers['content-encoding'], undefined);
+    assert.equal(
+      pageHeadResponse.headers['content-length'],
+      pageResponse.headers['content-length'],
+    );
+    assert.equal(
+      pageHeadResponse.headers['content-type'],
+      pageResponse.headers['content-type'],
+    );
+    assert.equal(pageHeadResponse.headers.vary, pageResponse.headers.vary);
+    assert.equal(
+      pageHeadResponse.headers['cache-control'],
+      pageResponse.headers['cache-control'],
+    );
+    assert.equal(pageHeadResponse.body.length, 0);
+
     const assetResponse = await getResponse(
       '/assets/app.js',
       { 'accept-encoding': 'gzip' },
@@ -342,6 +365,29 @@ test('falls back to the original page and asset when compression fails', async (
     assert.equal(assetResponse.headers['content-encoding'], undefined);
     assert.equal(assetResponse.headers['content-length'], String(Buffer.byteLength(originalScript)));
     assert.equal(assetResponse.body.toString(), originalScript);
+
+    const assetHeadResponse = await getResponse(
+      '/assets/app.js',
+      { 'accept-encoding': 'gzip' },
+      fallbackOrigin,
+      'HEAD',
+    );
+    assert.equal(assetHeadResponse.status, assetResponse.status);
+    assert.equal(assetHeadResponse.headers['content-encoding'], undefined);
+    assert.equal(
+      assetHeadResponse.headers['content-length'],
+      assetResponse.headers['content-length'],
+    );
+    assert.equal(
+      assetHeadResponse.headers['content-type'],
+      assetResponse.headers['content-type'],
+    );
+    assert.equal(assetHeadResponse.headers.vary, assetResponse.headers.vary);
+    assert.equal(
+      assetHeadResponse.headers['cache-control'],
+      assetResponse.headers['cache-control'],
+    );
+    assert.equal(assetHeadResponse.body.length, 0);
 
     assert.deepEqual(compressionFailureEvents, [
       {
@@ -357,10 +403,30 @@ test('falls back to the original page and asset when compression fails', async (
       {
         event: 'cupcal.static_compression.failure',
         version: 1,
-        encoding: 'gzip',
+        encoding: 'br',
         failureCount: 2,
         windowFailureCount: 2,
         eligibleResponseCount: 2,
+        fallbackRatePercent: 100,
+        windowSeconds: 60,
+      },
+      {
+        event: 'cupcal.static_compression.failure',
+        version: 1,
+        encoding: 'gzip',
+        failureCount: 3,
+        windowFailureCount: 3,
+        eligibleResponseCount: 3,
+        fallbackRatePercent: 100,
+        windowSeconds: 60,
+      },
+      {
+        event: 'cupcal.static_compression.failure',
+        version: 1,
+        encoding: 'gzip',
+        failureCount: 4,
+        windowFailureCount: 4,
+        eligibleResponseCount: 4,
         fallbackRatePercent: 100,
         windowSeconds: 60,
       },
