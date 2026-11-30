@@ -1908,6 +1908,62 @@ test('hält Erklärung und Aktionen des Löschdialogs bei großer Schrift erreic
   expect(compactScreen.queryByText('Konto wirklich löschen?')).toBeNull();
 });
 
+test.each(['ios', 'android'] as const)(
+  'hält Erklärung und beide Löschaktionen nach einer Drehung auf %s erreichbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const portraitDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
+    Dimensions.set({ window: portraitDimensions, screen: portraitDimensions });
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+
+    try {
+      const view = await render(<SettingsScreen />);
+      expect(await view.findByText('test@example.invalid')).toBeTruthy();
+      const scrollView = view.getByTestId('settings-scroll-view');
+      await fireEvent.press(view.getByTestId('delete-account-button'));
+      expect(view.getByTestId('delete-account-confirmation-dialog')).toBeTruthy();
+
+      const landscapeDimensions = { width: 568, height: 320, scale: 1, fontScale: 1 };
+      await act(async () => {
+        Dimensions.set({ window: landscapeDimensions, screen: landscapeDimensions });
+      });
+
+      expect(Dimensions.get('window')).toEqual(landscapeDimensions);
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 900 },
+          contentSize: { width: 568, height: 1800 },
+          layoutMeasurement: { width: 568, height: landscapeDimensions.height },
+        },
+      });
+
+      const resizedScreen = within(scrollView);
+      expect(resizedScreen.getByTestId('delete-account-confirmation-description').props.children)
+        .toBe(
+          'Dein Konto und deine gespeicherten Favoriten werden endgültig entfernt. Zuerst senden wir einen Link an deine E-Mail-Adresse. Gelöscht wird erst, wenn du diesen Link öffnest.',
+        );
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 1500 },
+          contentSize: { width: 568, height: 1800 },
+          layoutMeasurement: { width: 568, height: landscapeDimensions.height },
+        },
+      });
+
+      const confirmButton = resizedScreen.getByTestId('delete-account-confirm-button');
+      const cancelButton = resizedScreen.getByTestId('delete-account-cancel-button');
+      expect(confirmButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+      expect(cancelButton).toBeTruthy();
+      await fireEvent.press(cancelButton);
+      expect(view.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('hält Wiederherstellungsaktionen bei großer Schrift und geöffneter Tastatur erreichbar', async () => {
   const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 2 };
   Dimensions.set({
