@@ -402,6 +402,118 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       skipped_cards: [],
     }], "Der Datenbankaufruf muss Termin und Historie gemeinsam schreiben.");
 
+    const retryEvent = {
+      ...importedEvent,
+      id: "epic:cup:idempotent-import",
+      title: "Import mit stabilem Versuchsschlüssel",
+    };
+    const retryHistory = {
+      ...history,
+      sourceHint: "idempotency-retry-test",
+      idempotencyKey: "same-import-attempt",
+      insertedCount: 1,
+      updatedCount: 0,
+    };
+    const retryAdmin = createPostgresAtomicImportAdmin(pool);
+    const initialRetryResult = await commitMhtImport([retryEvent], retryHistory, retryAdmin);
+    assert.deepEqual(initialRetryResult, { insertedCount: 1, updatedCount: 0 });
+
+    const duplicateRetryResult = await commitMhtImport(
+      [{ ...retryEvent, title: "Wird bei einem Retry nicht übernommen" }],
+      retryHistory,
+      retryAdmin,
+    );
+    assert.deepEqual(
+      duplicateRetryResult,
+      initialRetryResult,
+      "Ein Retry muss die ursprünglichen Zähler zurückgeben, ohne den Import erneut auszuführen.",
+    );
+    const deliberateImportResult = await commitMhtImport(
+      [{ ...retryEvent, title: "Absichtlich erneut importierter Termin" }],
+      {
+        ...retryHistory,
+        idempotencyKey: "deliberate-new-import",
+        insertedCount: 0,
+        updatedCount: 1,
+      },
+      retryAdmin,
+    );
+    assert.deepEqual(deliberateImportResult, { insertedCount: 0, updatedCount: 1 });
+
+    const idempotentHistoryRows = await pool.query(
+      `SELECT inserted_count, updated_count
+       FROM public.admin_import_history
+       WHERE source_hint = $1
+       ORDER BY id`,
+      [retryHistory.sourceHint],
+    );
+    assert.deepEqual(idempotentHistoryRows.rows, [
+      { inserted_count: 1, updated_count: 0 },
+      { inserted_count: 0, updated_count: 1 },
+    ], "Derselbe Versuch darf nur einen Historieneintrag erhalten; ein neuer Versuch muss einen eigenen erzeugen.");
+    const idempotentEvent = await pool.query(
+      "SELECT title FROM public.fortnite_events WHERE id = $1",
+      [retryEvent.id],
+    );
+    assert.deepEqual(idempotentEvent.rows, [{ title: "Absichtlich erneut importierter Termin" }]);
+    const idempotencyRecords = await pool.query(
+      `SELECT idempotency_key
+       FROM public.admin_import_idempotency
+       WHERE admin_user_id = $1
+       ORDER BY idempotency_key`,
+      [adminUserId],
+    );
+    assert.deepEqual(idempotencyRecords.rows, [
+      { idempotency_key: "deliberate-new-import" },
+      { idempotency_key: "same-import-attempt" },
+    ]);
+
+    const concurrentRetryEvent = {
+      ...retryEvent,
+      id: "epic:cup:idempotent-concurrent-import",
+    };
+    const concurrentRetryHistory = {
+      ...retryHistory,
+      sourceHint: "idempotency-concurrent-retry-test",
+      idempotencyKey: "same-concurrent-attempt",
+    };
+    const concurrentRetryAdmin = createConcurrentPostgresAtomicImportAdmin(pool, 2);
+    const concurrentRetryResults = await Promise.all([
+      commitMhtImport(
+        [{ ...concurrentRetryEvent, title: "Paralleler Versuch A" }],
+        concurrentRetryHistory,
+        concurrentRetryAdmin,
+      ),
+      commitMhtImport(
+        [{ ...concurrentRetryEvent, title: "Paralleler Versuch B" }],
+        concurrentRetryHistory,
+        concurrentRetryAdmin,
+      ),
+    ]);
+    assert.deepEqual(concurrentRetryResults, [
+      { insertedCount: 1, updatedCount: 0 },
+      { insertedCount: 1, updatedCount: 0 },
+    ]);
+    const concurrentRetryHistoryRows = await pool.query(
+      `SELECT count(*)::integer AS count
+       FROM public.admin_import_history
+       WHERE source_hint = $1`,
+      [concurrentRetryHistory.sourceHint],
+    );
+    assert.equal(
+      concurrentRetryHistoryRows.rows[0].count,
+      1,
+      "Gleichzeitige Wiederholungen desselben Schlüssels dürfen nur eine Historie schreiben.",
+    );
+    const concurrentRetryEventRow = await pool.query(
+      "SELECT title FROM public.fortnite_events WHERE id = $1",
+      [concurrentRetryEvent.id],
+    );
+    assert.ok(
+      ["Paralleler Versuch A", "Paralleler Versuch B"].includes(concurrentRetryEventRow.rows[0]?.title),
+      "Das Event muss dem ersten Transaktionsaufruf entsprechen, nicht einem erneuten Upsert.",
+    );
+
     const duplicateSourceHint = "duplicate-event-keys";
     const duplicateHistoryCountBefore = await pool.query(
       "SELECT count(*)::integer AS count FROM public.admin_import_history",
@@ -713,6 +825,69 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
         `Für den abgelehnten Wert in ${field} darf keine Importhistorie gespeichert werden.`,
       );
     }
+
+    const recoverableEvent = {
+      ...atomicEvent,
+      id: "epic:cup:idempotent-import-retry-after-failure",
+      title: "Import nach korrigiertem Schreibfehler",
+    };
+    const failedAttemptHistory = {
+      ...history,
+      sourceHint: "idempotent-retry-after-failure",
+      idempotencyKey: "retry-after-failed-write",
+      skippedWarningCount: -1,
+    };
+    await assert.rejects(
+      commitMhtImport([recoverableEvent], failedAttemptHistory, atomicAdmin),
+      (error) => error.name === "MhtImportTransactionError",
+      "Ein fehlerhafter Historieneintrag muss den idempotenten Versuch vollständig zurückrollen.",
+    );
+    const failedAttemptState = await pool.query(
+      `SELECT
+         (SELECT count(*)::integer FROM public.fortnite_events WHERE id = $1) AS event_count,
+         (SELECT count(*)::integer FROM public.admin_import_history WHERE source_hint = $2) AS history_count,
+         (SELECT count(*)::integer FROM public.admin_import_idempotency
+          WHERE admin_user_id = $3 AND idempotency_key = $4) AS attempt_count`,
+      [
+        recoverableEvent.id,
+        failedAttemptHistory.sourceHint,
+        adminUserId,
+        failedAttemptHistory.idempotencyKey,
+      ],
+    );
+    assert.deepEqual(failedAttemptState.rows, [{
+      event_count: 0,
+      history_count: 0,
+      attempt_count: 0,
+    }], "Ein fehlgeschlagener Versuch darf weder Teiltermine, Historie noch einen Idempotenz-Eintrag hinterlassen.");
+
+    const recoveredAttemptResult = await commitMhtImport(
+      [recoverableEvent],
+      {
+        ...failedAttemptHistory,
+        skippedWarningCount: 0,
+      },
+      atomicAdmin,
+    );
+    assert.deepEqual(recoveredAttemptResult, { insertedCount: 1, updatedCount: 0 });
+    const recoveredAttemptState = await pool.query(
+      `SELECT
+         (SELECT count(*)::integer FROM public.fortnite_events WHERE id = $1) AS event_count,
+         (SELECT count(*)::integer FROM public.admin_import_history WHERE source_hint = $2) AS history_count,
+         (SELECT count(*)::integer FROM public.admin_import_idempotency
+          WHERE admin_user_id = $3 AND idempotency_key = $4) AS attempt_count`,
+      [
+        recoverableEvent.id,
+        failedAttemptHistory.sourceHint,
+        adminUserId,
+        failedAttemptHistory.idempotencyKey,
+      ],
+    );
+    assert.deepEqual(recoveredAttemptState.rows, [{
+      event_count: 1,
+      history_count: 1,
+      attempt_count: 1,
+    }], "Nach einem Fehler muss derselbe Schlüssel einen erfolgreichen neuen Schreibversuch erlauben.");
 
     const warnedExistingEvent = {
       ...repeatedEvent,

@@ -428,6 +428,23 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
     });
     const apiUrl = `http://127.0.0.1:${apiServer.address().port}/api`;
 
+    const missingKeyResponse = await fetch(
+      `${apiUrl}/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-import-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    assert.equal(missingKeyResponse.status, 400);
+    assert.deepEqual(await missingKeyResponse.json(), {
+      error: "Der Importversuch-Schlüssel fehlt oder ist ungültig.",
+    });
+    assert.equal(storedRows.length, 0, "Ohne Versuchsschlüssel wird kein Import ausgeführt.");
+
     const importResponse = await fetch(
       `${apiUrl}/v1/admin/events/import?confirmStaleSnapshot=true`,
       {
@@ -435,6 +452,7 @@ test("liefert importierte Fixture-Termine über den passenden Turniertyp-Filter"
         headers: {
           Authorization: "Bearer valid-admin-import-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "missing-migration-retry",
         },
         body: sourceText,
       },
@@ -648,6 +666,7 @@ test("meldet fehlende Importspalten am Admin-Endpunkt und speichert keine Teilda
       headers: {
         Authorization: "Bearer missing-import-migration-token",
         "Content-Type": "text/plain; charset=utf-8",
+        "Idempotency-Key": "migration-retry-attempt",
       },
       body: sourceText,
     };
@@ -1511,6 +1530,7 @@ test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Sch
         headers: {
           Authorization: "Bearer valid-admin-import-read-error-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "read-error-attempt",
         },
         body: sourceText,
       },
@@ -1630,6 +1650,7 @@ Content-Type: text/html; charset=utf-8
         headers: {
           Authorization: "Bearer valid-empty-range-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "empty-range-attempt",
         },
         body: sourceText,
       },
@@ -1743,6 +1764,7 @@ test("weist MHT-Dateien ohne Snapshot-Zeitpunkt ab, ohne Termine oder Importhist
         headers: {
           Authorization: "Bearer missing-snapshot-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "missing-snapshot-attempt",
         },
         body: sourceText,
       },
@@ -1935,6 +1957,7 @@ Content-Type: text/html; charset=utf-8
         headers: {
           Authorization: "Bearer valid-import-counts-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "import-counts-attempt",
         },
         body: sourceText,
       },
@@ -1963,6 +1986,7 @@ Content-Type: text/html; charset=utf-8
     assert.ok(!importCall.p_events.some((row) => row.id === "epic:OutsideRange:OutsideRangeRound"));
     assert.equal("inserted_count" in importCall.p_history, false);
     assert.equal("updated_count" in importCall.p_history, false);
+    assert.equal(importCall.p_history.idempotency_key, "import-counts-attempt");
     assert.equal(historyRow.inserted_count, 0);
     assert.equal(historyRow.start_date, "2026-11-15");
     assert.equal(historyRow.end_date, "2026-11-15");
@@ -2163,6 +2187,7 @@ test("liefert echte Supabase-RPC-Zähler unverändert in der Admin-Importantwort
         headers: {
           Authorization: `Bearer ${signIn.data.session.access_token}`,
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "live-mht-rpc-test-attempt",
         },
         body: sourceText,
       },
@@ -2353,6 +2378,7 @@ Content-Type: text/html; charset=utf-8
           headers: {
             Authorization: "Bearer date-boundary-test-token",
             "Content-Type": "text/plain; charset=utf-8",
+            "Idempotency-Key": `date-boundary-${startDate}`,
           },
           body: sourceText,
         },
@@ -2526,6 +2552,7 @@ test("weist Dateien ohne importierbare Termine zurück und speichert weder Termi
         headers: {
           Authorization: "Bearer no-importable-events-token",
           "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "no-importable-events-attempt",
         },
         body: sourceText,
       },

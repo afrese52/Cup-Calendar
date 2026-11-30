@@ -37,6 +37,10 @@ const importDateSchema = z.string()
       && parsed.getUTCMonth() === month! - 1
       && parsed.getUTCDate() === day;
   }, "Das Datum ist ungültig.");
+const importIdempotencyKeySchema = z.string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9._-]+$/);
 const tournamentTypePreviewSchema = z.object({
   eventId: z.string().trim().min(1).max(255),
   tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
@@ -557,6 +561,11 @@ router.post(
   async (req, res): Promise<void> => {
     const sourceText = parseUploadBody(req, res);
     if (sourceText === null) return;
+    const idempotencyKey = importIdempotencyKeySchema.safeParse(req.get("Idempotency-Key"));
+    if (!idempotencyKey.success) {
+      res.status(400).json({ error: "Der Importversuch-Schlüssel fehlt oder ist ungültig." });
+      return;
+    }
     const dateRangeResult = parseImportDateRange(req);
     if (dateRangeResult.error) {
       res.status(400).json({ error: dateRangeResult.error });
@@ -619,6 +628,7 @@ router.post(
         adminUserId: adminUser.id,
         adminEmail: adminUser.email,
         sourceHint: getSourceHint(preview.sourceUrl),
+        idempotencyKey: idempotencyKey.data,
         startDate: preview.startDate,
         endDate: preview.endDate,
         skippedCount: skippedCounts.skippedCount,
