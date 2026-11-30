@@ -972,6 +972,82 @@ test('übersteht gestaffelte Kanalfehler ohne veraltete Favoriten oder doppelte 
   expect(pending.size).toBe(0);
 });
 
+test('sendet nach Teilbestätigung nur das noch offene Turnier erneut', async () => {
+  AppState.currentState = 'active';
+  const pending = new Map([
+    ['turnier-bestaetigt', { isFavorite: true, updatedAt: '2026-01-01T00:00:00.000Z' }],
+    ['turnier-offen', { isFavorite: false, updatedAt: '2026-01-01T00:00:00.000Z' }],
+  ]);
+  const remote = new Map<string, boolean>([['turnier-offen', true]]);
+  let failOpenTurnierOnce = true;
+
+  bookmarkStore.loadBookmarksForUser.mockImplementation(async (userId: string | null) =>
+    userId === 'konto-a' ? ['turnier-bestaetigt'] : [],
+  );
+  bookmarkStore.prepareBookmarksForSync.mockImplementation(async () =>
+    Object.fromEntries([...pending.entries()].map(([eventId, change]) => [eventId, { ...change }])),
+  );
+  bookmarkStore.reconcileBookmarks.mockImplementation(async (
+    _userId: string,
+    remoteBookmarks: RemoteBookmark[],
+  ) => {
+    const remoteById = new Map(remoteBookmarks.map((bookmark) => [bookmark.event_id, bookmark]));
+    for (const [eventId, change] of pending) {
+      if (remoteById.get(eventId)?.is_favorite === change.isFavorite) pending.delete(eventId);
+    }
+    const eventIds = new Set(
+      remoteBookmarks.filter((bookmark) => bookmark.is_favorite).map((bookmark) => bookmark.event_id),
+    );
+    for (const [eventId, change] of pending) {
+      if (change.isFavorite) eventIds.add(eventId);
+      else eventIds.delete(eventId);
+    }
+    return { eventIds: [...eventIds], pendingCount: pending.size };
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    [...remote.entries()].map(([event_id, is_favorite], revision) => ({
+      event_id,
+      is_favorite,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision,
+    })),
+  );
+  mockedSupabase.saveRemoteBookmark.mockImplementation(async (
+    eventId: string,
+    change: { isFavorite: boolean },
+  ) => {
+    if (eventId === 'turnier-offen' && failOpenTurnierOnce) {
+      failOpenTurnierOnce = false;
+      throw new Error('temporary write failure');
+    }
+    remote.set(eventId, change.isFavorite);
+  });
+
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending'));
+  expect([...pending.keys()]).toEqual(['turnier-offen']);
+  expect(pending.get('turnier-offen')?.isFavorite).toBe(false);
+  expect(mockedSupabase.saveRemoteBookmark.mock.calls.map(([eventId]) => eventId))
+    .toEqual(['turnier-bestaetigt', 'turnier-offen']);
+  expect(remote.get('turnier-bestaetigt')).toBe(true);
+  expect(remote.get('turnier-offen')).toBe(true);
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-bestaetigt');
+
+  await act(async () => {
+    await fireEvent.press(view.getByTestId('retry-bookmark-sync'));
+  });
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  expect(mockedSupabase.saveRemoteBookmark.mock.calls.map(([eventId]) => eventId))
+    .toEqual(['turnier-bestaetigt', 'turnier-offen', 'turnier-offen']);
+  expect([...remote.entries()]).toEqual([
+    ['turnier-offen', false],
+    ['turnier-bestaetigt', true],
+  ]);
+  expect(pending.size).toBe(0);
+});
+
 test('sagt lokale Speichern-Aktionen nicht zusätzlich an', async () => {
   let remoteFavorite = false;
   let pendingFavorite: boolean | null = null;
