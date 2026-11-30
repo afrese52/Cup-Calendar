@@ -516,6 +516,8 @@ export default function ResetPasswordScreen() {
                 placeholder="Neues Passwort"
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="next"
+                blurOnSubmit={false}
+                focusable
                 secureTextEntry={!isPasswordVisible}
                 selectionColor={colors.primary}
                 selection={passwordSelection}
@@ -527,6 +529,7 @@ export default function ResetPasswordScreen() {
                 value={password}
                 editable={!isSaving}
                 onChangeText={updatePassword}
+                onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
                 onFocus={() => {
                   passwordInputFocusedRef.current = true;
                 }}
@@ -539,6 +542,7 @@ export default function ResetPasswordScreen() {
                 accessibilityRole="switch"
                 accessibilityLabel={isPasswordVisible ? 'Neues Passwort verbergen' : 'Neues Passwort anzeigen'}
                 accessibilityState={{ checked: isPasswordVisible }}
+                focusable
                 testID="reset-password-visibility-toggle"
                 onPressIn={() => {
                   restorePasswordFocusRef.current = passwordInputFocusedRef.current;
@@ -559,6 +563,7 @@ export default function ResetPasswordScreen() {
                 placeholder="Passwort wiederholen"
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="done"
+                focusable
                 secureTextEntry={!isConfirmPasswordVisible}
                 selectionColor={colors.primary}
                 selection={confirmPasswordSelection}
@@ -585,6 +590,7 @@ export default function ResetPasswordScreen() {
                   isConfirmPasswordVisible ? 'Passwortbestätigung verbergen' : 'Passwortbestätigung anzeigen'
                 }
                 accessibilityState={{ checked: isConfirmPasswordVisible }}
+                focusable
                 testID="reset-password-confirm-visibility-toggle"
                 onPressIn={() => {
                   restoreConfirmPasswordFocusRef.current = confirmPasswordInputFocusedRef.current;
@@ -660,6 +666,7 @@ export default function ResetPasswordScreen() {
               disabled: isSaving || retryWaitSeconds > 0,
               busy: isSaving,
             }}
+            focusable
             testID="reset-password-submit-button"
             disabled={isSaving || retryWaitSeconds > 0}
             onPress={() => void submitNewPassword()}
@@ -688,6 +695,7 @@ export default function ResetPasswordScreen() {
               disabled: isReturningToSignIn,
               busy: isReturningToSignIn,
             }}
+            focusable
             testID="reset-password-return-button"
             disabled={isReturningToSignIn}
             onPress={() => void returnFromReset()}
