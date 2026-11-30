@@ -3608,13 +3608,18 @@ test.each(['ios', 'android'] as const)(
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const rawServerMessage = 'Internal deletion failure at db-private-17; trace=delete-account-8842';
+    const rawServerCode = 'internal_deletion_error';
     try {
       auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
       auth.signInWithOtp
-        .mockResolvedValueOnce({ error: new Error('Mailversand nicht verfügbar') })
+        .mockResolvedValueOnce({
+          error: Object.assign(new Error(rawServerMessage), { code: rawServerCode }),
+        })
         .mockResolvedValueOnce({ error: null });
       const view = await render(<SettingsScreen />);
       expect(await view.findByText('test@example.invalid')).toBeTruthy();
+      sendAccessibilityFocus.mockClear();
       await fireEvent.press(view.getByTestId('delete-account-button'));
       await fireEvent.press(view.getByTestId('delete-account-confirm-button'));
 
@@ -3622,7 +3627,16 @@ test.each(['ios', 'android'] as const)(
       expect(errorMessage.props.accessible).toBe(true);
       expect(errorMessage.props.accessibilityRole).toBe('alert');
       expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
-      expect(errorMessage.props.children).toContain('Mailversand nicht verfügbar');
+      expect(errorMessage.props.children).toBe(
+        'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
+      );
+      expect(errorMessage.props.children).not.toContain(rawServerMessage);
+      expect(errorMessage.props.children).not.toContain(rawServerCode);
+      await waitFor(() => {
+        const focusedError = sendAccessibilityFocus.mock.calls.find(([target]) =>
+          (target as { props?: { testID?: string } }).props?.testID === 'auth-error-message');
+        expect(focusedError?.[1]).toBe('focus');
+      });
 
       expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
       const retryButton = view.getByTestId('delete-account-confirm-button');
@@ -3705,8 +3719,9 @@ test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem 
       });
     });
 
-    expect((await view.findByTestId('auth-error-message')).props.children)
-      .toContain('Mailversand nicht verfügbar');
+    expect((await view.findByTestId('auth-error-message')).props.children).toBe(
+      'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
+    );
     expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState).toMatchObject({
       disabled: false,
       busy: false,
@@ -3742,7 +3757,10 @@ test('erlaubt nach einem API-Fehler im Browser einen neuen Löschlink-Versuch', 
   };
   mockedApi.__requestAccountDeletion
     .mockImplementationOnce(async () => {
-      throw Object.assign(new Error('Server vorübergehend nicht verfügbar'), { status: 503 });
+      throw Object.assign(
+        new Error('Internal deletion failure at db-private-17; trace=api-delete-3901'),
+        { code: 'internal_deletion_error' },
+      );
     })
     .mockImplementationOnce(async () => ({
       confirmationToken: 'api-retry.confirmation.token',
@@ -3758,8 +3776,11 @@ test('erlaubt nach einem API-Fehler im Browser einen neuen Löschlink-Versuch', 
 
     const errorMessage = await view.findByTestId('auth-error-message');
     expect(errorMessage.props.children).toBe(
-      'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.',
+      'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
     );
+    expect(errorMessage.props.accessible).toBe(true);
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
     expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
     expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState).toMatchObject({
       disabled: false,
