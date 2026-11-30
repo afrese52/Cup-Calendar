@@ -451,12 +451,16 @@ prüfen:
    und Sitzungszustand auf B dokumentieren. Bestätigungslinks, E-Mail-Adressen
    und Zugangsdaten nicht teilen.
 
-**Ergebnisstand:** Der automatisierte Bildschirmtest prüft die verständliche
-Fehlermeldung. Der echte Gerätewechsel-Test wurde noch nicht dokumentiert.
+**Ergebnisstand:** Auf Wunsch des Nutzers ist der echte Gerätewechsel-Test
+nicht erforderlich und wurde nicht durchgeführt. Der automatisierte
+Bildschirmtest prüft nur, dass ein simulierter fehlender PKCE-Verifier den
+verständlichen Hinweis auslöst und kein Bestätigungserfolg angezeigt wird. Er
+belegt nicht das Verhalten auf echten Geräten oder den Zustand einer dort
+bereits vorhandenen Sitzung.
 
 | Link angefordert auf | Link geöffnet auf | Ergebnis auf Gerät B | Modell / Betriebssystem / CupCal-Version / Build-Modus |
 | --- | --- | --- | --- |
-| Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
+| Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht auf echter Hardware geprüft | Nicht erfasst |
 
 ### Manuelle Supabase-Passwort- und Recovery-Live-Prüfung
 
