@@ -458,10 +458,13 @@ test(
           resolveSubscribed = resolve;
           rejectSubscription = reject;
         });
-        let resolveRealtimeChange;
-        const realtimeChange = new Promise((resolve) => {
-          resolveRealtimeChange = resolve;
-        });
+        const realtimeChanges = [];
+        const realtimeChangeWaiters = [];
+        const waitForRealtimeChange = () => {
+          const queuedChange = realtimeChanges.shift();
+          if (queuedChange) return Promise.resolve(queuedChange);
+          return new Promise((resolve) => realtimeChangeWaiters.push(resolve));
+        };
         const realtimeStatuses = [];
         realtimeChannel = localClient
           .channel(`migration-realtime-${randomUUID()}`, {
@@ -476,7 +479,9 @@ test(
               filter: `user_id=eq.${realtimeUserId}`,
             },
             (payload) => {
-              resolveRealtimeChange(payload);
+              const resolveChange = realtimeChangeWaiters.shift();
+              if (resolveChange) resolveChange(payload);
+              else realtimeChanges.push(payload);
             },
           )
           .subscribe((status, error) => {
@@ -491,11 +496,15 @@ test(
           subscribed,
           "Der angemeldete lokale Client konnte Realtime nicht abonnieren.",
         );
-        const changedBookmark = await localClient.rpc("sync_user_event_bookmark", {
-          p_event_id: realtimeEventId,
-          p_is_favorite: true,
-          p_updated_at: "2000-01-01T00:00:00.000Z",
-        });
+        const favoritedEvent = waitForRealtimeChange();
+        const changedBookmark = await localClient.rpc(
+          "sync_user_event_bookmark",
+          {
+            p_event_id: realtimeEventId,
+            p_is_favorite: true,
+            p_updated_at: "2000-01-01T00:00:00.000Z",
+          },
+        );
         assert.ifError(changedBookmark.error);
         const persistedBookmark = await localAdmin
           .from("user_event_bookmarks")
@@ -506,14 +515,42 @@ test(
         assert.ifError(persistedBookmark.error);
         assert.equal(persistedBookmark.data?.is_favorite, true);
 
-        const received = await waitForSignal(
-          realtimeChange,
+        const favorited = await waitForSignal(
+          favoritedEvent,
           `Der angemeldete lokale Client erhielt keine Favoritenänderung über Realtime (Status: ${realtimeStatuses.join(", ")}).`,
         );
-        assert.equal(received.eventType, "UPDATE");
-        assert.equal(received.new.user_id, realtimeUserId);
-        assert.equal(received.new.event_id, realtimeEventId);
-        assert.equal(received.new.is_favorite, true);
+        assert.equal(favorited.eventType, "UPDATE");
+        assert.equal(favorited.new.user_id, realtimeUserId);
+        assert.equal(favorited.new.event_id, realtimeEventId);
+        assert.equal(favorited.new.is_favorite, true);
+
+        const unfavoritedEvent = waitForRealtimeChange();
+        const removedBookmark = await localClient.rpc(
+          "sync_user_event_bookmark",
+          {
+            p_event_id: realtimeEventId,
+            p_is_favorite: false,
+            p_updated_at: "3000-01-01T00:00:00.000Z",
+          },
+        );
+        assert.ifError(removedBookmark.error);
+        const persistedUnfavoritedBookmark = await localAdmin
+          .from("user_event_bookmarks")
+          .select("user_id, event_id, is_favorite")
+          .eq("user_id", realtimeUserId)
+          .eq("event_id", realtimeEventId)
+          .single();
+        assert.ifError(persistedUnfavoritedBookmark.error);
+        assert.equal(persistedUnfavoritedBookmark.data?.is_favorite, false);
+
+        const unfavorited = await waitForSignal(
+          unfavoritedEvent,
+          `Der angemeldete lokale Client erhielt das Aufheben des Favoriten nicht über Realtime (Status: ${realtimeStatuses.join(", ")}).`,
+        );
+        assert.equal(unfavorited.eventType, "UPDATE");
+        assert.equal(unfavorited.new.user_id, realtimeUserId);
+        assert.equal(unfavorited.new.event_id, realtimeEventId);
+        assert.equal(unfavorited.new.is_favorite, false);
 
         let resolveDeleteSubscribed;
         let rejectDeleteSubscription;
