@@ -52,6 +52,7 @@ import { useCupCal } from '@/state/AppContext';
 
 const DISCLAIMER =
   'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.';
+const AUTH_MODE_FOCUS_DELAY_MS = 50;
 
 type AuthMode = 'sign-in' | 'sign-up' | 'forgot-password';
 type AuthAction = 'submit' | 'resend-confirmation' | 'sign-out' | 'delete-account';
@@ -119,6 +120,7 @@ export default function SettingsScreen() {
     requestedAuthMode === 'forgot-password' ? 'forgot-password' : 'sign-in',
   );
   const previousAuthModeRef = useRef(authMode);
+  const authModeFocusGenerationRef = useRef(0);
   const previousRequestedAuthModeRef = useRef(requestedAuthMode);
   const [email, setEmail] = useState('');
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
@@ -307,9 +309,30 @@ export default function SettingsScreen() {
     if (previousAuthModeRef.current === authMode) return;
     previousAuthModeRef.current = authMode;
 
-    if (Platform.OS === 'web' || Platform.OS === 'android' || !accountFocusRef.current) return;
-    AccessibilityInfo.sendAccessibilityEvent(accountFocusRef.current, 'focus');
-  }, [authMode]);
+    const focusGeneration = ++authModeFocusGenerationRef.current;
+    if (Platform.OS === 'web' || Platform.OS === 'android' || !isSettingsFocused) return;
+
+    const focusTimer = setTimeout(() => {
+      if (
+        focusGeneration !== authModeFocusGenerationRef.current ||
+        previousAuthModeRef.current !== authMode ||
+        !isSettingsFocused
+      ) {
+        return;
+      }
+
+      if (accountFocusRef.current) {
+        AccessibilityInfo.sendAccessibilityEvent(accountFocusRef.current, 'focus');
+      }
+    }, AUTH_MODE_FOCUS_DELAY_MS);
+
+    return () => {
+      clearTimeout(focusTimer);
+      if (authModeFocusGenerationRef.current === focusGeneration) {
+        authModeFocusGenerationRef.current += 1;
+      }
+    };
+  }, [authMode, isSettingsFocused]);
 
   useEffect(() => {
     if (!showDeleteConfirmation || Platform.OS === 'web' || !deleteConfirmationTitleRef.current) return;
