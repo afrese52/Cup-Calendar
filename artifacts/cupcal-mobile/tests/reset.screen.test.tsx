@@ -224,14 +224,19 @@ test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
   expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
 });
 
-test('hält Passwortregel, Eingaben und Speichern bei 200 Prozent Schrift erreichbar', async () => {
+test('hält Passwortregel, Eingaben, Fehlermeldung und Rückkehraktion bei 200 Prozent Schrift erreichbar', async () => {
   const originalWindow = ReactNative.Dimensions.get('window');
   const originalScreen = ReactNative.Dimensions.get('screen');
+  const originalPlatformOS = Platform.OS;
   const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
   ReactNative.Dimensions.set({
     window: compactDimensions,
     screen: compactDimensions,
   });
+  mockSaveNewPassword
+    .mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { status: 503 }))
+    .mockResolvedValueOnce(undefined);
 
   try {
     const view = await render(<ResetPasswordScreen />);
@@ -269,6 +274,29 @@ test('hält Passwortregel, Eingaben und Speichern bei 200 Prozent Schrift erreic
     expect(view.getByTestId('reset-password-input')).toBeTruthy();
     expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy();
     expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
+
+    await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-123');
+    await fireEvent.changeText(confirmationInput, 'Mein-neues-Passwort-123');
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+    const error = await view.findByText(
+      'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.',
+    );
+    expect(error.props.numberOfLines).toBeUndefined();
+    expect(error.props.ellipsizeMode).toBeUndefined();
+    expect(error.props.allowFontScaling).not.toBe(false);
+    expect(ReactNative.StyleSheet.flatten(error.props.style).lineHeight).toBe(36);
+    expect(view.getByTestId('reset-password-submit-button').props.disabled).not.toBe(true);
+
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+    const success = await view.findByTestId('reset-password-success-message');
+    expect(success.props.accessibilityRole).toBe('status');
+    expect(success.props.accessibilityLiveRegion).toBe('polite');
+    expect(success.props.numberOfLines).toBeUndefined();
+    expect(success.props.allowFontScaling).not.toBe(false);
+    expect(ReactNative.StyleSheet.flatten(success.props.style).lineHeight).toBe(42);
+    expect(view.getByTestId('reset-password-return-button').props.accessibilityLabel)
+      .toBe('Zur Anmeldung');
   } finally {
     await act(async () => {
       ReactNative.Dimensions.set({
@@ -276,6 +304,7 @@ test('hält Passwortregel, Eingaben und Speichern bei 200 Prozent Schrift erreic
         screen: originalScreen,
       });
     });
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
   }
 });
 

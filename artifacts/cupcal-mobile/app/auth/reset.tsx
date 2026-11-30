@@ -603,7 +603,13 @@ export default function ResetPasswordScreen() {
             accessible
             accessibilityRole={Platform.OS === 'ios' && !isSaveErrorAnnounced ? 'alert' : 'text'}
             accessibilityLiveRegion={Platform.OS === 'android' ? 'assertive' : undefined}
-            style={[styles.notice, { color: colors.destructive }]}
+            style={[
+              styles.notice,
+              {
+                color: colors.destructive,
+                lineHeight: Math.max(18, 18 * fontScale),
+              },
+            ]}
           >
             {errorMessage}
           </Text>
@@ -615,7 +621,13 @@ export default function ResetPasswordScreen() {
             accessibilityRole="text"
             accessibilityLabel={`Wartezeit: Du kannst es in ${formatRetryWait(retryWaitSeconds)} erneut versuchen.`}
             testID="reset-password-retry-countdown"
-            style={[styles.retryCountdown, { color: colors.mutedForeground }]}
+            style={[
+              styles.retryCountdown,
+              {
+                color: colors.mutedForeground,
+                lineHeight: Math.max(18, 18 * fontScale),
+              },
+            ]}
           >
             Du kannst es in {formatRetryWait(retryWaitSeconds)} erneut versuchen.
           </Text>
@@ -627,7 +639,13 @@ export default function ResetPasswordScreen() {
             accessibilityRole="status"
             accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
             testID="reset-password-retry-ready"
-            style={[styles.retryCountdown, { color: colors.mutedForeground }]}
+            style={[
+              styles.retryCountdown,
+              {
+                color: colors.mutedForeground,
+                lineHeight: Math.max(18, 18 * fontScale),
+              },
+            ]}
           >
             Die Wartezeit ist abgelaufen. Du kannst es jetzt erneut versuchen.
           </Text>
