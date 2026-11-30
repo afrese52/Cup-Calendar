@@ -510,6 +510,61 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
   );
 
   psql(`
+    SET ROLE service_role;
+    DO $test$
+    BEGIN
+      BEGIN
+        PERFORM public.commit_mht_import(
+          '[{
+            "id":"history-failure-import-event",
+            "title":"Import mit ungültiger Historie",
+            "region":"EU",
+            "game_mode":"Battle Royale",
+            "game_ruleset":"Battle Royale",
+            "team_format":"Solo",
+            "tournament_type":"Cash Cup",
+            "category":"Turnier",
+            "start_time":"2026-12-11T18:00:00Z",
+            "end_time":"2026-12-11T20:00:00Z",
+            "updated_at":"2026-12-11T18:00:00Z"
+          }]'::jsonb,
+          '{
+            "admin_user_id":"not-a-uuid",
+            "admin_email":"invalid-history@cupcal.test",
+            "source_hint":"history rollback test",
+            "start_date":"2026-12-11",
+            "end_date":"2026-12-11",
+            "skipped_count":0,
+            "skipped_warning_count":0,
+            "skipped_past_count":0,
+            "skipped_invalid_count":0,
+            "skipped_cards":[]
+          }'::jsonb
+        );
+        RAISE EXCEPTION 'commit_mht_import must reject an invalid history account ID';
+      EXCEPTION
+        WHEN invalid_text_representation THEN NULL;
+      END;
+    END
+    $test$;
+    RESET ROLE;
+  `);
+
+  assert.equal(
+    psql(`
+      SELECT
+        (SELECT count(*)::text FROM public.fortnite_events
+         WHERE id = 'history-failure-import-event')
+        || ':' ||
+        (SELECT count(*)::text FROM public.admin_import_history
+         WHERE admin_email = 'invalid-history@cupcal.test'
+           AND source_hint = 'history rollback test');
+    `),
+    "0:0",
+    "Ein fehlgeschlagener Historieneintrag muss auch den neu geschriebenen Termin zurückrollen.",
+  );
+
+  psql(`
     SET ROLE authenticated;
     SET request.jwt.claim.sub = '${accountId}';
     SELECT public.sync_user_event_bookmark(
