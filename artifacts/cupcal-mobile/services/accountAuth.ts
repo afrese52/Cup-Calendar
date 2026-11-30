@@ -593,16 +593,47 @@ export async function signOutAccount(auth: AuthApi): Promise<AuthOperationResult
     auth,
     (emailConfirmationGenerations.get(auth) ?? 0) + 1,
   );
+
   try {
     const { error } = await auth.signOut();
-    if (error) throw error;
-    return { ok: true, message: 'Du bist abgemeldet.', clearPassword: true };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error
-        ? error.message
-        : 'Die Abmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
-    };
+    if (!error) {
+      return { ok: true, message: 'Du bist abgemeldet.', clearPassword: true };
+    }
+  } catch {
+    // Continue with local cleanup if the global request throws.
   }
+
+  // Supabase's global sign-out keeps the local session when its server request
+  // fails. Fall back to a local sign-out so an offline user can still leave
+  // this device; a local-scope network error may happen after storage cleared.
+  try {
+    const { error } = await auth.signOut({ scope: 'local' });
+    if (!error) {
+      return {
+        ok: true,
+        message: 'Du bist auf diesem Gerät abgemeldet. Die Abmeldung auf anderen Geräten konnte nicht bestätigt werden.',
+        clearPassword: true,
+      };
+    }
+  } catch {
+    // Verify persisted state below before deciding whether the logout failed.
+  }
+
+  try {
+    const { data, error } = await auth.getSession();
+    if (!error && !data.session) {
+      return {
+        ok: true,
+        message: 'Du bist auf diesem Gerät abgemeldet. Die Abmeldung auf anderen Geräten konnte nicht bestätigt werden.',
+        clearPassword: true,
+      };
+    }
+  } catch {
+    // An unreadable session cannot be reported as safely deleted.
+  }
+
+  return {
+    ok: false,
+    error: 'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+  };
 }

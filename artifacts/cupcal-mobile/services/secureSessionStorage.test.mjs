@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCupCalSupabaseClient } from './createSupabaseClient.ts';
 import { createMigratingSecureStorage } from './secureSessionStorage.ts';
-import { confirmEmailCode } from './accountAuth.ts';
+import { confirmEmailCode, signOutAccount } from './accountAuth.ts';
 
 function createStorage() {
   const values = new Map();
@@ -91,6 +91,68 @@ for (const platform of ['Android', 'iOS']) {
     await clientWithLegacyStorage.auth.dispose();
     await clientAfterUpgrade.auth.dispose();
     await clientAfterRestart.auth.dispose();
+  });
+}
+
+for (const platform of ['Android', 'iOS']) {
+  test(`bleibt nach Offline-Abmeldung und App-Neustart auf ${platform} abgemeldet`, async () => {
+    const legacyStorage = createStorage();
+    const secureStorage = createStorage();
+    let networkRequests = 0;
+    const offlineFetch = async () => {
+      networkRequests += 1;
+      throw new TypeError('Network request failed');
+    };
+    const storage = createMigratingSecureStorage(secureStorage, legacyStorage);
+    const setupClient = createCupCalSupabaseClient(
+      'https://offline-signout.supabase.co',
+      'test-publishable-key',
+      storage,
+      fakeUserFetch,
+    );
+    const sessionKey = 'sb-offline-signout-auth-token';
+
+    try {
+      const { error: setError } = await setupClient.auth.setSession({
+        access_token: accessToken,
+        refresh_token: `offline-refresh-token-${platform}`,
+      });
+      assert.equal(setError, null);
+      assert.ok(await secureStorage.getItem(sessionKey));
+    } finally {
+      await setupClient.auth.dispose();
+    }
+
+    const offlineClient = createCupCalSupabaseClient(
+      'https://offline-signout.supabase.co',
+      'test-publishable-key',
+      createMigratingSecureStorage(secureStorage, legacyStorage),
+      offlineFetch,
+    );
+    try {
+      const result = await signOutAccount(offlineClient.auth);
+      assert.equal(result.ok, true);
+      assert.match(result.message, /auf diesem Gerät abgemeldet/);
+      assert.ok(networkRequests > 0, 'der Server war beim Abmelden nicht erreichbar');
+      assert.equal(await secureStorage.getItem(sessionKey), null);
+      assert.equal(await legacyStorage.getItem(sessionKey), null);
+    } finally {
+      await offlineClient.auth.dispose();
+    }
+
+    const restartedClient = createCupCalSupabaseClient(
+      'https://offline-signout.supabase.co',
+      'test-publishable-key',
+      createMigratingSecureStorage(secureStorage, legacyStorage),
+      offlineFetch,
+    );
+    try {
+      const { data, error } = await restartedClient.auth.getSession();
+      assert.equal(error, null);
+      assert.equal(data.session, null);
+    } finally {
+      await restartedClient.auth.dispose();
+    }
   });
 }
 
