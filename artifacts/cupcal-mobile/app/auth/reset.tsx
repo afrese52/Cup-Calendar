@@ -320,6 +320,12 @@ export default function ResetPasswordScreen() {
 
   const submitNewPassword = async () => {
     if (isSavingRef.current) return;
+    if (
+      retryWaitSeconds > 0 ||
+      (retryAvailableAt !== null && retryAvailableAt > Date.now())
+    ) {
+      return;
+    }
 
     const validationError = getPasswordValidationError(password, confirmPassword);
     if (validationError) {
