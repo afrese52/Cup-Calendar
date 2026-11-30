@@ -253,9 +253,16 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   expect(await view.findByText('Google-Abruf: Abruf erfolgreich')).toBeTruthy();
   expect(await view.findByText('Robots.txt: Abruf durch robots.txt erlaubt')).toBeTruthy();
   expect(view.getByText('Website-Canonical')).toBeTruthy();
-  expect(view.getByLabelText('Website-Canonical: https://www.cupcal.af-software.app/')).toBeTruthy();
-  expect(view.getByLabelText('Google-Canonical: https://cupcal.af-software.app/')).toBeTruthy();
+  expect(view.getByLabelText(
+    'Website-Canonical: \u2068https://www.cupcal.af-software.app/\u2069',
+  )).toBeTruthy();
+  expect(view.getByLabelText(
+    'Google-Canonical: \u2068https://cupcal.af-software.app/\u2069',
+  )).toBeTruthy();
   expect(await view.findByText('Abweichung: Google verwendet eine andere Canonical-Adresse')).toBeTruthy();
+  expect(view.getByTestId('canonical-comparison-status').props.accessibilityLabel).toBe(
+    'Vergleichsstatus: Abweichung: Google verwendet eine andere Canonical-Adresse',
+  );
   expect(await view.findByText(/Abweichung erstmals erfasst: 19\.11\.2026, 11:36/)).toBeTruthy();
   expect(await view.findByText(/Canonical-Werte zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
   expect(view.getByText(/Historie beginnt mit der ersten Abfrage/)).toBeTruthy();
@@ -639,6 +646,63 @@ test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
 
   expect(await view.findByText('Canonical-Adressen stimmen überein')).toBeTruthy();
   expect(view.getAllByText(canonical)).toHaveLength(2);
+  expect(view.getByTestId('website-canonical-value').props.accessibilityLabel).toBe(
+    `Website-Canonical: \u2068${canonical}\u2069`,
+  );
+  expect(view.getByTestId('google-canonical-value').props.accessibilityLabel).toBe(
+    `Google-Canonical: \u2068${canonical}\u2069`,
+  );
+  expect(view.getByTestId('canonical-comparison-status').props.accessibilityLabel).toBe(
+    'Vergleichsstatus: Canonical-Adressen stimmen überein',
+  );
+});
+
+test('behält lange Canonical-Adressen vollständig und getrennt vom Status', async () => {
+  const websiteCanonical = `https://www.cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=website`;
+  const googleCanonical = `https://cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=google`;
+  const view = await renderCanonicalReport(websiteCanonical, googleCanonical);
+
+  expect(view.getByTestId('website-canonical-value').props.children).toBe(websiteCanonical);
+  expect(view.getByTestId('website-canonical-value').props.accessibilityLabel).toBe(
+    `Website-Canonical: \u2068${websiteCanonical}\u2069`,
+  );
+  expect(view.getByTestId('google-canonical-value').props.children).toBe(googleCanonical);
+  expect(view.getByTestId('google-canonical-value').props.accessibilityLabel).toBe(
+    `Google-Canonical: \u2068${googleCanonical}\u2069`,
+  );
+  expect(view.getByTestId('canonical-comparison-status').props.accessibilityLabel).toBe(
+    'Vergleichsstatus: Abweichung: Google verwendet eine andere Canonical-Adresse',
+  );
+});
+
+test.each([
+  {
+    userCanonical: null,
+    googleCanonical: 'https://cupcal.af-software.app/',
+    status: 'Vergleich nicht möglich: Website-Canonical fehlt',
+  },
+  {
+    userCanonical: 'https://cupcal.af-software.app/',
+    googleCanonical: null,
+    status: 'Vergleich nicht möglich: Google-Canonical fehlt',
+  },
+  {
+    userCanonical: null,
+    googleCanonical: null,
+    status: 'Vergleich nicht möglich: Website-Canonical und Google-Canonical fehlen',
+  },
+])('sagt fehlende Canonical-Werte eindeutig an', async ({ userCanonical, googleCanonical, status }) => {
+  const view = await renderCanonicalReport(userCanonical, googleCanonical);
+
+  expect(await view.findByText(status)).toBeTruthy();
+  expect(view.getByTestId('canonical-comparison-status').props.accessibilityLabel)
+    .toBe(`Vergleichsstatus: ${status}`);
+  if (!userCanonical) {
+    expect(view.getByLabelText('Website-Canonical: Nicht verfügbar')).toBeTruthy();
+  }
+  if (!googleCanonical) {
+    expect(view.getByLabelText('Google-Canonical: Nicht verfügbar')).toBeTruthy();
+  }
 });
 
 test('kopiert Website- und Google-Canonical über getrennte, beschriftete Aktionen', async () => {
@@ -719,7 +783,9 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
   expect(await view.findByText(
     'Für diese Seite wurden in beiden Zeiträumen keine sichtbaren Suchbegriffe gemeldet.',
   )).toBeTruthy();
-  expect(await view.findByText('Vergleich nicht möglich: Canonical-Adresse fehlt')).toBeTruthy();
+  expect(await view.findByText(
+    'Vergleich nicht möglich: Website-Canonical und Google-Canonical fehlen',
+  )).toBeTruthy();
   expect(await view.findByText(
     'Indexierung: Nicht verfügbar (Google hat keinen Wert geliefert)',
   )).toBeTruthy();

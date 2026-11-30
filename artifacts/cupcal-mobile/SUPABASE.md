@@ -215,16 +215,18 @@ Zieldaten ohne Sicherung überschreiben.
 5. Vor und nach jedem Fall Modell, Android-Version, CupCal-Version,
    App-Modus und Sitzungsergebnis notieren.
 
-**Ergebnisstand:** Die Speicheradaptertests bestätigen das Verhalten bei
-fehlendem Geräteschlüssel. Die vier Fälle sind auf echter Android-Hardware
-noch nicht dokumentiert.
+**Ergebnisstand:** Auf Wunsch des Nutzers waren alle vier Hardwareprüfungen
+nicht erforderlich. Sie wurden daher nicht durchgeführt; es liegen keine
+Geräteergebnisse vor. Die Speicheradaptertests bestätigen nur das Verhalten bei
+fehlendem Geräteschlüssel, nicht die tatsächliche Backup- oder
+Wiederherstellungsausführung auf Android-Geräten.
 
 | Fall | Geräteprüfung | Gerät / Android-Version / CupCal-Version / App-Modus |
 | --- | --- | --- |
-| App-Update und Neustart auf demselben Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
-| Neuinstallation auf demselben Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
-| Wiederherstellung aus Cloud-Backup | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
-| Übertragung auf ein anderes Gerät | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| App-Update und Neustart auf demselben Gerät | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erfasst |
+| Neuinstallation auf demselben Gerät | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erfasst |
+| Wiederherstellung aus Cloud-Backup | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erfasst |
+| Übertragung auf ein anderes Gerät | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erfasst |
 
 **Ergebnisstand:** Eine iOS-Prüfung auf echter Hardware wurde auf Wunsch nicht
 durchgeführt und ist für diesen Abschluss nicht erforderlich. Die Tabelle
