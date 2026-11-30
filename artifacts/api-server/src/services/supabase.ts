@@ -526,6 +526,7 @@ export async function listRecentMhtImports(
   }
   const { data, error } = await query
     .order("imported_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit)
     .abortSignal(AbortSignal.timeout(timeoutMs));
   if (

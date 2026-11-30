@@ -3321,30 +3321,30 @@ test("lists recent imports without returning unselected database fields", async 
     skipped_count: 3,
   }];
   let selected;
-  let ordered;
+  const orderCalls = [];
   let limited;
   let querySignal;
+  const query = {
+    order(column, options) {
+      orderCalls.push({ column, options });
+      return this;
+    },
+    limit(value) {
+      limited = value;
+      return this;
+    },
+    abortSignal(signal) {
+      querySignal = signal;
+      return Promise.resolve({ data: result, error: null });
+    },
+  };
   const admin = {
     from(table) {
       assert.equal(table, "admin_import_history");
       return {
         select(columns) {
           selected = columns;
-          return {
-            order(column, options) {
-              ordered = { column, options };
-              return {
-                limit(value) {
-                  limited = value;
-                  return this;
-                },
-                abortSignal(signal) {
-                  querySignal = signal;
-                  return Promise.resolve({ data: result, error: null });
-                },
-              };
-            },
-          };
+          return query;
         },
       };
     },
@@ -3387,15 +3387,20 @@ test("lists recent imports without returning unselected database fields", async 
   assert.equal(selected.includes("service_role_key"), false);
   assert.ok(selected.includes("skipped_warning_count"));
   assert.ok(selected.includes("skipped_cards"));
-  assert.deepEqual(ordered, { column: "imported_at", options: { ascending: false } });
+  assert.deepEqual(orderCalls, [
+    { column: "imported_at", options: { ascending: false } },
+    { column: "id", options: { ascending: false } },
+  ]);
   assert.equal(limited, 20);
   assert.ok(querySignal instanceof AbortSignal);
   assert.equal(querySignal.aborted, false);
 });
 
-test("lists only the 20 newest imports in descending import-time order", async () => {
+test("lists the 20 newest imports with stable order for equal timestamps", async () => {
   const importedRows = Array.from({ length: 25 }, (_, index) => {
-    const importedAt = new Date(Date.UTC(2026, 10, 1) + index * 60 * 60 * 1000).toISOString();
+    const importedAt = new Date(
+      Date.UTC(2026, 10, 1) + Math.floor(index / 3) * 60 * 60 * 1000,
+    ).toISOString();
     return {
       id: index + 1,
       imported_at: importedAt,
@@ -3412,34 +3417,38 @@ test("lists only the 20 newest imports in descending import-time order", async (
   const unorderedRows = Array.from({ length: importedRows.length }, (_, index) =>
     importedRows[(index * 7) % importedRows.length],
   );
-  let orderOptions;
+  const orderCalls = [];
   let requestedLimit;
   let querySignal;
+  const query = {
+    order(column, options) {
+      orderCalls.push({ column, options });
+      return this;
+    },
+    limit(value) {
+      requestedLimit = value;
+      return this;
+    },
+    abortSignal(signal) {
+      querySignal = signal;
+      const rows = [...unorderedRows].sort((left, right) => {
+        for (const { column, options } of orderCalls) {
+          const comparison = column === "imported_at"
+            ? left.imported_at.localeCompare(right.imported_at)
+            : left.id - right.id;
+          if (comparison !== 0) return comparison * (options.ascending ? 1 : -1);
+        }
+        return 0;
+      });
+      return Promise.resolve({ data: rows.slice(0, requestedLimit), error: null });
+    },
+  };
   const admin = {
     from(table) {
       assert.equal(table, "admin_import_history");
       return {
         select() {
-          return {
-            order(column, options) {
-              assert.equal(column, "imported_at");
-              orderOptions = options;
-              return {
-                limit(value) {
-                  requestedLimit = value;
-                  return this;
-                },
-                abortSignal(signal) {
-                  querySignal = signal;
-                  const rows = [...unorderedRows].sort((left, right) =>
-                    left.imported_at.localeCompare(right.imported_at)
-                    * (options.ascending ? 1 : -1),
-                  );
-                  return Promise.resolve({ data: rows.slice(0, requestedLimit), error: null });
-                },
-              };
-            },
-          };
+          return query;
         },
       };
     },
@@ -3447,11 +3456,16 @@ test("lists only the 20 newest imports in descending import-time order", async (
 
   const entries = await listRecentMhtImports(20, admin);
   const expectedRows = [...importedRows]
-    .sort((left, right) => right.imported_at.localeCompare(left.imported_at))
+    .sort((left, right) =>
+      right.imported_at.localeCompare(left.imported_at) || right.id - left.id,
+    )
     .slice(0, 20);
 
   assert.equal(requestedLimit, 20);
-  assert.deepEqual(orderOptions, { ascending: false });
+  assert.deepEqual(orderCalls, [
+    { column: "imported_at", options: { ascending: false } },
+    { column: "id", options: { ascending: false } },
+  ]);
   assert.ok(querySignal instanceof AbortSignal);
   assert.equal(querySignal.aborted, false);
   assert.equal(entries.length, 20);
