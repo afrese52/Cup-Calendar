@@ -308,6 +308,38 @@ test('weist beim Zurücksetzen fünf Emojis sichtbar ab und akzeptiert sechs', a
   expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, '😀'.repeat(6));
 });
 
+test('behält einen Speicher-Netzwerkfehler beim Bearbeiten und ersetzt ihn beim nächsten Versuch', async () => {
+  const networkErrorMessage =
+    'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
+  const serverErrorMessage =
+    'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
+  mockSaveNewPassword
+    .mockRejectedValueOnce(new Error('Network request failed'))
+    .mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { status: 503 }));
+
+  const view = await render(<ResetPasswordScreen />);
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  const passwordInput = view.getByTestId('reset-password-input');
+  const confirmInput = view.getByTestId('reset-password-confirm-input');
+  await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(confirmInput, 'Mein-neues-Passwort-123');
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByText(networkErrorMessage)).toBeTruthy();
+
+  await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-456');
+  expect(view.getByText(networkErrorMessage)).toBeTruthy();
+  await fireEvent.changeText(confirmInput, 'Mein-neues-Passwort-456');
+  expect(view.getByText(networkErrorMessage)).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+  expect(await view.findByText(serverErrorMessage)).toBeTruthy();
+  expect(view.queryByText(networkErrorMessage)).toBeNull();
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(2);
+  expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, 'Mein-neues-Passwort-456');
+});
+
 test.each([
   { field: 'Neues Passwort', testID: 'reset-password-input' },
   { field: 'Passwortbestätigung', testID: 'reset-password-confirm-input' },
@@ -1200,6 +1232,25 @@ test('hält das Speichern bis zur exakten abgerundeten Ablaufgrenze gesperrt und
     expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
     expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
 
+    const updatedPassword = 'Ein-anderes-Passwort-456';
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), updatedPassword);
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), updatedPassword);
+    expect(view.getByTestId('reset-password-retry-countdown').props.children.join('')).toBe(
+      'Du kannst es in 2 Sekunden erneut versuchen.',
+    );
+    expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+    expect(view.getByTestId('reset-password-input').props.value).toBe(updatedPassword);
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe(updatedPassword);
+
+    await fireEvent(view.getByTestId('reset-password-confirm-input'), 'submitEditing');
+    expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('reset-password-retry-countdown').props.children.join('')).toBe(
+      'Du kannst es in 2 Sekunden erneut versuchen.',
+    );
+
     await act(async () => {
       jest.advanceTimersByTime(1_999);
     });
@@ -1207,8 +1258,8 @@ test('hält das Speichern bis zur exakten abgerundeten Ablaufgrenze gesperrt und
       disabled: true,
       busy: false,
     });
-    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
-    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(view.getByTestId('reset-password-input').props.value).toBe(updatedPassword);
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe(updatedPassword);
     expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -1218,13 +1269,14 @@ test('hält das Speichern bis zur exakten abgerundeten Ablaufgrenze gesperrt und
       disabled: false,
       busy: false,
     });
-    expect(view.getByTestId('reset-password-input').props.value).toBe('Mein-neues-Passwort-123');
-    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe('Mein-neues-Passwort-123');
+    expect(view.getByTestId('reset-password-input').props.value).toBe(updatedPassword);
+    expect(view.getByTestId('reset-password-confirm-input').props.value).toBe(updatedPassword);
     expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
 
     await fireEvent.press(view.getByTestId('reset-password-submit-button'));
     expect(await view.findByText('Passwort geändert')).toBeTruthy();
     expect(mockSaveNewPassword).toHaveBeenCalledTimes(2);
+    expect(mockSaveNewPassword).toHaveBeenNthCalledWith(2, updatedPassword);
   } finally {
     await act(async () => view.unmount());
     jest.useRealTimers();
