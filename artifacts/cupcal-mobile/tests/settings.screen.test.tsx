@@ -1467,6 +1467,7 @@ test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer an
   expect(await view.findByText(
     'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
   )).toBeTruthy();
+  expect(view.getByTestId('auth-email-input').props.value).toBe(' test@example.invalid ');
   expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });
