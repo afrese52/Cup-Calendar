@@ -1447,6 +1447,72 @@ test("prüft den Admin-MHT-Import und Wiederholungen vollständig mit PostgreSQL
       }
     }
 
+    const countedReimportEvent = {
+      ...importedEvent,
+      id: "epic:cup:counted-reimport",
+      title: "Erster Importtitel",
+      start_time: "2026-11-18T18:00:00.000Z",
+      end_time: "2026-11-18T20:00:00.000Z",
+    };
+    const countedReimportHistory = {
+      ...history,
+      sourceHint: "counted-reimport-test",
+      idempotencyKey: "counted-reimport-first-attempt",
+    };
+    const firstImportCounts = await commitMhtImport(
+      [countedReimportEvent],
+      countedReimportHistory,
+      atomicAdmin,
+    );
+    assert.deepEqual(
+      firstImportCounts,
+      { insertedCount: 1, updatedCount: 0 },
+      "Der erste Import derselben stabilen Kennung muss als neu gezählt werden.",
+    );
+
+    const updatedCountedEvent = {
+      ...countedReimportEvent,
+      title: "Aktualisierter Importtitel",
+      start_time: "2026-11-18T18:30:00.000Z",
+      end_time: "2026-11-18T20:30:00.000Z",
+    };
+    const secondImportCounts = await commitMhtImport(
+      [updatedCountedEvent],
+      {
+        ...countedReimportHistory,
+        idempotencyKey: "counted-reimport-second-attempt",
+      },
+      atomicAdmin,
+    );
+    assert.deepEqual(
+      secondImportCounts,
+      { insertedCount: 0, updatedCount: 1 },
+      "Ein bewusster erneuter Import derselben Kennung muss als Aktualisierung gezählt werden.",
+    );
+    const countedReimportStoredEvent = await pool.query(
+      `SELECT id, title, start_time, end_time
+       FROM public.fortnite_events
+       WHERE id = $1`,
+      [countedReimportEvent.id],
+    );
+    assert.deepEqual(countedReimportStoredEvent.rows, [{
+      id: updatedCountedEvent.id,
+      title: updatedCountedEvent.title,
+      start_time: new Date(updatedCountedEvent.start_time),
+      end_time: new Date(updatedCountedEvent.end_time),
+    }], "Nach dem zweiten Import müssen Titel und Zeiten auf den neuen Terminwerten stehen.");
+    const countedReimportHistoryRows = await pool.query(
+      `SELECT inserted_count, updated_count
+       FROM public.admin_import_history
+       WHERE source_hint = $1
+       ORDER BY id`,
+      [countedReimportHistory.sourceHint],
+    );
+    assert.deepEqual(countedReimportHistoryRows.rows, [
+      { inserted_count: 1, updated_count: 0 },
+      { inserted_count: 0, updated_count: 1 },
+    ], "Die Importhistorie muss beide tatsächlichen Datenbankzähler getrennt speichern.");
+
     const failedNewEvent = {
       ...atomicEvent,
       id: "epic:cup:must-roll-back",
