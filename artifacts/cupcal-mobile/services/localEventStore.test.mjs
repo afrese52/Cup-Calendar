@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createLocalEventStore } from './localEventStoreCore.ts';
@@ -105,6 +108,65 @@ function createLegacyDatabase() {
   return { database, futureStart, futureEnd, now };
 }
 
+async function createPartiallyMigratedDatabase(existingColumn) {
+  const directory = await mkdtemp(join(tmpdir(), 'cupcal-local-event-store-'));
+  const databasePath = join(directory, 'events.sqlite');
+  const database = new DatabaseSync(databasePath);
+  const existingColumnDefinition = existingColumn === 'game_ruleset'
+    ? 'game_ruleset TEXT,'
+    : 'tournament_series TEXT,';
+  const now = Date.now();
+  const futureStart = new Date(now + 8 * 24 * 60 * 60 * 1000).toISOString();
+  const futureEnd = new Date(now + 8 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000).toISOString();
+
+  database.exec(`
+    CREATE TABLE events (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      region TEXT NOT NULL,
+      game_mode TEXT NOT NULL,
+      ${existingColumnDefinition}
+      team_format TEXT NOT NULL,
+      tournament_type TEXT NOT NULL,
+      category TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      featured INTEGER NOT NULL DEFAULT 0,
+      cached_at INTEGER NOT NULL
+    );
+    CREATE TABLE cache_metadata (
+      id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
+  const existingValue = existingColumn === 'game_ruleset' ? 'Battle Royale' : 'Reload';
+  const event = {
+    id: 'partial-migration-event',
+    title: 'Teilweise migrierter Offline-Termin',
+    description: 'Muss nach der Spaltenmigration erhalten bleiben',
+    region: 'EU',
+    game_mode: 'Reload',
+    [existingColumn]: existingValue,
+    team_format: 'Duos',
+    tournament_type: 'Cash Cup',
+    category: 'Turnier',
+    start_time: futureStart,
+    end_time: futureEnd,
+    featured: 1,
+    cached_at: now,
+  };
+  const eventColumns = Object.keys(event);
+  database.prepare(`
+    INSERT INTO events (${eventColumns.join(', ')})
+    VALUES (${eventColumns.map(() => '?').join(', ')})
+  `).run(...Object.values(event));
+  database.prepare('INSERT INTO cache_metadata (id, updated_at) VALUES (1, ?)').run(now);
+
+  return { database, databasePath, directory, existingValue, futureStart, futureEnd };
+}
+
 test('migriert alte Offline-Kalender ohne Datenverlust und speichert neue Werte', async () => {
   const { database, futureStart, futureEnd, now } = createLegacyDatabase();
   const { loadCachedEvents, saveEventsToCache } = createLocalEventStore(
@@ -159,3 +221,56 @@ test('migriert alte Offline-Kalender ohne Datenverlust und speichert neue Werte'
 
   database.close();
 });
+
+for (const existingColumn of ['game_ruleset', 'tournament_series']) {
+  test(`migriert ein Schema mit nur ${existingColumn} und öffnet es erneut`, async () => {
+    const {
+      database,
+      databasePath,
+      directory,
+      existingValue,
+      futureStart,
+      futureEnd,
+    } = await createPartiallyMigratedDatabase(existingColumn);
+    let initialDatabaseOpen = true;
+    let reopenedDatabase;
+
+    const expectedEvent = {
+      id: 'partial-migration-event',
+      title: 'Teilweise migrierter Offline-Termin',
+      description: 'Muss nach der Spaltenmigration erhalten bleiben',
+      region: 'EU',
+      gameMode: 'Reload',
+      gameRuleset: existingColumn === 'game_ruleset' ? existingValue : null,
+      tournamentSeries: existingColumn === 'tournament_series' ? existingValue : null,
+      teamFormat: 'Duos',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      startTime: futureStart,
+      endTime: futureEnd,
+      featured: true,
+    };
+
+    try {
+      const store = createLocalEventStore(async () => createSQLiteAdapter(database));
+      assert.deepEqual(await store.loadCachedEvents(), [expectedEvent]);
+      assert.deepEqual(
+        database.prepare('PRAGMA table_info(events)').all().map((column) => column.name)
+          .filter((name) => ['game_ruleset', 'tournament_series'].includes(name)).sort(),
+        ['game_ruleset', 'tournament_series'],
+      );
+
+      database.close();
+      initialDatabaseOpen = false;
+      reopenedDatabase = new DatabaseSync(databasePath);
+      const reopenedStore = createLocalEventStore(
+        async () => createSQLiteAdapter(reopenedDatabase),
+      );
+      assert.deepEqual(await reopenedStore.loadCachedEvents(), [expectedEvent]);
+    } finally {
+      if (initialDatabaseOpen) database.close();
+      reopenedDatabase?.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+}
