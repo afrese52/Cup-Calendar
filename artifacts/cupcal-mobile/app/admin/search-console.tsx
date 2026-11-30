@@ -133,16 +133,23 @@ function CanonicalComparison({
     ? 'Canonical-Adressen stimmen überein'
     : comparison.state === 'different'
       ? 'Abweichung: Google verwendet eine andere Canonical-Adresse'
-      : 'Vergleich nicht möglich: Canonical-Adresse fehlt';
+      : `Vergleich nicht möglich: ${
+          [
+            !comparison.website ? 'Website-Canonical' : null,
+            !comparison.google ? 'Google-Canonical' : null,
+          ].filter(Boolean).join(' und ')
+        } ${!comparison.website && !comparison.google ? 'fehlen' : 'fehlt'}`;
 
   return (
     <View style={[styles.canonicalPanel, { backgroundColor: colors.input, borderColor: colors.border }]}>
       <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>CANONICAL-ADRESSEN</Text>
       <Text style={[styles.canonicalLabel, { color: colors.mutedForeground }]}>Website-Canonical</Text>
       <Text
+        testID="website-canonical-value"
         selectable
-        accessibilityLabel={`Website-Canonical: ${comparison.website ?? 'Nicht verfügbar'}`}
-        style={[styles.canonicalUrl, { color: colors.foreground }]}
+        accessibilityRole="text"
+        accessibilityLabel={`Website-Canonical: ${comparison.website ? `\u2068${comparison.website}\u2069` : 'Nicht verfügbar'}`}
+        style={[styles.canonicalUrl, { color: colors.foreground, writingDirection: 'auto' }]}
       >
         {comparison.website ?? 'Nicht verfügbar'}
       </Text>
@@ -167,9 +174,11 @@ function CanonicalComparison({
         Google-Canonical
       </Text>
       <Text
+        testID="google-canonical-value"
         selectable
-        accessibilityLabel={`Google-Canonical: ${comparison.google ?? 'Nicht verfügbar'}`}
-        style={[styles.canonicalUrl, { color: colors.foreground }]}
+        accessibilityRole="text"
+        accessibilityLabel={`Google-Canonical: ${comparison.google ? `\u2068${comparison.google}\u2069` : 'Nicht verfügbar'}`}
+        style={[styles.canonicalUrl, { color: colors.foreground, writingDirection: 'auto' }]}
       >
         {comparison.google ?? 'Nicht verfügbar'}
       </Text>
@@ -196,7 +205,14 @@ function CanonicalComparison({
           size={15}
           color={statusColor}
         />
-        <Text style={[styles.canonicalStatusText, { color: statusColor }]}>{statusText}</Text>
+        <Text
+          testID="canonical-comparison-status"
+          accessibilityRole="text"
+          accessibilityLabel={`Vergleichsstatus: ${statusText}`}
+          style={[styles.canonicalStatusText, { color: statusColor }]}
+        >
+          {statusText}
+        </Text>
       </View>
       {history.firstDetectedAt ? (
         <View style={styles.canonicalHistory}>
