@@ -16,6 +16,7 @@ type MockAuth = Record<string, any>;
 type RenderedSettings = Awaited<ReturnType<typeof render>>;
 const mockRouteParams: { focusAccount?: string; authMode?: string } = {};
 let mockAdminImportAuthorized = false;
+let mockIsSettingsFocused = true;
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -50,10 +51,19 @@ jest.mock('@workspace/api-client-react', () => {
   };
 });
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), notificationAsync: jest.fn() }));
-jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  useLocalSearchParams: () => mockRouteParams,
-}));
+jest.mock('expo-router', () => {
+  const React = require('react');
+  return {
+    useRouter: () => ({ push: jest.fn() }),
+    useLocalSearchParams: () => mockRouteParams,
+    useFocusEffect: (callback: () => void | (() => void)) => {
+      React.useEffect(() => {
+        if (!mockIsSettingsFocused) return undefined;
+        return callback();
+      }, [callback, mockIsSettingsFocused]);
+    },
+  };
+});
 jest.mock('react-native-safe-area-context', () => {
   const { View } = require('react-native');
   return { SafeAreaView: View };
@@ -199,6 +209,7 @@ beforeEach(() => {
   restoreAuthMocks();
   mockRouteParams.focusAccount = undefined;
   mockRouteParams.authMode = undefined;
+  mockIsSettingsFocused = true;
   mockAdminImportAuthorized = false;
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
@@ -3360,7 +3371,7 @@ test.each([
 );
 
 test.each(['ios', 'android'] as const)(
-  'kündigt spätere An- und Abmeldungen auf %s genau einmal ohne Fokusverschiebung an',
+  'kündigt spätere Sitzungswechsel bei aktivem Kontobereich auf %s genau einmal an',
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
@@ -3430,6 +3441,59 @@ test.each(['ios', 'android'] as const)(
         expect(announceForAccessibility).not.toHaveBeenCalled();
       }
     } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'unterdrückt Statusansagen auf dem verborgenen Info-Tab und zeigt nach der Rückkehr den aktuellen Status auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    mockIsSettingsFocused = false;
+    auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+
+    try {
+      const view = await render(<SettingsScreen />);
+      await waitFor(() => {
+        expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+      });
+      expect(view.getByTestId('account-session-status').props.accessibilityLiveRegion).toBe('none');
+      announceForAccessibility.mockClear();
+      sendAccessibilityFocus.mockClear();
+
+      await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession));
+
+      const hiddenStatus = view.getByTestId('account-session-status');
+      expect(hiddenStatus.props.children).toBe('Angemeldet');
+      expect(hiddenStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+      expect(hiddenStatus.props.accessibilityLiveRegion).toBe('none');
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+
+      mockIsSettingsFocused = true;
+      await act(async () => {
+        view.rerender(<SettingsScreen />);
+      });
+
+      const currentStatus = view.getByTestId('account-session-status');
+      expect(currentStatus.props.children).toBe('Angemeldet');
+      expect(currentStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+      expect(currentStatus.props.accessibilityLiveRegion)
+        .toBe(platform === 'android' ? 'polite' : 'none');
+      expect(view.getByText('test@example.invalid')).toBeTruthy();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      if (platform === 'ios') {
+        await waitFor(() => {
+          expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+          expect(announceForAccessibility).toHaveBeenCalledWith('Angemeldet. test@example.invalid');
+        });
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      mockIsSettingsFocused = true;
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
   },
