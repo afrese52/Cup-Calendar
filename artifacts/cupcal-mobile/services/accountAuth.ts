@@ -543,11 +543,11 @@ export async function submitAccountAuth(
         : friendlyAuthError(
             error,
             mode === 'forgot-password'
-              ? 'Die E-Mail konnte nicht angefordert werden. Bitte versuche es erneut.'
+              ? 'Der Passwortlink konnte nicht angefordert werden. Bitte prüfe deine Verbindung und versuche es erneut.'
               : mode === 'sign-up'
                 ? 'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.'
                 : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
-            { includeUnknownDetails: mode === 'forgot-password' },
+            { includeUnknownDetails: false },
           ),
     };
   }

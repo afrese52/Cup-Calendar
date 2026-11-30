@@ -314,6 +314,17 @@ paths:
       summary: List recent imported schedule records
       security:
         - BearerAuth: []
+      parameters:
+        - in: query
+          name: startDate
+          required: false
+          description: Inclusive start of the requested period; used together with endDate
+          schema: { type: string, format: date }
+        - in: query
+          name: endDate
+          required: false
+          description: Inclusive end of the requested period; used together with startDate
+          schema: { type: string, format: date }
       responses:
         "200":
           description: Recent imports
@@ -321,6 +332,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MhtImportHistoryResponse"
+        "400":
+          description: Invalid or incomplete date range
         "401":
           description: Authentication required
         "403":

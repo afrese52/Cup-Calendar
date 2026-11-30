@@ -669,6 +669,30 @@ test('fordert einen Wiederherstellungslink an und zeigt Fehler an', async (t) =>
     });
   });
 
+  await t.test('unbekannte Fehler ohne technische Details und mit Wiederholungshinweis', async () => {
+    const technicalMessage = 'private@example.invalid: unexpected_auth_error at https://auth.example.invalid (HTTP 400)';
+    let requestedEmail;
+    const result = await submitAccountAuth(createAuth(), {
+      mode: 'forgot-password',
+      email: ' test@example.invalid ',
+      password: '',
+      requestPasswordReset: async (email) => {
+        requestedEmail = email;
+        throw Object.assign(new Error(technicalMessage), {
+          code: 'unexpected_auth_error',
+          status: 400,
+        });
+      },
+    });
+
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Der Passwortlink konnte nicht angefordert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+    });
+    assert.equal(requestedEmail, 'test@example.invalid');
+    assert.doesNotMatch(result.error, /private@example\.invalid|unexpected_auth_error|auth\.example\.invalid|HTTP 400/);
+  });
+
   for (const [status, serverMessage, expected] of [
     [
       408,

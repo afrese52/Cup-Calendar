@@ -661,8 +661,18 @@ router.post(
 );
 
 router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, res): Promise<void> => {
+  const parsedRange = parseImportDateRange(req);
+  if (parsedRange.error) {
+    res.status(400).json({ error: parsedRange.error });
+    return;
+  }
+
   try {
-    const entries = await listRecentMhtImports(IMPORT_HISTORY_LIMIT);
+    const entries = await listRecentMhtImports(
+      IMPORT_HISTORY_LIMIT,
+      undefined,
+      parsedRange.range ?? undefined,
+    );
     res.setHeader("Cache-Control", "no-store");
     res.json({ entries });
   } catch {

@@ -13,6 +13,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { buildImportHistoryCsv } from '@/services/import-history-csv';
+import { shareImportHistoryCsv } from '@/services/share-import-history-csv';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
@@ -183,7 +185,13 @@ export default function AdminImportScreen() {
     query: { enabled: Boolean(supabase && accessToken && !isCheckingSession), retry: false },
     request: authRequest,
   });
-  const historyQuery = useGetAdminImportHistory({
+  const [historyStartDateText, setHistoryStartDateText] = useState('');
+  const [historyEndDateText, setHistoryEndDateText] = useState('');
+  const [activeHistoryRange, setActiveHistoryRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [showHistoryRangeError, setShowHistoryRangeError] = useState(false);
+  const [isExportingHistory, setIsExportingHistory] = useState(false);
+  const historyRangeInput = dateRangeFromInputs(historyStartDateText, historyEndDateText);
+  const historyQuery = useGetAdminImportHistory(activeHistoryRange ?? undefined, {
     query: {
       enabled: Boolean(supabase && accessToken && !isCheckingSession && accessQuery.data?.authorized),
       retry: false,
@@ -200,6 +208,49 @@ export default function AdminImportScreen() {
   const [endDateText, setEndDateText] = useState('');
   const [showOnlyChangedEvents, setShowOnlyChangedEvents] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const applyHistoryRange = () => {
+    setShowHistoryRangeError(true);
+    if (historyRangeInput.error) return;
+    setActiveHistoryRange(historyRangeInput.range);
+  };
+
+  const clearHistoryRange = () => {
+    setHistoryStartDateText('');
+    setHistoryEndDateText('');
+    setActiveHistoryRange(null);
+    setShowHistoryRangeError(false);
+  };
+
+  const exportImportHistory = async () => {
+    const entries = historyQuery.data?.entries;
+    if (!entries?.length || isExportingHistory) return;
+
+    setIsExportingHistory(true);
+    try {
+      if (Platform.OS === 'web') {
+        const csv = buildImportHistoryCsv(entries);
+        const date = new Date().toISOString().slice(0, 10);
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `cupcal-importverlauf-${date}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else {
+        await shareImportHistoryCsv(entries);
+      }
+    } catch {
+      Alert.alert(
+        'Export fehlgeschlagen',
+        'Der Importverlauf konnte nicht als CSV exportiert werden.',
+      );
+    } finally {
+      setIsExportingHistory(false);
+    }
+  };
 
   const chooseFile = async () => {
     setError(null);
@@ -936,6 +987,106 @@ export default function AdminImportScreen() {
                 </View>
                 <Feather name="clock" size={18} color={colors.mutedForeground} />
               </View>
+              <View style={styles.historyDateFields}>
+                <View style={styles.dateField}>
+                  <Text style={[styles.dateLabel, { color: colors.foreground }]}>Von</Text>
+                  <TextInput
+                    accessibilityLabel="Importzeitraum von"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="numbers-and-punctuation"
+                    maxLength={10}
+                    onChangeText={setHistoryStartDateText}
+                    placeholder="TT.MM.JJJJ"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[styles.dateInput, { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground }]}
+                    testID="import-history-start-date-input"
+                    value={historyStartDateText}
+                  />
+                </View>
+                <View style={styles.dateField}>
+                  <Text style={[styles.dateLabel, { color: colors.foreground }]}>Bis</Text>
+                  <TextInput
+                    accessibilityLabel="Importzeitraum bis"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="numbers-and-punctuation"
+                    maxLength={10}
+                    onChangeText={setHistoryEndDateText}
+                    placeholder="TT.MM.JJJJ"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[styles.dateInput, { backgroundColor: colors.input, borderColor: colors.border, color: colors.foreground }]}
+                    testID="import-history-end-date-input"
+                    value={historyEndDateText}
+                  />
+                </View>
+              </View>
+              <View style={styles.historyFilterActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={applyHistoryRange}
+                  style={({ pressed }) => [
+                    styles.historyFilterButton,
+                    { backgroundColor: colors.primary },
+                    pressed ? styles.pressed : null,
+                  ]}
+                  testID="apply-import-history-filter"
+                >
+                  <Feather name="filter" size={15} color={colors.primaryForeground} />
+                  <Text style={[styles.historyFilterButtonText, { color: colors.primaryForeground }]}>
+                    Zeitraum filtern
+                  </Text>
+                </Pressable>
+                {activeHistoryRange ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={clearHistoryRange}
+                    style={({ pressed }) => [
+                      styles.historyClearButton,
+                      { borderColor: colors.border },
+                      pressed ? styles.pressed : null,
+                    ]}
+                    testID="clear-import-history-filter"
+                  >
+                    <Text style={[styles.historyClearButtonText, { color: colors.foreground }]}>
+                      Zurücksetzen
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {showHistoryRangeError && historyRangeInput.error ? (
+                <Text accessibilityRole="alert" style={[styles.historyFilterNote, { color: colors.destructive }]}>
+                  {historyRangeInput.error}
+                </Text>
+              ) : null}
+              {activeHistoryRange ? (
+                <Text style={[styles.historyFilterNote, { color: colors.mutedForeground }]} testID="import-history-legacy-filter-note">
+                  Einträge ohne gespeicherten Zeitraum werden bei aktiver Filterung nicht angezeigt.
+                </Text>
+              ) : null}
+              {historyQuery.data?.entries.length ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Importverlauf als CSV exportieren"
+                  accessibilityState={{ disabled: isExportingHistory, busy: isExportingHistory }}
+                  disabled={isExportingHistory}
+                  onPress={() => void exportImportHistory()}
+                  style={({ pressed }) => [
+                    styles.historyExportButton,
+                    { borderColor: colors.border },
+                    pressed ? styles.pressed : null,
+                    isExportingHistory ? styles.disabled : null,
+                  ]}
+                  testID="export-import-history-csv"
+                >
+                  {isExportingHistory
+                    ? <ActivityIndicator color={colors.primary} />
+                    : <Feather name="download" size={16} color={colors.primary} />}
+                  <Text style={[styles.historyExportButtonText, { color: colors.foreground }]}>
+                    {isExportingHistory ? 'CSV wird vorbereitet …' : 'Importverlauf als CSV exportieren'}
+                  </Text>
+                </Pressable>
+              ) : null}
               {historyQuery.isLoading ? (
                 <View style={styles.historyState}>
                   <ActivityIndicator color={colors.primary} />
@@ -1065,7 +1216,9 @@ export default function AdminImportScreen() {
                 ))
               ) : (
                 <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                  Bisher wurde noch kein Dateiimport gespeichert.
+                  {activeHistoryRange
+                    ? 'Keine Importläufe mit einem passenden Zeitraum gefunden.'
+                    : 'Bisher wurde noch kein Dateiimport gespeichert.'}
                 </Text>
               )}
             </View>
@@ -1127,6 +1280,15 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700' },
   historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   historyHeading: { flex: 1 },
+  historyDateFields: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  historyFilterActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  historyFilterButton: { flex: 1, minHeight: 42, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 10 },
+  historyFilterButtonText: { fontSize: 12, fontWeight: '700' },
+  historyClearButton: { minHeight: 42, borderWidth: 1, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  historyClearButtonText: { fontSize: 12, fontWeight: '600' },
+  historyFilterNote: { fontSize: 11, lineHeight: 16, marginTop: 7 },
+  historyExportButton: { minHeight: 42, borderWidth: 1, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, marginTop: 10 },
+  historyExportButtonText: { fontSize: 12, fontWeight: '700' },
   historyState: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9 },
   historyRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12, gap: 5 },
   historyRowHeader: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },

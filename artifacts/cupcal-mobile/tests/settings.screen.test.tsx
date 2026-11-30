@@ -2280,6 +2280,34 @@ test('hält nach einem verzögerten Passwortlink-Fehler den Wiederherstellungsmo
   expect(await view.findByTestId('auth-success-message')).toBeTruthy();
 });
 
+test('zeigt bei unbekanntem Passwortlink-Fehler eine sichere Meldung und behält die E-Mail-Adresse', async () => {
+  const technicalMessage = 'private@example.invalid: unexpected_auth_error at https://auth.example.invalid (HTTP 400)';
+  auth.resetPasswordForEmail.mockResolvedValueOnce({
+    error: Object.assign(new Error(technicalMessage), {
+      code: 'unexpected_auth_error',
+      status: 400,
+    }),
+  });
+
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'Der Passwortlink konnte nicht angefordert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+  );
+  expect(errorMessage.props.children).not.toContain('unexpected_auth_error');
+  expect(errorMessage.props.children).not.toContain('HTTP 400');
+  expect(errorMessage.props.children).not.toContain('private@example.invalid');
+  expect(errorMessage.props.children).not.toContain('auth.example.invalid');
+  expect(view.getByTestId('auth-email-input').props.value).toBe('test@example.invalid');
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.invalid', {
+    redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+  });
+});
+
 test.each(['ios', 'android'] as const)(
   'hält den Passwortlink-Modus während eines Wechselversuchs auf %s gesperrt',
   async (platform) => {
