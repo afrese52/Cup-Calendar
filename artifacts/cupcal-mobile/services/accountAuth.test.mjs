@@ -782,7 +782,7 @@ test('fordert einen Bestätigungslink mit der CupCal-Rücksprungadresse erneut a
 
 test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', async (t) => {
   await t.test('Abmeldung erfolgreich', async () => {
-    assert.deepEqual(await signOutAccount(createAuth()), {
+    assert.deepEqual(await signOutAccount(createAuth(), savedSession.access_token), {
       ok: true,
       message: 'Du bist abgemeldet.',
       clearPassword: true,
@@ -791,6 +791,7 @@ test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', a
 
   await t.test('fällt bei einem Offline-Fehler auf die lokale Abmeldung zurück', async () => {
     const calls = [];
+    let sessionReads = 0;
     const result = await signOutAccount(createAuth({
       signOut: async (options) => {
         calls.push(options);
@@ -798,8 +799,14 @@ test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', a
           ? { error: new TypeError('Network request failed') }
           : { error: new TypeError('Network request failed') };
       },
-      getSession: async () => ({ data: { session: null }, error: null }),
-    }));
+      getSession: async () => {
+        sessionReads += 1;
+        return {
+          data: { session: sessionReads === 1 ? savedSession : null },
+          error: null,
+        };
+      },
+    }), savedSession.access_token);
 
     assert.deepEqual(calls, [undefined, { scope: 'local' }]);
     assert.deepEqual(result, {
@@ -809,11 +816,32 @@ test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', a
     });
   });
 
+  await t.test('meldet nach einem Kontowechsel nicht die neue Sitzung ab', async () => {
+    const calls = [];
+    const nextSession = {
+      ...savedSession,
+      access_token: 'new-session-access-token',
+    };
+    const result = await signOutAccount(createAuth({
+      signOut: async (options) => {
+        calls.push(options);
+        return { error: new TypeError('Network request failed') };
+      },
+      getSession: async () => ({ data: { session: nextSession }, error: null }),
+    }), savedSession.access_token);
+
+    assert.deepEqual(calls, [undefined]);
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Die Sitzung hat sich während der Abmeldung geändert oder konnte nicht geprüft werden. Bitte prüfe den aktuellen Kontostatus; eine neue Sitzung wurde nicht abgemeldet.',
+    });
+  });
+
   await t.test('zeigt einen klaren Fehler, wenn die lokale Sitzung bestehen bleibt', async () => {
     const result = await signOutAccount(createAuth({
       signOut: async () => ({ error: new TypeError('Network request failed') }),
       getSession: async () => ({ data: { session: savedSession }, error: null }),
-    }));
+    }), savedSession.access_token);
 
     assert.deepEqual(result, {
       ok: false,

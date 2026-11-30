@@ -559,7 +559,10 @@ export default function SettingsScreen() {
       AccessibilityInfo.announceForAccessibility('Abmeldung läuft. Bitte warten.');
     }
     try {
-      const result = await signOutAccount(supabase.auth);
+      const result = await signOutAccount(
+        supabase.auth,
+        sessionRef.current?.access_token ?? '',
+      );
       if (sessionSwitchRevisionRef.current !== sessionSwitchRevision) return;
       if (result.ok) {
         setAuthMessage(result.message);

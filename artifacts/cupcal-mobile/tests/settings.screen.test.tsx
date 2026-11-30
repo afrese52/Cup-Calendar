@@ -3194,17 +3194,25 @@ test('aktualisiert bei gleicher Nutzer-ID die Statusadresse und sagt sie auf iOS
 });
 
 test('zeigt die lokale Abmeldung an, wenn die globale Offline-Abmeldung scheitert', async () => {
-  auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  let currentSession = null as typeof testSession | null;
+  auth.getSession.mockImplementation(async () => ({
+    data: { session: currentSession },
+    error: null,
+  }));
   let signOutCalls = 0;
   auth.signOut.mockImplementation(async () => {
     signOutCalls += 1;
     if (signOutCalls === 2) {
+      currentSession = null;
       mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
     }
     return { error: new TypeError('Network request failed') };
   });
   const view = await render(<SettingsScreen />);
-  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession));
+  await act(async () => {
+    currentSession = testSession;
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession);
+  });
   expect(await view.findByText('test@example.invalid')).toBeTruthy();
 
   await fireEvent.press(view.getByTestId('sign-out-button'));
@@ -3220,6 +3228,7 @@ test('zeigt die lokale Abmeldung an, wenn die globale Offline-Abmeldung scheiter
 test('zeigt einen Abmeldefehler sichtbar an', async () => {
   auth.getSession
     .mockResolvedValueOnce({ data: { session: null }, error: null })
+    .mockResolvedValueOnce({ data: { session: testSession }, error: null })
     .mockResolvedValueOnce({ data: { session: testSession }, error: null });
   auth.signOut
     .mockResolvedValueOnce({ error: new Error('Globale Abmeldung fehlgeschlagen') })

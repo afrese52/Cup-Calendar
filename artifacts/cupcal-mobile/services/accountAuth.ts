@@ -588,7 +588,10 @@ export async function resendAccountConfirmation(options: {
   }
 }
 
-export async function signOutAccount(auth: AuthApi): Promise<AuthOperationResult> {
+export async function signOutAccount(
+  auth: AuthApi,
+  expectedAccessToken: string,
+): Promise<AuthOperationResult> {
   emailConfirmationGenerations.set(
     auth,
     (emailConfirmationGenerations.get(auth) ?? 0) + 1,
@@ -601,6 +604,21 @@ export async function signOutAccount(auth: AuthApi): Promise<AuthOperationResult
     }
   } catch {
     // Continue with local cleanup if the global request throws.
+  }
+
+  try {
+    const { data, error } = await auth.getSession();
+    if (error || data.session?.access_token !== expectedAccessToken) {
+      return {
+        ok: false,
+        error: 'Die Sitzung hat sich während der Abmeldung geändert oder konnte nicht geprüft werden. Bitte prüfe den aktuellen Kontostatus; eine neue Sitzung wurde nicht abgemeldet.',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'Die Sitzung konnte nicht sicher geprüft werden. Bitte prüfe den aktuellen Kontostatus; eine lokale Abmeldung wurde nicht ausgeführt.',
+    };
   }
 
   // Supabase's global sign-out keeps the local session when its server request

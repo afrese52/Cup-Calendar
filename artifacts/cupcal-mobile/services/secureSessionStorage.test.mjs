@@ -130,7 +130,7 @@ for (const platform of ['Android', 'iOS']) {
       offlineFetch,
     );
     try {
-      const result = await signOutAccount(offlineClient.auth);
+      const result = await signOutAccount(offlineClient.auth, accessToken);
       assert.equal(result.ok, true);
       assert.match(result.message, /auf diesem Gerät abgemeldet/);
       assert.ok(networkRequests > 0, 'der Server war beim Abmelden nicht erreichbar');
