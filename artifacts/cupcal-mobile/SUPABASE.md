@@ -63,7 +63,9 @@ entfernt CupCal die Sitzung lokal und prüft den gespeicherten Zustand. Dann wir
 angezeigt, dass dieses Gerät abgemeldet ist, die Abmeldung anderer Geräte aber
 nicht bestätigt werden konnte. Lässt sich die lokale Sitzung nicht sicher
 löschen oder prüfen, zeigt CupCal einen Fehler und meldet keinen erfolgreichen
-Abschluss. Der Adapter gilt auch für PKCE-Verifier, damit native
+Abschluss. Vor dem lokalen Fallback prüft CupCal außerdem, dass noch dieselbe
+Sitzung aktiv ist; ein inzwischen angemeldetes anderes Konto wird nicht
+abgemeldet. Der Adapter gilt auch für PKCE-Verifier, damit native
 Auth-Rücksprünge weiterhin funktionieren. Die Migration läuft beim Start nur
 bei Zugriff auf den jeweiligen Schlüssel.
 
@@ -122,13 +124,15 @@ Wenn die sichere lokale Löschung fehlschlägt, darf CupCal keinen Erfolg anzeig
 Es muss klar melden, dass die Sitzung möglicherweise wiederhergestellt werden
 kann, und die Abmeldung offenlassen.
 
-**Ergebnisstand:** Automatisierte Tests bestanden; die Prüfung im Flugmodus
-steht auf echter Hardware noch aus.
+**Ergebnisstand:** Laut Nutzerrückmeldung blieben iOS und Android nach der
+Offline-Abmeldung, dem erneuten Öffnen ohne Netzwerk und der Rückkehr ins
+Netzwerk abgemeldet. Gerätemodell, Betriebssystemversion, CupCal-Version und
+App-Modus wurden nicht mitgeteilt; es wurden keine Abweichungen gemeldet.
 
 | Plattform | Offline-Abmeldung | Offline-App-Neustart | Nach Rückkehr des Netzwerks | Gerät / Version / App-Modus |
 | --- | --- | --- | --- | --- |
-| iOS | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
-| Android | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| iOS | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Nicht erfasst; keine Abweichung gemeldet |
+| Android | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Nicht erfasst; keine Abweichung gemeldet |
 
 ### Zusatzprüfung: vollständiger Geräte-Neustart
 
