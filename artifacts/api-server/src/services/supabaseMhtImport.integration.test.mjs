@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import pg from "pg";
 import test from "node:test";
+import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import {
   commitMhtImport,
   MhtImportDuplicateEventError,
@@ -31,6 +35,64 @@ function run(command, args, options = {}) {
     `${command} ${args.join(" ")} schlug fehl:\n${result.stdout ?? ""}\n${result.stderr ?? ""}`,
   );
   return result;
+}
+
+async function loadAdminImportApiApp(warningEventId) {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-admin-import-postgres-e2e-"));
+  const bundlePath = path.join(tempDir, "app.mjs");
+  const previousRequire = globalThis.require;
+  globalThis.require = createRequire(import.meta.url);
+  try {
+    const quotedWarningEventId = JSON.stringify(warningEventId);
+    await build({
+      stdin: {
+        contents: `
+          import express from "express";
+          import { createAdminImportRouter } from "./routes/adminImport.ts";
+          import { parseMhtSchedule } from "../scripts/dry-run-mht-import.mjs";
+
+          const app = express();
+          app.use((req, _res, next) => {
+            req.log = { error() {}, warn() {} };
+            next();
+          });
+          app.use("/api", createAdminImportRouter({
+            scheduleParser(sourceText) {
+              const schedule = parseMhtSchedule(Buffer.from(sourceText, "utf8"), {
+                timeZone: "Europe/Berlin",
+              });
+              const warningEvent = schedule.events.find(
+                (event) => event.id === ${quotedWarningEventId},
+              );
+              if (warningEvent) {
+                warningEvent.review_warnings = ["Zuordnung manuell prüfen"];
+              }
+              return schedule;
+            },
+          }));
+          export default app;
+        `,
+        resolveDir: path.join(projectDir, "src"),
+        sourcefile: "admin-import-postgres-e2e.ts",
+      },
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      outfile: bundlePath,
+      logLevel: "silent",
+      banner: {
+        js: "import { createRequire as createBundleRequire } from 'node:module'; globalThis.require = createBundleRequire(import.meta.url);",
+      },
+    });
+    const { default: app } = await import(pathToFileURL(bundlePath).href);
+    return { app, tempDir };
+  } catch (error) {
+    await rm(tempDir, { recursive: true, force: true });
+    throw error;
+  } finally {
+    if (previousRequire === undefined) delete globalThis.require;
+    else globalThis.require = previousRequire;
+  }
 }
 
 async function findAvailablePort() {
@@ -134,7 +196,7 @@ function createConcurrentPostgresAtomicImportAdmin(pool, expectedCalls) {
   };
 }
 
-test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Admin-Felder", async () => {
+test("prüft den Admin-MHT-Import und Wiederholungen vollständig mit PostgreSQL", async () => {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-mht-import-db-test-"));
   const dataDir = path.join(tempDir, "data");
   const port = await findAvailablePort();
@@ -1150,6 +1212,240 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       [[0, 1], [1, 0]],
       "Bei parallelen Imports eines neuen Termins darf nur der tatsächliche Einfüger als neu zählen.",
     );
+
+    const originalImportEnv = new Map(
+      ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+        .map((key) => [key, process.env[key]]),
+    );
+    const fixturePath = path.join(projectDir, "scripts/fixtures/real-schedule-format-sample.mht");
+    const sourceText = (await readFile(fixturePath, "utf8"))
+      .replace(
+        "https://www.fortnite.com/competitive/schedule?region=EU",
+        "https://e2e-import.cupcal.test/competitive/schedule?region=EU",
+      );
+    const parsedSchedule = parseMhtSchedule(Buffer.from(sourceText, "utf8"), {
+      timeZone: "Europe/Berlin",
+    });
+    const warningEventId = "epic:S43_RankedCupReloadDuos:S43_RankedCupReloadDuos_Event1_EU";
+    const warningSourceEvent = parsedSchedule.events.find(({ id }) => id === warningEventId);
+    assert.ok(warningSourceEvent, "Der MHT-Testspielplan enthält das vorgesehene Ereignis mit Zuordnungswarnung.");
+    const warningSeed = {
+      ...warningSourceEvent,
+      title: "Vorhandener Admin-Titel",
+      start_time: new Date(Date.parse(warningSourceEvent.start_time) + 60_000).toISOString(),
+      review_warnings: [],
+    };
+    await upsertMhtEvents([warningSeed], createPostgresUpsertAdmin(pool));
+    await pool.query(
+      `UPDATE public.fortnite_events
+       SET is_featured = TRUE, custom_admin_note = $2
+       WHERE id = $1`,
+      [warningEventId, "Admin-Notiz muss erhalten bleiben"],
+    );
+
+    const importAdminToken = "postgres-import-e2e-admin-token";
+    const fakeSupabase = createServer(async (request, response) => {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const requestBody = Buffer.concat(chunks).toString("utf8");
+      const requestUrl = new URL(request.url ?? "/", "http://supabase.test");
+      response.setHeader("Content-Type", "application/json");
+
+      if (requestUrl.pathname === "/auth/v1/user") {
+        if (request.headers.authorization !== `Bearer ${importAdminToken}`) {
+          response.statusCode = 401;
+          response.end(JSON.stringify({ message: "Invalid test session" }));
+          return;
+        }
+        response.end(JSON.stringify({
+          id: adminUserId,
+          email: "admin@cupcal.test",
+        }));
+        return;
+      }
+
+      if (requestUrl.pathname === "/rest/v1/fortnite_events" && request.method === "GET") {
+        const idFilter = requestUrl.searchParams.get("id") ?? "";
+        const filterMatch = idFilter.match(/^in\.\((.*)\)$/);
+        if (!filterMatch) {
+          response.statusCode = 400;
+          response.end(JSON.stringify({ message: "Unexpected event filter" }));
+          return;
+        }
+        const ids = (filterMatch[1] ?? "")
+          .split(",")
+          .map((id) => id.replace(/^\"|\"$/g, ""));
+        const existingRows = await pool.query(
+          `SELECT id, title, game_mode, game_ruleset, tournament_series,
+                  team_format, tournament_type, category, start_time, end_time
+           FROM public.fortnite_events
+           WHERE id = ANY($1::text[])`,
+          [ids],
+        );
+        response.end(JSON.stringify(existingRows.rows));
+        return;
+      }
+
+      if (requestUrl.pathname === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+        const payload = JSON.parse(requestBody);
+        try {
+          const commit = await pool.query(
+            "SELECT public.commit_mht_import($1::jsonb, $2::jsonb) AS result",
+            [JSON.stringify(payload.p_events), JSON.stringify(payload.p_history)],
+          );
+          response.end(JSON.stringify(commit.rows[0].result));
+        } catch (error) {
+          response.statusCode = 400;
+          response.end(JSON.stringify({
+            code: error.code,
+            message: error.message,
+            details: error.detail ?? null,
+          }));
+        }
+        return;
+      }
+
+      response.statusCode = 404;
+      response.end(JSON.stringify({ message: "Unexpected Supabase request" }));
+    });
+    let fakeSupabaseUrl;
+    let apiServer;
+    let apiTempDir;
+    try {
+      fakeSupabaseUrl = await new Promise((resolve, reject) => {
+        fakeSupabase.once("error", reject);
+        fakeSupabase.listen(0, "127.0.0.1", () => {
+          fakeSupabase.off("error", reject);
+          resolve(`http://127.0.0.1:${fakeSupabase.address().port}`);
+        });
+      });
+      process.env["NODE_ENV"] = "production";
+      process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+      process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+      process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+      const loaded = await loadAdminImportApiApp(warningEventId);
+      apiTempDir = loaded.tempDir;
+      apiServer = loaded.app.listen(0, "127.0.0.1");
+      await new Promise((resolve, reject) => {
+        apiServer.once("error", reject);
+        apiServer.once("listening", resolve);
+      });
+      const apiBaseUrl = `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import`;
+      const previewResponse = await fetch(`${apiBaseUrl}/preview`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${importAdminToken}`,
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      });
+      const preview = await previewResponse.json();
+      assert.equal(previewResponse.status, 200, JSON.stringify(preview));
+      assert.equal(preview.warningCount, 1);
+      assert.equal(
+        preview.importableCount,
+        parsedSchedule.events.filter(
+          (event) => Date.parse(event.start_time) > Date.parse(parsedSchedule.snapshotAt)
+            && event.id !== warningEventId,
+        ).length,
+        "Die Vorschau schließt den Termin mit Zuordnungswarnung aus der Importmenge aus.",
+      );
+      const warningPreview = preview.events.find(({ id }) => id === warningEventId);
+      assert.deepEqual(warningPreview?.warnings, ["Zuordnung manuell prüfen"]);
+
+      const importResponse = await fetch(
+        `${apiBaseUrl}?confirmStaleSnapshot=true`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${importAdminToken}`,
+            "Content-Type": "text/plain; charset=utf-8",
+            "Idempotency-Key": "postgres-admin-import-e2e",
+          },
+          body: sourceText,
+        },
+      );
+      const importResult = await importResponse.json();
+      assert.equal(importResponse.status, 200, JSON.stringify(importResult));
+      assert.equal(importResult.importedCount, preview.importableCount);
+      assert.equal(importResult.insertedCount, preview.importableCount);
+      assert.equal(importResult.updatedCount, 0);
+      assert.equal(importResult.skippedWarningCount, 1);
+
+      const expectedImportedEvents = parsedSchedule.events
+        .filter(
+          (event) => Date.parse(event.start_time) > Date.parse(parsedSchedule.snapshotAt)
+            && event.id !== warningEventId,
+        )
+        .map((event) => ({
+          id: event.id,
+          title: event.title,
+          start_time: new Date(event.start_time),
+          end_time: new Date(event.end_time),
+        }))
+        .sort((left, right) => left.id.localeCompare(right.id));
+      const storedImportedEvents = await pool.query(
+        `SELECT id, title, start_time, end_time
+         FROM public.fortnite_events
+         WHERE id = ANY($1::text[])
+         ORDER BY id`,
+        [expectedImportedEvents.map(({ id }) => id)],
+      );
+      assert.deepEqual(
+        storedImportedEvents.rows,
+        expectedImportedEvents,
+        "Die über die API bestätigten und geprüften Termine müssen mit den MHT-Werten in PostgreSQL stehen.",
+      );
+
+      const unchangedWarningEvent = await pool.query(
+        `SELECT id, title, start_time, end_time, is_featured, custom_admin_note
+         FROM public.fortnite_events
+         WHERE id = $1`,
+        [warningEventId],
+      );
+      assert.deepEqual(unchangedWarningEvent.rows, [{
+        id: warningEventId,
+        title: warningSeed.title,
+        start_time: new Date(warningSeed.start_time),
+        end_time: new Date(warningSeed.end_time),
+        is_featured: true,
+        custom_admin_note: "Admin-Notiz muss erhalten bleiben",
+      }], "Ein Termin mit Zuordnungswarnung und seine Admin-Felder müssen unverändert bleiben.");
+
+      const e2eHistory = await pool.query(
+        `SELECT inserted_count, updated_count, skipped_warning_count, skipped_cards
+         FROM public.admin_import_history
+         WHERE admin_user_id = $1 AND source_hint = 'e2e-import.cupcal.test'`,
+        [adminUserId],
+      );
+      assert.equal(e2eHistory.rowCount, 1, "Der bestätigte API-Import muss genau einen Verlaufseintrag schreiben.");
+      assert.equal(e2eHistory.rows[0].inserted_count, preview.importableCount);
+      assert.equal(e2eHistory.rows[0].updated_count, 0);
+      assert.equal(e2eHistory.rows[0].skipped_warning_count, 1);
+      assert.ok(
+        e2eHistory.rows[0].skipped_cards.some(
+          ({ id, reason }) => id === warningEventId && reason === "Zuordnung manuell prüfen",
+        ),
+        "Die Historie muss den übersprungenen Warnungstermin mit seinem Prüfgrund enthalten.",
+      );
+    } finally {
+      if (apiServer?.listening) {
+        await new Promise((resolve, reject) => {
+          apiServer.close((error) => error ? reject(error) : resolve());
+        });
+      }
+      if (fakeSupabase.listening) {
+        await new Promise((resolve, reject) => {
+          fakeSupabase.close((error) => error ? reject(error) : resolve());
+        });
+      }
+      if (apiTempDir) await rm(apiTempDir, { recursive: true, force: true });
+      for (const [key, value] of originalImportEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
 
     const failedNewEvent = {
       ...atomicEvent,
