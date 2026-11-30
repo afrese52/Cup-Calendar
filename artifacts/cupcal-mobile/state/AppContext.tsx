@@ -507,7 +507,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const openRealtimeChannel = () => {
       if (!isMounted) return;
       const channel = client
-        .channel(`cupcal-bookmarks-${userId}`)
+        .channel(`cupcal-bookmarks-${userId}`, {
+          config: { postgres_changes_options: { wait: true } },
+        })
         .on(
           'postgres_changes',
           {

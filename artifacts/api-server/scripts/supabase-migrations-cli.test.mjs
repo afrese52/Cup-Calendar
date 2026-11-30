@@ -508,6 +508,7 @@ test(
       const realtimeEmail = `realtime-${randomUUID()}@cupcal.invalid`;
       const realtimePassword = `${randomUUID()}Aa1!`;
       const realtimeEventId = `realtime-${randomUUID()}`;
+      const realtimeUiEventId = `realtime-ui-${randomUUID()}`;
       const watcherEmail = `realtime-watcher-${randomUUID()}@cupcal.invalid`;
       const watcherPassword = `${randomUUID()}Aa1!`;
       let realtimeUserId;
@@ -667,6 +668,30 @@ test(
         assert.equal(unfavorited.new.user_id, realtimeUserId);
         assert.equal(unfavorited.new.event_id, realtimeEventId);
         assert.equal(unfavorited.new.is_favorite, false);
+
+        expectSuccess(
+          "pnpm",
+          [
+            "--filter",
+            "@workspace/cupcal-mobile",
+            "exec",
+            "jest",
+            "--config",
+            "jest.realtime.config.cjs",
+            "--runInBand",
+          ],
+          {
+            cwd: path.resolve(projectDir, "../.."),
+            env: {
+              ...localEnvironment,
+              EXPO_PUBLIC_SUPABASE_URL: localCredentials.API_URL,
+              EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: localCredentials.ANON_KEY,
+              CUPCAL_REALTIME_TEST_EMAIL: realtimeEmail,
+              CUPCAL_REALTIME_TEST_PASSWORD: realtimePassword,
+              CUPCAL_REALTIME_TEST_EVENT_ID: realtimeUiEventId,
+            },
+          },
+        );
 
         let resolveDeleteSubscribed;
         let rejectDeleteSubscription;
