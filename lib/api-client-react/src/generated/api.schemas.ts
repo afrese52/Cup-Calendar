@@ -193,6 +193,22 @@ export interface TournamentTypeCorrectionResult {
   tournamentType: TournamentType;
 }
 
+export interface AdminTournamentTypeCorrectionHistoryEntry {
+  id: number;
+  eventId: string;
+  eventTitle: string;
+  previousTournamentType: TournamentType;
+  tournamentType: TournamentType;
+  adminUserId: string;
+  adminEmail: string;
+  correctedAt: string;
+}
+
+export interface AdminTournamentTypeCorrectionHistoryResponse {
+  /** @maxItems 50 */
+  entries: AdminTournamentTypeCorrectionHistoryEntry[];
+}
+
 export interface AccountDeletionRequest {
   confirmationToken: string;
   expiresAt: string;
