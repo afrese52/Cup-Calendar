@@ -1,7 +1,34 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 let client: SupabaseClient | null = null;
 const MHT_IMPORT_HISTORY_QUERY_TIMEOUT_MS = 10_000;
+const mhtImportHistoryDateSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  });
+const mhtImportHistoryEntrySchema = z.object({
+  id: z.number().int().nonnegative(),
+  importedAt: z.string().datetime({ offset: true }),
+  adminUserId: z.string().uuid(),
+  adminEmail: z.string().email(),
+  sourceHint: z.string().nullable(),
+  startDate: mhtImportHistoryDateSchema.nullable(),
+  endDate: mhtImportHistoryDateSchema.nullable(),
+  insertedCount: z.number().int().nonnegative(),
+  updatedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  skippedWarningCount: z.number().int().nonnegative().nullable(),
+  skippedPastCount: z.number().int().nonnegative().nullable(),
+  skippedInvalidCount: z.number().int().nonnegative().nullable(),
+  skippedCards: z.array(z.object({
+    id: z.string().nullable(),
+    title: z.string().nullable(),
+    reason: z.string(),
+  }).strict()),
+}).strict();
 
 export interface MhtImportEvent {
   id: string;
@@ -501,10 +528,14 @@ export async function listRecentMhtImports(
     .order("imported_at", { ascending: false })
     .limit(limit)
     .abortSignal(AbortSignal.timeout(timeoutMs));
-  if (error) {
+  if (
+    error
+    || !Array.isArray(data)
+    || data.some((row) => !row || typeof row !== "object" || Array.isArray(row))
+  ) {
     throw new Error("Die Importhistorie konnte nicht geladen werden.");
   }
-  return (data ?? []).map((row) => ({
+  const entries = data.map((row) => ({
     id: row.id,
     importedAt: row.imported_at,
     adminUserId: row.admin_user_id,
@@ -522,4 +553,9 @@ export async function listRecentMhtImports(
     skippedInvalidCount: row.skipped_invalid_count ?? null,
     skippedCards: row.skipped_cards ?? [],
   }));
+  const validation = z.array(mhtImportHistoryEntrySchema).safeParse(entries);
+  if (!validation.success) {
+    throw new Error("Die Importhistorie konnte nicht geladen werden.");
+  }
+  return validation.data;
 }
