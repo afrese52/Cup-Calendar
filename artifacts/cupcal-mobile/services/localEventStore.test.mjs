@@ -350,6 +350,35 @@ test('rollt Terminänderungen und Cache-Metadaten bei fehlgeschlagener Speicheru
       [preservedEvent],
       'Der vorherige Offline-Termin muss nach dem Rollback weiterhin vollständig lesbar sein.',
     );
+
+    await store.saveEventsToCache([changedEvent, newEvent]);
+
+    const expectedEventsAfterRetry = [changedEvent, newEvent]
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const eventsAfterRetry = (await store.loadCachedEvents())
+      .sort((left, right) => left.id.localeCompare(right.id));
+    assert.deepEqual(
+      eventsAfterRetry,
+      expectedEventsAfterRetry,
+      'Derselbe Store muss nach dem Rollback beide Termine vollständig speichern können.',
+    );
+
+    const metadataAfterRetry = database
+      .prepare('SELECT * FROM cache_metadata WHERE id = 1')
+      .get();
+    assert.ok(
+      metadataAfterRetry.updated_at > metadataBefore.updated_at,
+      'Der erfolgreiche Wiederholungsversuch muss die Cache-Metadaten aktualisieren.',
+    );
+    assert.deepEqual(
+      database.prepare('SELECT id, cached_at FROM events ORDER BY id').all()
+        .map((row) => ({ id: row.id, cached_at: row.cached_at })),
+      [
+        { id: 'legacy-event', cached_at: metadataAfterRetry.updated_at },
+        { id: 'new-event', cached_at: metadataAfterRetry.updated_at },
+      ],
+      'Beide gespeicherten Termine müssen die neuen Cache-Metadaten vollständig übernehmen.',
+    );
   } finally {
     database.close();
   }
