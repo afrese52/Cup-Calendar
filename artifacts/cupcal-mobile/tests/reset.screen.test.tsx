@@ -616,6 +616,54 @@ test('vergleicht Passwörter nach dem Sichtbar-Schalten weiterhin vor dem Speich
 
 test.each([
   {
+    name: 'NFC-Passwort mit NFD-Bestätigung',
+    password: 'Sicher-é-123',
+    confirmPassword: 'Sicher-e\u0301-123',
+    shouldMatch: false,
+  },
+  {
+    name: 'NFD-Passwort mit NFC-Bestätigung',
+    password: 'Sicher-e\u0301-123',
+    confirmPassword: 'Sicher-é-123',
+    shouldMatch: false,
+  },
+  {
+    name: 'identische NFC-Eingaben',
+    password: 'Sicher-é-123',
+    confirmPassword: 'Sicher-é-123',
+    shouldMatch: true,
+  },
+  {
+    name: 'identische NFD-Eingaben',
+    password: 'Sicher-e\u0301-123',
+    confirmPassword: 'Sicher-e\u0301-123',
+    shouldMatch: true,
+  },
+])(
+  'vergleicht Akzentpasswörter exakt bei $name',
+  async ({ password, confirmPassword, shouldMatch }) => {
+    mockSaveNewPassword.mockResolvedValue(undefined);
+    const view = await render(<ResetPasswordScreen />);
+
+    await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), password);
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), confirmPassword);
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+    if (shouldMatch) {
+      expect(await view.findByTestId('reset-password-success-message')).toBeTruthy();
+      expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+      expect(mockSaveNewPassword).toHaveBeenCalledWith(password);
+    } else {
+      const errorMessage = await view.findByText('Die Passwörter stimmen nicht überein.');
+      expect(errorMessage.props.accessible).toBe(true);
+      expect(mockSaveNewPassword).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test.each([
+  {
     name: 'beiden leeren Feldern',
     password: '',
     confirmPassword: '',

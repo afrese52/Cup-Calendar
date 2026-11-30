@@ -3627,15 +3627,20 @@ test.each(['ios', 'android'] as const)(
       });
       const pendingButton = view.getByTestId('delete-account-confirm-button');
       expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
-      expect(pendingButton.props.accessibilityLabel).toBe('Löschbestätigungslink wird angefordert');
+      expect(pendingButton.props.accessibilityLabel)
+        .toBe('Die Link-Anfrage läuft und kann nicht abgebrochen werden');
       expect(pendingButton.props.accessibilityLiveRegion).toBe(platform === 'android' ? 'polite' : 'none');
       expect(pendingButton.props.accessibilityState).toMatchObject({
         disabled: true,
         busy: true,
       });
+      expect(view.getByTestId('delete-account-pending-status').props.children)
+        .toBe('Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.');
+      expect(view.queryByTestId('delete-account-cancel-button')).toBeNull();
+      expect(view.getByText('Link-Anfrage läuft …')).toBeTruthy();
       if (platform === 'ios') {
         expect(announceForAccessibility).toHaveBeenLastCalledWith(
-          'Die Anfrage für den Bestätigungslink läuft.',
+          'Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.',
         );
       } else {
         expect(announceForAccessibility).not.toHaveBeenCalled();
@@ -3774,6 +3779,10 @@ test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem 
 
     expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
     const pendingButton = view.getByTestId('delete-account-confirm-button');
+    expect(view.getByTestId('delete-account-pending-status').props.children)
+      .toBe('Die Link-Anfrage läuft bereits und kann nicht abgebrochen werden.');
+    expect(view.queryByTestId('delete-account-cancel-button')).toBeNull();
+    expect(view.getByText('Link-Anfrage läuft …')).toBeTruthy();
     expect(pendingButton.props.accessibilityState).toMatchObject({
       disabled: true,
       busy: true,
