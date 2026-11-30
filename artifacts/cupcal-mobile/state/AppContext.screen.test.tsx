@@ -28,6 +28,8 @@ jest.mock('@workspace/api-client-react', () => {
     data: [
       { id: 'turnier-neu', title: 'FNCS Challenger Cup', endTime: '2099-01-01T00:00:00.000Z' },
       { id: 'turnier-zweit', title: 'FNCS Zweiter Cup', endTime: '2099-01-01T00:00:00.000Z' },
+      { id: 'turnier-dritt', title: 'FNCS Dritter Cup', endTime: '2099-01-01T00:00:00.000Z' },
+      { id: 'turnier-viert', title: 'FNCS Vierter Cup', endTime: '2099-01-01T00:00:00.000Z' },
     ],
   };
   let serverUnavailable = false;
@@ -601,7 +603,7 @@ test('sagt externe Merkliste-Änderungen einmal an, ohne den Accessibility-Fokus
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu'));
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Challenger Cup zur Merkliste hinzugefügt.',
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Challenger Cup.',
   );
 
   remoteFavorite = false;
@@ -612,7 +614,44 @@ test('sagt externe Merkliste-Änderungen einmal an, ohne den Accessibility-Fokus
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe(''));
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Challenger Cup aus der Merkliste entfernt.',
+    'Merkliste aktualisiert: Entfernt: FNCS Challenger Cup.',
+  );
+  expect(sendAccessibilityEvent).not.toHaveBeenCalled();
+});
+
+test('fasst mehrere externe Merkliste-Änderungen einmalig und ohne Fokuswechsel zusammen', async () => {
+  AppState.currentState = 'active';
+  let remoteFavoriteIds = ['turnier-neu', 'turnier-zweit'];
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    remoteFavoriteIds.map((event_id, revision) => ({
+      event_id,
+      is_favorite: true,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision,
+    })),
+  );
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const sendAccessibilityEvent = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => {});
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu,turnier-zweit');
+  });
+  announce.mockClear();
+
+  remoteFavoriteIds = ['turnier-dritt', 'turnier-viert'];
+  await act(async () => {
+    mockedSupabase.__emitBookmarkRealtime();
+  });
+
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-dritt,turnier-viert');
+  });
+  await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+  expect(announce).toHaveBeenLastCalledWith(
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Dritter Cup, FNCS Vierter Cup. Entfernt: FNCS Challenger Cup, FNCS Zweiter Cup.',
   );
   expect(sendAccessibilityEvent).not.toHaveBeenCalled();
 });
@@ -695,7 +734,7 @@ test('verwirft verspätete externe Merkliste-Änderungen nach einem Kontowechsel
   );
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Zweiter Cup zur Merkliste hinzugefügt.',
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Zweiter Cup.',
   );
 });
 

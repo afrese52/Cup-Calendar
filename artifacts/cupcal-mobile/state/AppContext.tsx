@@ -349,12 +349,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 eventsRef.current.find((event) => event.id === eventId)?.title ?? 'Ein Turnier';
               const added = nextIds
                 .filter((id) => !previousIds.includes(id))
-                .map((id) => `${getEventTitle(id)} zur Merkliste hinzugefügt`);
+                .map(getEventTitle);
               const removed = previousIds
                 .filter((id) => !nextIds.includes(id))
-                .map((id) => `${getEventTitle(id)} aus der Merkliste entfernt`);
+                .map(getEventTitle);
+              const changes = [
+                added.length ? `Hinzugefügt: ${added.join(', ')}` : null,
+                removed.length ? `Entfernt: ${removed.join(', ')}` : null,
+              ].filter((change): change is string => change !== null);
               AccessibilityInfo.announceForAccessibility(
-                `Merkliste aktualisiert: ${[...added, ...removed].join('. ')}.`,
+                `Merkliste aktualisiert: ${changes.join('. ')}.`,
               );
               queuedAnnouncementSessions.current.delete(sessionKey);
             } else if (!queuedSyncSessions.current.has(sessionKey)) {
