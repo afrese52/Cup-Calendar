@@ -389,6 +389,36 @@ nur die Code-Verarbeitung; sie sind kein Nachweis für den Geräte-Rücksprung.
 | iOS | CupCal bereits geöffnet | Link navigiert zur Bestätigungsroute; Sitzung bleibt gespeichert |
 | Android und iOS | Link abgelaufen oder erneut verwendet | Deutsche Meldung fordert einen neuen Bestätigungslink an |
 
+### Bestätigungslink nach vollständigem Geräte-Neustart
+
+Dieser Test prüft den PKCE-Verifier auf demselben Gerät, auf dem der frische
+Bestätigungslink angefordert wurde. Er ist getrennt vom normalen Linktest und
+vom bloßen Beenden und erneuten Öffnen der App. Die automatisierten Bildschirm-
+und Speichertests decken Codeaustausch, Flow-ID und Speichermigration ab, aber
+keinen vollständigen Neustart eines echten Geräts.
+
+Für Android und iOS jeweils separat:
+
+1. CupCal in einem installierten nativen Build öffnen und ein eigenes
+   Bestätigungstestkonto verwenden.
+2. In CupCal einen neuen Bestätigungslink anfordern. Die Mail auf demselben
+   Gerät empfangen und den Link noch nicht öffnen.
+3. Das Gerät vollständig ausschalten und wieder einschalten. Ein App-Neustart
+   oder erzwungenes Beenden genügt nicht.
+4. Nach dem Entsperren die Mail-App öffnen und den frischen Link antippen.
+   Innerhalb der Gültigkeitsdauer des Links online bleiben.
+5. Prüfen, dass CupCal geöffnet wird, die Bestätigung erfolgreich ist und genau
+   das erwartete Testkonto die Sitzung erhält. Link und Kontodaten nicht in die
+   Dokumentation übernehmen.
+6. Ergebnis, Gerätemodell, Betriebssystemversion, CupCal-Version und
+   Build-Modus notieren. Bei Fehlern Meldung und den sichtbaren Zielbildschirm
+   beschreiben, ohne Bestätigungslink oder Zugangsdaten zu teilen.
+
+| Plattform | Link nach vollständigem Neustart | Erwartetes Konto angemeldet | Gerät / Betriebssystem / CupCal-Version / Build-Modus |
+| --- | --- | --- | --- |
+| Android | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
+| iOS | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
+
 ### Manuelle Supabase-Passwort- und Recovery-Live-Prüfung
 
 Der normale Testlauf überspringt die Live-Prüfungen. Für einen isolierten Lauf
