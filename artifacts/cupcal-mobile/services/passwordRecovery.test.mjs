@@ -1719,8 +1719,26 @@ test(
         'Die Ablehnung des zu kurzen Passworts darf die echte Wiederherstellungssitzung nicht verbrauchen.',
       );
 
-      await recovery.saveNewPassword('a'.repeat(PASSWORD_MIN_LENGTH));
+      const recoveredPassword = 'a'.repeat(PASSWORD_MIN_LENGTH);
+      await recovery.saveNewPassword(recoveredPassword);
       assert.equal(recovery.isPending(), false);
+
+      const { data: signedInWithRecoveredPassword, error: recoveredPasswordSignInError } =
+        await testClient.auth.signInWithPassword({
+          email,
+          password: recoveredPassword,
+        });
+      assert.ifError(recoveredPasswordSignInError);
+      assert.equal(
+        signedInWithRecoveredPassword.user?.id,
+        disposableUserId,
+        'Das sechsstellige Wiederherstellungspasswort muss sich beim selben Wegwerf-Konto anmelden.',
+      );
+      assert.equal(
+        signedInWithRecoveredPassword.user?.user_metadata?.cupcal_disposable_password_test,
+        true,
+        'Die Anmeldung mit dem Wiederherstellungspasswort muss weiterhin das markierte Wegwerf-Konto betreffen.',
+      );
     });
   },
 );
