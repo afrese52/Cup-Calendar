@@ -1842,7 +1842,7 @@ Content-Type: text/html; charset=utf-8
         return;
       }
       response.end(JSON.stringify({
-        id: "admin-import-counts-test-user",
+        id: "f4c51fa6-1f92-4b70-a0cd-26f81d579cb9",
         email: "admin@cupcal.test",
       }));
       return;
@@ -1876,7 +1876,7 @@ Content-Type: text/html; charset=utf-8
         response.end(JSON.stringify([{
           id: 1,
           imported_at: "2026-11-14T12:00:00.000Z",
-          admin_user_id: "admin-import-counts-test-user",
+          admin_user_id: "f4c51fa6-1f92-4b70-a0cd-26f81d579cb9",
           admin_email: "admin@cupcal.test",
           source_hint: "www.fortnite.com",
           start_date: historyRow.start_date,
@@ -2011,7 +2011,7 @@ Content-Type: text/html; charset=utf-8
       entries: [{
         id: 1,
         importedAt: "2026-11-14T12:00:00.000Z",
-        adminUserId: "admin-import-counts-test-user",
+        adminUserId: "f4c51fa6-1f92-4b70-a0cd-26f81d579cb9",
         adminEmail: "admin@cupcal.test",
         sourceHint: "www.fortnite.com",
         startDate: "2026-11-15",
@@ -2790,15 +2790,16 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
   }
 });
 
-test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert", async () => {
+test("meldet Ausfälle und fehlerhafte Importhistorie-Antworten sicher und unverändert", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
       .map((key) => [key, process.env[key]]),
   );
+  const historyAdminId = "2d81b842-8d9c-4de3-8411-6787a91e68e9";
   const historyEntries = [{
     id: 12,
     imported_at: "2026-11-15T12:00:00.000Z",
-    admin_user_id: "history-admin-user",
+    admin_user_id: historyAdminId,
     admin_email: "admin@cupcal.test",
     source_hint: "www.fortnite.com",
     start_date: "2026-11-15",
@@ -2810,13 +2811,15 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
   }];
   let historyUnavailable = true;
   let historyHangs = true;
+  let historyMalformed = false;
+  let historyUnexpectedShape = false;
   let historyReadCount = 0;
   let historyMutationCount = 0;
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
       response.end(JSON.stringify({
-        id: "history-admin-user",
+        id: historyAdminId,
         email: "admin@cupcal.test",
       }));
       return;
@@ -2832,6 +2835,15 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
             message: "secret-looking-key=must-not-escape; relation admin_import_history failed",
             details: "postgres://internal-db.example/private",
           }));
+          return;
+        }
+        if (historyMalformed) {
+          const { updated_count: _updatedCount, ...incompleteEntry } = historyEntries[0];
+          response.end(JSON.stringify([incompleteEntry]));
+          return;
+        }
+        if (historyUnexpectedShape) {
+          response.end(JSON.stringify({ entries: historyEntries }));
           return;
         }
         response.end(JSON.stringify(historyEntries));
@@ -2906,6 +2918,36 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
 
     historyUnavailable = false;
+    historyMalformed = true;
+    const incompleteResponse = await fetch(historyUrl, { headers });
+    const incompleteBody = await incompleteResponse.text();
+    assert.equal(incompleteResponse.status, 503);
+    assert.deepEqual(JSON.parse(incompleteBody), {
+      error: "Die Importhistorie kann gerade nicht geladen werden.",
+    });
+    assert.doesNotMatch(
+      incompleteBody,
+      /updated_count|admin_import_history|postgres:\/\/|internal-db\.example|private/i,
+    );
+    assert.equal(historyMutationCount, 0);
+    assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
+
+    historyMalformed = false;
+    historyUnexpectedShape = true;
+    const unexpectedShapeResponse = await fetch(historyUrl, { headers });
+    const unexpectedShapeBody = await unexpectedShapeResponse.text();
+    assert.equal(unexpectedShapeResponse.status, 503);
+    assert.deepEqual(JSON.parse(unexpectedShapeBody), {
+      error: "Die Importhistorie kann gerade nicht geladen werden.",
+    });
+    assert.doesNotMatch(
+      unexpectedShapeBody,
+      /admin_user_id|adminEmail|admin_import_history|postgres:\/\/|internal-db\.example|private/i,
+    );
+    assert.equal(historyMutationCount, 0);
+    assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
+
+    historyUnexpectedShape = false;
     const recoveredResponse = await fetch(historyUrl, { headers });
     assert.equal(recoveredResponse.status, 200);
     const recoveredBody = await recoveredResponse.json();
@@ -2915,7 +2957,7 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     assert.deepEqual(recoveredBody.entries[0], {
       id: 12,
       importedAt: "2026-11-15T12:00:00.000Z",
-      adminUserId: "history-admin-user",
+      adminUserId: historyAdminId,
       adminEmail: "admin@cupcal.test",
       sourceHint: "www.fortnite.com",
       startDate: "2026-11-15",
@@ -2928,8 +2970,9 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
       skippedInvalidCount: null,
       skippedCards: [],
     });
-    assert.equal(historyReadCount, 3);
+    assert.equal(historyReadCount, 5);
     assert.equal(historyMutationCount, 0);
+    assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
@@ -3354,7 +3397,7 @@ test("lists only the 20 newest imports in descending import-time order", async (
   const importedRows = Array.from({ length: 25 }, (_, index) => {
     const importedAt = new Date(Date.UTC(2026, 10, 1) + index * 60 * 60 * 1000).toISOString();
     return {
-      id: `import-${index}`,
+      id: index + 1,
       imported_at: importedAt,
       admin_user_id: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
       admin_email: "admin@example.org",
