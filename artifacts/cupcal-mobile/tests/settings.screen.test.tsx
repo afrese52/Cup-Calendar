@@ -3193,10 +3193,37 @@ test('aktualisiert bei gleicher Nutzer-ID die Statusadresse und sagt sie auf iOS
   }
 });
 
-test('zeigt einen Abmeldefehler sichtbar an', async () => {
+test('zeigt die lokale Abmeldung an, wenn die globale Offline-Abmeldung scheitert', async () => {
   auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  let signOutCalls = 0;
+  auth.signOut.mockImplementation(async () => {
+    signOutCalls += 1;
+    if (signOutCalls === 2) {
+      mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+    }
+    return { error: new TypeError('Network request failed') };
+  });
+  const view = await render(<SettingsScreen />);
+  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession));
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('sign-out-button'));
+
+  expect(await view.findByText(
+    'Du bist auf diesem Gerät abgemeldet. Die Abmeldung auf anderen Geräten konnte nicht bestätigt werden.',
+  )).toBeTruthy();
+  expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+  expect(auth.signOut).toHaveBeenNthCalledWith(1);
+  expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
+});
+
+test('zeigt einen Abmeldefehler sichtbar an', async () => {
+  auth.getSession
+    .mockResolvedValueOnce({ data: { session: null }, error: null })
+    .mockResolvedValueOnce({ data: { session: testSession }, error: null });
   auth.signOut
-    .mockResolvedValueOnce({ error: new Error('Abmeldung fehlgeschlagen') })
+    .mockResolvedValueOnce({ error: new Error('Globale Abmeldung fehlgeschlagen') })
+    .mockResolvedValueOnce({ error: new Error('Lokale Sitzung konnte nicht gelöscht werden') })
     .mockImplementationOnce(async () => {
       mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
       return { error: null };
@@ -3208,7 +3235,9 @@ test('zeigt einen Abmeldefehler sichtbar an', async () => {
 
   await fireEvent.press(view.getByTestId('sign-out-button'));
 
-  expect(await view.findByText('Abmeldung fehlgeschlagen')).toBeTruthy();
+  expect(await view.findByText(
+    'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+  )).toBeTruthy();
   expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
   expect(view.getByText('test@example.invalid')).toBeTruthy();
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
@@ -3221,7 +3250,7 @@ test('zeigt einen Abmeldefehler sichtbar an', async () => {
   });
   expect(view.getByTestId('auth-email-input').props.value).toBe('');
   expect(view.getByTestId('auth-password-input').props.value).toBe('');
-  expect(auth.signOut).toHaveBeenCalledTimes(2);
+  expect(auth.signOut).toHaveBeenCalledTimes(3);
 });
 
 test('startet bei synchronen Abmeldeklicks nur eine Anfrage', async () => {
@@ -3354,11 +3383,18 @@ test.each(['ios', 'android'] as const)(
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
-    let finishSignOut!: (result: { error: Error | null }) => void;
+    let finishGlobalSignOut!: (result: { error: Error | null }) => void;
+    let finishLocalSignOut!: (result: { error: Error | null }) => void;
+    let signOutCalls = 0;
     auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
     auth.signOut.mockImplementation(
       () => new Promise((resolve) => {
-        finishSignOut = resolve;
+        signOutCalls += 1;
+        if (signOutCalls === 1) {
+          finishGlobalSignOut = resolve;
+        } else {
+          finishLocalSignOut = resolve;
+        }
       }),
     );
 
@@ -3374,12 +3410,18 @@ test.each(['ios', 'android'] as const)(
       );
 
       await act(async () => {
-        finishSignOut({ error: new Error('Abmeldung fehlgeschlagen') });
+        finishGlobalSignOut({ error: new Error('Globale Abmeldung fehlgeschlagen') });
+      });
+      await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        finishLocalSignOut({ error: new Error('Lokale Sitzung konnte nicht gelöscht werden') });
       });
 
       expect(view.queryByTestId('sign-out-status')).toBeNull();
       const errorMessage = view.getByTestId('auth-error-message');
-      expect(errorMessage.props.children).toBe('Abmeldung fehlgeschlagen');
+      expect(errorMessage.props.children).toBe(
+        'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+      );
       expect(errorMessage.props.accessibilityRole).toBe('alert');
       expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
       expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');

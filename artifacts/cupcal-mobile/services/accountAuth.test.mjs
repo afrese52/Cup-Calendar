@@ -780,7 +780,7 @@ test('fordert einen Bestätigungslink mit der CupCal-Rücksprungadresse erneut a
   });
 });
 
-test('meldet erfolgreich ab und zeigt Abmeldefehler an', async (t) => {
+test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', async (t) => {
   await t.test('Abmeldung erfolgreich', async () => {
     assert.deepEqual(await signOutAccount(createAuth()), {
       ok: true,
@@ -789,12 +789,35 @@ test('meldet erfolgreich ab und zeigt Abmeldefehler an', async (t) => {
     });
   });
 
-  await t.test('Abmeldung wird vom Server abgelehnt', async () => {
-    assert.deepEqual(await signOutAccount(createAuth({
-      signOut: async () => ({ error: new Error('Abmeldung fehlgeschlagen') }),
-    })), {
+  await t.test('fällt bei einem Offline-Fehler auf die lokale Abmeldung zurück', async () => {
+    const calls = [];
+    const result = await signOutAccount(createAuth({
+      signOut: async (options) => {
+        calls.push(options);
+        return calls.length === 1
+          ? { error: new TypeError('Network request failed') }
+          : { error: new TypeError('Network request failed') };
+      },
+      getSession: async () => ({ data: { session: null }, error: null }),
+    }));
+
+    assert.deepEqual(calls, [undefined, { scope: 'local' }]);
+    assert.deepEqual(result, {
+      ok: true,
+      message: 'Du bist auf diesem Gerät abgemeldet. Die Abmeldung auf anderen Geräten konnte nicht bestätigt werden.',
+      clearPassword: true,
+    });
+  });
+
+  await t.test('zeigt einen klaren Fehler, wenn die lokale Sitzung bestehen bleibt', async () => {
+    const result = await signOutAccount(createAuth({
+      signOut: async () => ({ error: new TypeError('Network request failed') }),
+      getSession: async () => ({ data: { session: savedSession }, error: null }),
+    }));
+
+    assert.deepEqual(result, {
       ok: false,
-      error: 'Abmeldung fehlgeschlagen',
+      error: 'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
     });
   });
 });

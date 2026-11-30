@@ -57,11 +57,15 @@ Beim ersten Zugriff auf jeden Supabase-Sitzungsschlüssel wird ein vorhandener
 AsyncStorage-Wert zuerst in den geschützten Speicher kopiert und erst danach
 aus AsyncStorage entfernt. Scheitert das sichere Schreiben, bleibt der alte
 Wert erhalten und der Fehler wird weitergegeben; die Sitzung wird nicht
-still verworfen. Schlägt das Entfernen beim Abmelden fehl, meldet Supabase den
-Speicherfehler, statt eine erfolgreiche Abmeldung vorzutäuschen. Der Adapter
-gilt auch für PKCE-Verifier, damit native Auth-Rücksprünge weiterhin
-funktionieren. Die Migration läuft beim Start nur bei Zugriff auf den jeweiligen
-Schlüssel.
+still verworfen. Die Abmeldung versucht zunächst die globale Supabase-Abmeldung.
+Wenn diese wegen fehlendem Netzwerk oder eines anderen Serverfehlers scheitert,
+entfernt CupCal die Sitzung lokal und prüft den gespeicherten Zustand. Dann wird
+angezeigt, dass dieses Gerät abgemeldet ist, die Abmeldung anderer Geräte aber
+nicht bestätigt werden konnte. Lässt sich die lokale Sitzung nicht sicher
+löschen oder prüfen, zeigt CupCal einen Fehler und meldet keinen erfolgreichen
+Abschluss. Der Adapter gilt auch für PKCE-Verifier, damit native
+Auth-Rücksprünge weiterhin funktionieren. Die Migration läuft beim Start nur
+bei Zugriff auf den jeweiligen Schlüssel.
 
 ### Geräteprüfung: Sitzungsspeicher
 
@@ -95,6 +99,36 @@ Geräteergebnis.
 | --- | --- | --- | --- |
 | iOS | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
 | Android | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
+
+### Zusatzprüfung: Abmeldung ohne Netzwerk
+
+Die Adaptertests simulieren einen nicht erreichbaren Supabase-Server und prüfen,
+dass CupCal nach einem fehlgeschlagenen globalen Abmeldeversuch die Sitzung
+lokal entfernt. Auf echten iOS- und Android-Geräten zusätzlich prüfen:
+
+1. Mit einem Testkonto anmelden und den angemeldeten Zustand abwarten.
+2. WLAN und mobile Daten ausschalten beziehungsweise den Flugmodus aktivieren.
+3. In CupCal **Abmelden** wählen. Erwartet wird eine lokale Abmeldung mit dem
+   Hinweis, dass die Abmeldung auf anderen Geräten nicht bestätigt werden konnte.
+4. CupCal vollständig schließen und offline erneut öffnen. Die Sitzung darf
+   nicht wieder erscheinen.
+5. Netzwerk wieder einschalten und CupCal erneut öffnen. Das Konto muss
+   weiterhin abgemeldet sein; geschützte Kontofunktionen verlangen eine neue
+   Anmeldung.
+6. Gerät, Betriebssystemversion, CupCal-Version, App-Modus und Abweichungen
+   dokumentieren.
+
+Wenn die sichere lokale Löschung fehlschlägt, darf CupCal keinen Erfolg anzeigen.
+Es muss klar melden, dass die Sitzung möglicherweise wiederhergestellt werden
+kann, und die Abmeldung offenlassen.
+
+**Ergebnisstand:** Automatisierte Tests bestanden; die Prüfung im Flugmodus
+steht auf echter Hardware noch aus.
+
+| Plattform | Offline-Abmeldung | Offline-App-Neustart | Nach Rückkehr des Netzwerks | Gerät / Version / App-Modus |
+| --- | --- | --- | --- | --- |
+| iOS | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| Android | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
 
 ### Zusatzprüfung: vollständiger Geräte-Neustart
 
