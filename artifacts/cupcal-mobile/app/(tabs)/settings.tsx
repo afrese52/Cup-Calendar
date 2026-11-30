@@ -836,7 +836,7 @@ export default function SettingsScreen() {
                     onPress={() => void sendAccountDeletionLink()}
                     style={({ pressed }) => [
                       styles.deleteConfirmButton,
-                      { backgroundColor: colors.destructive },
+                      { backgroundColor: colors.destructive, paddingHorizontal: 8, paddingVertical: 8 },
                       pressed && !accountDeletionConfirmDisabled ? styles.pressed : null,
                       accountDeletionConfirmDisabled ? styles.disabled : null,
                     ]}
@@ -854,11 +854,21 @@ export default function SettingsScreen() {
                         </Text>
                       </>
                     ) : accountDeletionRetrySecondsLeft > 0 ? (
-                      <Text style={[styles.deleteConfirmButtonText, { color: colors.primaryForeground }]}>
+                      <Text
+                        style={[
+                          styles.deleteConfirmButtonText,
+                          { color: colors.primaryForeground, lineHeight: Math.max(16, 16 * fontScale) },
+                        ]}
+                      >
                         Noch {accountDeletionRetryWaitLabel} warten
                       </Text>
                     ) : (
-                      <Text style={[styles.deleteConfirmButtonText, { color: colors.primaryForeground }]}>
+                      <Text
+                        style={[
+                          styles.deleteConfirmButtonText,
+                          { color: colors.primaryForeground, lineHeight: Math.max(16, 16 * fontScale) },
+                        ]}
+                      >
                         Löschbestätigungslink anfordern
                       </Text>
                     )}
@@ -888,7 +898,14 @@ export default function SettingsScreen() {
                       }}
                       style={styles.modeToggle}
                     >
-                      <Text style={[styles.modeToggleText, { color: colors.mutedForeground }]}>Abbrechen</Text>
+                      <Text
+                        style={[
+                          styles.modeToggleText,
+                          { color: colors.mutedForeground, lineHeight: Math.max(16, 16 * fontScale) },
+                        ]}
+                      >
+                        Abbrechen
+                      </Text>
                     </Pressable>
                   )}
                   {accountDeletionRetryStatus ? (
@@ -1299,7 +1316,14 @@ export default function SettingsScreen() {
               accessibilityRole="alert"
               accessibilityLiveRegion="assertive"
               testID="auth-error-message"
-              style={[styles.authNotice, { color: colors.destructive }]}
+              style={[
+                styles.authNotice,
+                {
+                  color: colors.destructive,
+                  lineHeight: Math.max(18, 18 * fontScale),
+                  marginBottom: showDeleteConfirmation ? 12 : undefined,
+                },
+              ]}
             >
               {authError}
             </Text>
