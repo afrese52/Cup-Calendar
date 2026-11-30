@@ -1,0 +1,41 @@
+name: Verify migration-check rule
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/scripts/verify-migration-check-rule.mjs"
+      - ".github/scripts/verify-migration-check-rule.test.mjs"
+      - ".github/workflows/fresh-supabase-migrations.yml"
+      - ".github/workflows/verify-migration-check-rule.yml"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-migration-check-rule:
+    name: Migration-check-Regel abgleichen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Checker-Tests ausführen
+        run: node --test .github/scripts/verify-migration-check-rule.test.mjs
+
+      - name: Workflow-Check mit aktivem GitHub-Regelset vergleichen
+        run: node .github/scripts/verify-migration-check-rule.mjs
