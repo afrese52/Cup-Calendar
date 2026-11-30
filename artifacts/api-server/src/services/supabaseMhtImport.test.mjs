@@ -74,6 +74,7 @@ async function loadApiApp() {
 async function loadAdminImportApiApp({
   markAllEventsAsWarnings = false,
   scheduleParserError = null,
+  historyQueryTimeoutMs = undefined,
 } = {}) {
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "cupcal-admin-import-counts-api-test-"));
   const bundlePath = path.join(tempDir, "app.mjs");
@@ -117,6 +118,7 @@ async function loadAdminImportApiApp({
               if (warningEvent) warningEvent.review_warnings = ["Zuordnung manuell prüfen"];
               return schedule;
             },
+            historyQueryTimeoutMs: ${historyQueryTimeoutMs},
           }));
           app.locals.testLogs = logs;
           export default app;
@@ -2807,6 +2809,7 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     skipped_cards: [],
   }];
   let historyUnavailable = true;
+  let historyHangs = true;
   let historyReadCount = 0;
   let historyMutationCount = 0;
   const fakeSupabase = createServer((request, response) => {
@@ -2822,6 +2825,7 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     if (request.url?.startsWith("/rest/v1/admin_import_history")) {
       if (request.method === "GET") {
         historyReadCount += 1;
+        if (historyHangs) return;
         if (historyUnavailable) {
           response.statusCode = 500;
           response.end(JSON.stringify({
@@ -2853,7 +2857,7 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
     process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
 
-    const loaded = await loadAdminImportApiApp();
+    const loaded = await loadAdminImportApiApp({ historyQueryTimeoutMs: 100 });
     tempDir = loaded.tempDir;
     apiServer = loaded.app.listen(0, "127.0.0.1");
     await new Promise((resolve, reject) => {
@@ -2864,6 +2868,29 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     const historyUrl =
       `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/history`;
     const headers = { Authorization: "Bearer authorized-admin-token" };
+    const timeoutStartedAt = performance.now();
+    const timeoutResponse = await fetch(historyUrl, {
+      headers,
+      signal: AbortSignal.timeout(2_500),
+    });
+    const timeoutBody = await timeoutResponse.text();
+    assert.equal(timeoutResponse.status, 503);
+    assert.deepEqual(JSON.parse(timeoutBody), {
+      error: "Die Importhistorie kann gerade nicht geladen werden.",
+    });
+    assert.doesNotMatch(
+      timeoutBody,
+      /TimeoutError|AbortError|secret-looking-key|admin_import_history failed|postgres:\/\/|internal-db\.example|private/i,
+    );
+    assert.ok(
+      performance.now() - timeoutStartedAt < 1_500,
+      "Eine unbeantwortete Datenbankabfrage muss vor der Schutzfrist des API-Aufrufs beendet werden.",
+    );
+    assert.equal(historyReadCount, 1);
+    assert.equal(historyMutationCount, 0);
+    assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
+
+    historyHangs = false;
     const failedResponse = await fetch(historyUrl, { headers });
     const failedBody = await failedResponse.text();
 
@@ -2885,7 +2912,23 @@ test("meldet einen Ausfall beim Laden der Importhistorie sicher und unverändert
     assert.equal(recoveredBody.entries.length, 1);
     assert.equal(recoveredBody.entries[0].id, 12);
     assert.equal(recoveredBody.entries[0].adminEmail, "admin@cupcal.test");
-    assert.equal(historyReadCount, 2);
+    assert.deepEqual(recoveredBody.entries[0], {
+      id: 12,
+      importedAt: "2026-11-15T12:00:00.000Z",
+      adminUserId: "history-admin-user",
+      adminEmail: "admin@cupcal.test",
+      sourceHint: "www.fortnite.com",
+      startDate: "2026-11-15",
+      endDate: "2026-11-15",
+      insertedCount: 2,
+      updatedCount: 0,
+      skippedCount: 0,
+      skippedWarningCount: null,
+      skippedPastCount: null,
+      skippedInvalidCount: null,
+      skippedCards: [],
+    });
+    assert.equal(historyReadCount, 3);
     assert.equal(historyMutationCount, 0);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
@@ -3237,6 +3280,7 @@ test("lists recent imports without returning unselected database fields", async 
   let selected;
   let ordered;
   let limited;
+  let querySignal;
   const admin = {
     from(table) {
       assert.equal(table, "admin_import_history");
@@ -3247,9 +3291,13 @@ test("lists recent imports without returning unselected database fields", async 
             order(column, options) {
               ordered = { column, options };
               return {
-                async limit(value) {
+                limit(value) {
                   limited = value;
-                  return { data: result, error: null };
+                  return this;
+                },
+                abortSignal(signal) {
+                  querySignal = signal;
+                  return Promise.resolve({ data: result, error: null });
                 },
               };
             },
@@ -3298,6 +3346,8 @@ test("lists recent imports without returning unselected database fields", async 
   assert.ok(selected.includes("skipped_cards"));
   assert.deepEqual(ordered, { column: "imported_at", options: { ascending: false } });
   assert.equal(limited, 20);
+  assert.ok(querySignal instanceof AbortSignal);
+  assert.equal(querySignal.aborted, false);
 });
 
 test("lists only the 20 newest imports in descending import-time order", async () => {
@@ -3321,6 +3371,7 @@ test("lists only the 20 newest imports in descending import-time order", async (
   );
   let orderOptions;
   let requestedLimit;
+  let querySignal;
   const admin = {
     from(table) {
       assert.equal(table, "admin_import_history");
@@ -3331,13 +3382,17 @@ test("lists only the 20 newest imports in descending import-time order", async (
               assert.equal(column, "imported_at");
               orderOptions = options;
               return {
-                async limit(value) {
+                limit(value) {
                   requestedLimit = value;
+                  return this;
+                },
+                abortSignal(signal) {
+                  querySignal = signal;
                   const rows = [...unorderedRows].sort((left, right) =>
                     left.imported_at.localeCompare(right.imported_at)
                     * (options.ascending ? 1 : -1),
                   );
-                  return { data: rows.slice(0, value), error: null };
+                  return Promise.resolve({ data: rows.slice(0, requestedLimit), error: null });
                 },
               };
             },
@@ -3354,6 +3409,8 @@ test("lists only the 20 newest imports in descending import-time order", async (
 
   assert.equal(requestedLimit, 20);
   assert.deepEqual(orderOptions, { ascending: false });
+  assert.ok(querySignal instanceof AbortSignal);
+  assert.equal(querySignal.aborted, false);
   assert.equal(entries.length, 20);
   assert.deepEqual(
     entries.map(({ id, importedAt }) => ({ id, importedAt })),

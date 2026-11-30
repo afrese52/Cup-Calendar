@@ -353,6 +353,7 @@ async function buildPreview(
 
 export function createAdminImportRouter(options: {
   scheduleParser?: typeof parseSchedule;
+  historyQueryTimeoutMs?: number;
 } = {}): IRouter {
   const router: IRouter = Router();
   const scheduleParser = options.scheduleParser ?? parseSchedule;
@@ -687,6 +688,7 @@ router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, re
       IMPORT_HISTORY_LIMIT,
       undefined,
       parsedRange.range ?? undefined,
+      options.historyQueryTimeoutMs,
     );
     res.setHeader("Cache-Control", "no-store");
     res.json({ entries });

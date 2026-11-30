@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 let client: SupabaseClient | null = null;
+const MHT_IMPORT_HISTORY_QUERY_TIMEOUT_MS = 10_000;
 
 export interface MhtImportEvent {
   id: string;
@@ -485,6 +486,7 @@ export async function listRecentMhtImports(
   limit = 20,
   admin: SupabaseClient = getSupabaseAdmin(),
   dateRange?: { startDate: string; endDate: string },
+  timeoutMs = MHT_IMPORT_HISTORY_QUERY_TIMEOUT_MS,
 ): Promise<MhtImportHistoryEntry[]> {
   let query = admin
     .from("admin_import_history")
@@ -497,7 +499,8 @@ export async function listRecentMhtImports(
   }
   const { data, error } = await query
     .order("imported_at", { ascending: false })
-    .limit(limit);
+    .limit(limit)
+    .abortSignal(AbortSignal.timeout(timeoutMs));
   if (error) {
     throw new Error("Die Importhistorie konnte nicht geladen werden.");
   }
