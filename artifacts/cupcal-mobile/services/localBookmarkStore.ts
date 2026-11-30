@@ -199,6 +199,9 @@ export async function importAnonymousBookmarksForUser(userId: string): Promise<s
     if (deletedAccountIds.has(userId)) return [];
     const store = await readStore();
     const account = accountFor(store, userId);
+    if (store.anonymousImportDeclinedUserIds.includes(userId)) {
+      return [...account.eventIds];
+    }
     for (const eventId of store.anonymousIds) {
       if (account.pending[eventId]?.isFavorite === false) continue;
       account.eventIds = uniqueIds([...account.eventIds, eventId]);
