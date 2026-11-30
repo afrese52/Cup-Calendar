@@ -311,6 +311,58 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'fokussiert nach schnellen Moduswechseln auf %s nur die aktuelle Überschrift',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+
+    const view = await openSettings();
+    jest.useFakeTimers();
+
+    try {
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+
+      const currentHeading = view.getByTestId('account-session-status');
+      expect(currentHeading.props.children).toBe('Bei CupCal anmelden');
+      expect(currentHeading.props.accessibilityLiveRegion).toBe(
+        platform === 'android' ? 'polite' : 'none',
+      );
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(100);
+      });
+
+      if (platform === 'ios') {
+        expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1);
+        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+        expect(focusEvent).toBe('focus');
+        expect((focusTarget as { props?: { testID?: string; children?: string } }).props)
+          .toMatchObject({
+            testID: 'account-session-status',
+            children: 'Bei CupCal anmelden',
+          });
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      }
+    } finally {
+      await act(async () => {
+        view.unmount();
+      });
+      jest.useRealTimers();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test.each([
   ['iOS', 'Anmeldung', 'ios', 'sign-in'],
   ['Android', 'Anmeldung', 'android', 'sign-in'],
