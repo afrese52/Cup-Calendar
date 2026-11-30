@@ -62,11 +62,16 @@ jest.mock('@/services/supabase', () => {
 });
 
 function NativeStorageState() {
-  const { bookmarkedIds, storageError, toggleBookmark, bookmarkSyncStatus } = useCupCal();
+  const {
+    bookmarkedIds,
+    bookmarkStorageError,
+    toggleBookmark,
+    bookmarkSyncStatus,
+  } = useCupCal();
   return (
     <>
       <Text testID="bookmark-ids">{bookmarkedIds.join(',')}</Text>
-      <Text testID="storage-error">{storageError ?? ''}</Text>
+      <Text testID="storage-error">{bookmarkStorageError ?? ''}</Text>
       <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Pressable testID="toggle-bookmark" onPress={() => toggleBookmark('turnier-test')}>
         <Text>Favorit ändern</Text>

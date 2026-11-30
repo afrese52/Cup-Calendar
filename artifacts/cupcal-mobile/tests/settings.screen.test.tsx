@@ -80,7 +80,7 @@ jest.mock('@/hooks/useColors', () => ({
     input: '#fff',
   }),
 }));
-jest.mock('@/state/AppContext', () => ({ useCupCal: () => ({ storageError: null }) }));
+jest.mock('@/state/AppContext', () => ({ useCupCal: () => ({ bookmarkStorageError: null }) }));
 jest.mock('@/services/supabase', () => {
   let listener: AuthListener | undefined;
   const auth = {

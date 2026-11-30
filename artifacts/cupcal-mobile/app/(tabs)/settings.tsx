@@ -98,7 +98,7 @@ export default function SettingsScreen() {
     focusAccount?: string;
     authMode?: string;
   }>();
-  const { storageError } = useCupCal();
+  const { bookmarkStorageError } = useCupCal();
   const { width, height, fontScale } = useWindowDimensions();
   const isCompactWidth = width < 360;
   const isCompactHeight = height < 640;
@@ -1210,7 +1210,9 @@ export default function SettingsScreen() {
           </>
         ) : null}
 
-        {storageError ? <Text style={[styles.error, { color: colors.warning }]}>{storageError}</Text> : null}
+        {bookmarkStorageError ? (
+          <Text style={[styles.error, { color: colors.warning }]}>{bookmarkStorageError}</Text>
+        ) : null}
 
         <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>RECHTLICHES</Text>
         <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>

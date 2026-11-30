@@ -151,7 +151,8 @@ function setAuthState(isAuthenticated: boolean, bookmarkedIds: string[] = []) {
     setCalendarCategoryFilter: jest.fn(),
     setCalendarGameFeatureFilter: jest.fn(),
     resetCalendarFilters: jest.fn(),
-    storageError: null,
+    calendarStorageError: null,
+    bookmarkStorageError: null,
     isReady: true,
     bookmarkSyncError: null,
     bookmarkSyncStatus: 'local',
@@ -262,18 +263,21 @@ test('fragt den Standort erst nach Zustimmung zur Erklärung ab', async () => {
   expect(mockRegionPreference.saveLocationDisclosureShown).toHaveBeenCalledTimes(1);
 });
 
-test('zeigt den nativen Favoritenspeicherfehler im Kalender', async () => {
+test('zeigt den nativen Kalender-Cache-Fehler im Kalender, aber keinen Favoritenfehler', async () => {
   setAuthState(true);
-  mockContext.current.storageError = 'Favoriten konnten nicht geladen werden.';
+  mockContext.current.calendarStorageError = 'Offline-Termine konnten nicht gespeichert werden.';
+  mockContext.current.bookmarkStorageError = 'Favoriten konnten nicht geladen werden.';
 
   const view = await render(<CalendarScreen />);
 
-  expect(view.getByText('Favoriten konnten nicht geladen werden.')).toBeTruthy();
+  expect(view.getByText('Offline-Termine konnten nicht gespeichert werden.')).toBeTruthy();
+  expect(view.queryByText('Favoriten konnten nicht geladen werden.')).toBeNull();
 });
 
-test('zeigt den nativen Favoritenspeicherfehler in der Merkliste', async () => {
+test('zeigt in der Merkliste den Favoritenfehler, aber keinen Kalender-Cache-Fehler', async () => {
   setAuthState(true, [event.id]);
-  mockContext.current.storageError =
+  mockContext.current.calendarStorageError = 'Offline-Termine konnten nicht gespeichert werden.';
+  mockContext.current.bookmarkStorageError =
     'Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.';
 
   const view = await render(<SavedScreen />);
@@ -281,6 +285,7 @@ test('zeigt den nativen Favoritenspeicherfehler in der Merkliste', async () => {
   expect(
     view.getByText('Favorit konnte nicht gespeichert werden. Bitte versuche es erneut.'),
   ).toBeTruthy();
+  expect(view.queryByText('Offline-Termine konnten nicht gespeichert werden.')).toBeNull();
 });
 
 test('zeigt in der Agenda nur verfügbare Termine und kennzeichnet sie nicht als Beispieldaten', async () => {
@@ -1124,6 +1129,43 @@ test.each(['android', 'ios'] as const)(
 
     await fireEvent.press(saveButton);
     expect(mockToggleBookmark).toHaveBeenCalledWith(largeTextEvent.id);
+  },
+);
+
+test.each(['android', 'ios'] as const)(
+  'zeigt lange Turniernamen vollständig und hält die Merkliste bei großer Schrift auf kleinem %s-Bildschirm bedienbar',
+  async (platform) => {
+    setPlatformOS(platform);
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
+    const longTitleEvent: TournamentEvent = {
+      ...event,
+      title: 'FNCS Challenger Cup – Europäische Meisterschaft in mehreren Runden',
+    };
+    setAuthState(true);
+    mockContext.current.events = [longTitleEvent];
+
+    const view = await render(
+      <EventCard event={longTitleEvent} isBookmarked={false} onBookmarkToggle={mockToggleBookmark} />,
+    );
+    const title = view.getByText(longTitleEvent.title);
+    const bookmarkButton = view.getByTestId(`bookmark-${longTitleEvent.id}`);
+
+    expect(Dimensions.get('window')).toEqual(compactDimensions);
+    expect(title.props.allowFontScaling).not.toBe(false);
+    expect(title.props.numberOfLines).toBeUndefined();
+    expect(bookmarkButton.props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: `${longTitleEvent.title}, In Merkliste speichern`,
+      accessibilityState: { disabled: false },
+    });
+    expect(StyleSheet.flatten(bookmarkButton.props.style)).toMatchObject({ width: 48 });
+
+    await fireEvent.press(bookmarkButton);
+    expect(mockToggleBookmark).toHaveBeenCalledWith(longTitleEvent.id);
   },
 );
 

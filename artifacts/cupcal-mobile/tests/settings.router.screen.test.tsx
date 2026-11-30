@@ -74,7 +74,7 @@ jest.mock('@/hooks/useColors', () => ({
     input: '#fff',
   }),
 }));
-jest.mock('@/state/AppContext', () => ({ useCupCal: () => ({ storageError: null }) }));
+jest.mock('@/state/AppContext', () => ({ useCupCal: () => ({ bookmarkStorageError: null }) }));
 jest.mock('@/services/accountAuth', () => ({
   clearPendingAccountConfirmationEmail: jest.fn(async () => {}),
   loadPendingAccountConfirmationEmail: jest.fn(async () => null),

@@ -115,7 +115,8 @@ beforeEach(() => {
     calendarCategoryFilter: 'Alle Termine',
     calendarGameFeatureFilter: 'Alle Spielmerkmale',
     eventError: null,
-    storageError: null,
+    calendarStorageError: null,
+    bookmarkStorageError: null,
   };
   mockPreference.hasSeenLocationDisclosure.mockReset().mockResolvedValue(true as never);
   mockPreference.loadCalendarRegionPreference.mockReset().mockResolvedValue(null as never);
