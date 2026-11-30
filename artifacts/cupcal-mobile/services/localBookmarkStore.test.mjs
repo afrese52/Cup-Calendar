@@ -174,6 +174,31 @@ test('behält abgelehnte alte Einträge lokal und fragt dasselbe Konto nicht ern
   assert.deepEqual(await loadBookmarksForUser(null), ['turnier-alt']);
 });
 
+test('bewahrt eine Ablehnung nach erneutem Laden und lässt andere Konten alte Gastfavoriten übernehmen', async () => {
+  localStorage.setItem('cupcal.bookmarks.v1', JSON.stringify(['gast-favorit']));
+  await setBookmarksFavorite('konto-a', ['konto-favorit'], true);
+  await keepAnonymousBookmarksLocal('konto-a');
+
+  // Simulate an old device backup restoring the legacy list beside the current
+  // account store after the account already declined the import.
+  localStorage.setItem('cupcal.bookmarks.v1', JSON.stringify(['gast-favorit']));
+
+  const reloadedStore = await import('./localBookmarkStore.ts?after-decline-reload');
+  assert.deepEqual(await reloadedStore.loadBookmarksForUser('konto-a'), ['konto-favorit']);
+  assert.deepEqual(await reloadedStore.getAnonymousBookmarksForImport('konto-a'), []);
+  assert.deepEqual(await reloadedStore.getAnonymousBookmarksForImport('konto-b'), ['gast-favorit']);
+  assert.deepEqual(await reloadedStore.importAnonymousBookmarksForUser('konto-a'), ['konto-favorit']);
+  assert.deepEqual(await reloadedStore.loadAnonymousBookmarks(), ['gast-favorit']);
+
+  assert.deepEqual(await reloadedStore.importAnonymousBookmarksForUser('konto-b'), ['gast-favorit']);
+
+  const persisted = JSON.parse(localStorage.getItem('cupcal.bookmarks.v2'));
+  assert.deepEqual(persisted.anonymousImportDeclinedUserIds, ['konto-a']);
+  assert.deepEqual(persisted.accounts['konto-a'].eventIds, ['konto-favorit']);
+  assert.deepEqual(persisted.accounts['konto-b'].eventIds, ['gast-favorit']);
+  assert.equal(localStorage.getItem('cupcal.bookmarks.v1'), null);
+});
+
 test('übernimmt keine vorhandenen Gast-Einträge bei normalen Kontoschreibvorgängen', async () => {
   localStorage.setItem('cupcal.bookmarks.v1', JSON.stringify(['gast-eintrag']));
 
