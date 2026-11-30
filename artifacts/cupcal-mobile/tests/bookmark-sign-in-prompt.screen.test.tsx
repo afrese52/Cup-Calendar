@@ -1128,6 +1128,43 @@ test.each(['android', 'ios'] as const)(
 );
 
 test.each(['android', 'ios'] as const)(
+  'zeigt lange Turniernamen vollständig und hält die Merkliste bei großer Schrift auf kleinem %s-Bildschirm bedienbar',
+  async (platform) => {
+    setPlatformOS(platform);
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
+    const longTitleEvent: TournamentEvent = {
+      ...event,
+      title: 'FNCS Challenger Cup – Europäische Meisterschaft in mehreren Runden',
+    };
+    setAuthState(true);
+    mockContext.current.events = [longTitleEvent];
+
+    const view = await render(
+      <EventCard event={longTitleEvent} isBookmarked={false} onBookmarkToggle={mockToggleBookmark} />,
+    );
+    const title = view.getByText(longTitleEvent.title);
+    const bookmarkButton = view.getByTestId(`bookmark-${longTitleEvent.id}`);
+
+    expect(Dimensions.get('window')).toEqual(compactDimensions);
+    expect(title.props.allowFontScaling).not.toBe(false);
+    expect(title.props.numberOfLines).toBeUndefined();
+    expect(bookmarkButton.props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: `${longTitleEvent.title}, In Merkliste speichern`,
+      accessibilityState: { disabled: false },
+    });
+    expect(StyleSheet.flatten(bookmarkButton.props.style)).toMatchObject({ width: 48 });
+
+    await fireEvent.press(bookmarkButton);
+    expect(mockToggleBookmark).toHaveBeenCalledWith(longTitleEvent.id);
+  },
+);
+
+test.each(['android', 'ios'] as const)(
   'Turnierdetails behalten Gäste auf der Ansicht und erlauben Speichern nach Anmeldung auf %s',
   async (platform) => {
     setPlatformOS(platform);

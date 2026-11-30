@@ -53,7 +53,7 @@ export function EventCard({ event, isBookmarked, onBookmarkToggle }: EventCardPr
           </View>
           <Text style={[styles.countdown, { color: colors.success }]}>{countdown}</Text>
         </View>
-        <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={2}>
+        <Text style={[styles.title, { color: colors.foreground }]}>
           {event.title}
         </Text>
         <View style={styles.metaRow}>
