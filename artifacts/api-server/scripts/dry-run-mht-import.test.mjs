@@ -639,6 +639,41 @@ test("zeigt nicht unterstützte offizielle Eventlink-Varianten mit Prüfhinweis"
   );
 });
 
+test("gibt offizielle Eventlinks mit fremdem Protokoll nicht als prüfbare URL aus", () => {
+  const examples = [
+    {
+      href: "ftp://www.fortnite.com/competitive/events/FtpCup?round=FtpRound",
+      title: "Battle Royale Solo Cash Cup mit FTP-Protokoll",
+    },
+    {
+      href: "fortnite-event://www.fortnite.com/competitive/events/CustomCup?round=CustomRound",
+      title: "Battle Royale Duos Cash Cup mit benutzerdefiniertem Protokoll",
+    },
+  ];
+  const cards = examples.map(({ href, title }, index) => `
+    <a id="schedule-event-link-foreign-protocol-${index}"
+      href="${href}"
+      aria-label="19:00–20:00 Uhr - ${title}">
+      <span>${title}</span>
+    </a>`).join("");
+  const result = parseMhtSchedule(makeMht(`
+    <html><body><h2>10. November 2026</h2>${cards}</body></html>
+  `));
+
+  assert.equal(result.cardCount, examples.length);
+  assert.equal(result.validCount, 0);
+  assert.equal(result.invalidCount, examples.length);
+  assert.deepEqual(result.events, []);
+  assert.equal(result.issues.length, examples.length);
+  for (const issue of result.issues) {
+    assert.equal(issue.id, null);
+    assert.equal("eventUrl" in issue, false);
+    assert.deepEqual(issue.errors, [
+      "Das Protokoll wird nicht unterstützt; prüfe, ob Fortnite weiterhin HTTPS-Links verwendet.",
+    ]);
+  }
+});
+
 test("lehnt mehrfache oder leere Rundenkennungen mit Kennung, Titel und Grund ab", () => {
   const html = `
     <html><body>

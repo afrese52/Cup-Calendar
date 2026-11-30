@@ -59,6 +59,31 @@ test('meldet fehlgeschriebene Favoritenänderungen und speichert sie nicht', asy
   assert.deepEqual(await loadBookmarksForUser('konto-a'), []);
 });
 
+test('stellt bestehende Favoriten nach einem vorübergehenden Schreibfehler wieder her', async () => {
+  const previousStore = JSON.stringify({
+    anonymousIds: [],
+    anonymousImportDeclinedUserIds: [],
+    accounts: {
+      'konto-a': {
+        eventIds: ['bereits-gespeichert'],
+        pending: {},
+        initialized: true,
+      },
+    },
+  });
+  localStorage.setItem('cupcal.bookmarks.v2', previousStore);
+  storageFailures.set = true;
+
+  await assert.rejects(
+    setBookmarksFavorite('konto-a', ['neuer-favorit'], true),
+    /device storage write failed/,
+  );
+  assert.equal(localStorage.getItem('cupcal.bookmarks.v2'), previousStore);
+
+  storageFailures.set = false;
+  assert.deepEqual(await loadBookmarksForUser('konto-a'), ['bereits-gespeichert']);
+});
+
 test('sichert Offline-Favoriten und -Entfernungen bis zur Bestätigung', async () => {
   const first = new Date(Date.now() - 10_000).toISOString();
   const [eventId] = await setBookmarksFavorite('konto-a', ['turnier-a'], true);
