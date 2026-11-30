@@ -28,6 +28,8 @@ jest.mock('@workspace/api-client-react', () => {
     data: [
       { id: 'turnier-neu', title: 'FNCS Challenger Cup', endTime: '2099-01-01T00:00:00.000Z' },
       { id: 'turnier-zweit', title: 'FNCS Zweiter Cup', endTime: '2099-01-01T00:00:00.000Z' },
+      { id: 'turnier-dritt', title: 'FNCS Dritter Cup', endTime: '2099-01-01T00:00:00.000Z' },
+      { id: 'turnier-viert', title: 'FNCS Vierter Cup', endTime: '2099-01-01T00:00:00.000Z' },
     ],
   };
   let serverUnavailable = false;
@@ -601,7 +603,7 @@ test('sagt externe Merkliste-Änderungen einmal an, ohne den Accessibility-Fokus
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu'));
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Challenger Cup zur Merkliste hinzugefügt.',
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Challenger Cup.',
   );
 
   remoteFavorite = false;
@@ -612,7 +614,44 @@ test('sagt externe Merkliste-Änderungen einmal an, ohne den Accessibility-Fokus
   await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe(''));
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Challenger Cup aus der Merkliste entfernt.',
+    'Merkliste aktualisiert: Entfernt: FNCS Challenger Cup.',
+  );
+  expect(sendAccessibilityEvent).not.toHaveBeenCalled();
+});
+
+test('fasst mehrere externe Merkliste-Änderungen einmalig und ohne Fokuswechsel zusammen', async () => {
+  AppState.currentState = 'active';
+  let remoteFavoriteIds = ['turnier-neu', 'turnier-zweit'];
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    remoteFavoriteIds.map((event_id, revision) => ({
+      event_id,
+      is_favorite: true,
+      updated_at: '2026-01-01T00:00:00.000Z',
+      revision,
+    })),
+  );
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const sendAccessibilityEvent = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => {});
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu,turnier-zweit');
+  });
+  announce.mockClear();
+
+  remoteFavoriteIds = ['turnier-dritt', 'turnier-viert'];
+  await act(async () => {
+    mockedSupabase.__emitBookmarkRealtime();
+  });
+
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-dritt,turnier-viert');
+  });
+  await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+  expect(announce).toHaveBeenLastCalledWith(
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Dritter Cup, FNCS Vierter Cup. Entfernt: FNCS Challenger Cup, FNCS Zweiter Cup.',
   );
   expect(sendAccessibilityEvent).not.toHaveBeenCalled();
 });
@@ -695,7 +734,7 @@ test('verwirft verspätete externe Merkliste-Änderungen nach einem Kontowechsel
   );
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
   expect(announce).toHaveBeenLastCalledWith(
-    'Merkliste aktualisiert: FNCS Zweiter Cup zur Merkliste hinzugefügt.',
+    'Merkliste aktualisiert: Hinzugefügt: FNCS Zweiter Cup.',
   );
 });
 
@@ -1720,6 +1759,39 @@ test('merkt App-Wechsel und 30-Sekunden-Timer während eines Syncs vor', async (
     (call[1] as { isFavorite: boolean }).isFavorite,
   )).toEqual([true, false]);
   expect(remoteFavorite).toBe(false);
+});
+
+test('pausiert den Favoritenabgleich im Hintergrund und setzt ihn bei Rückkehr fort', async () => {
+  AppState.currentState = 'active';
+  const view = await renderProvider();
+  const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+  jest.useFakeTimers();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  const appStateChangeListener = appStateSpy.mock.calls
+    .find(([eventName]) => eventName === 'change')?.[1];
+  expect(appStateChangeListener).toBeDefined();
+  const fetchesBeforeBackground = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+  const writesBeforeBackground = mockedSupabase.saveRemoteBookmark.mock.calls.length;
+
+  AppState.currentState = 'background';
+  await act(async () => {
+    appStateChangeListener?.('background');
+    await jest.advanceTimersByTimeAsync(30_000);
+  });
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(fetchesBeforeBackground);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(writesBeforeBackground);
+
+  AppState.currentState = 'active';
+  await act(async () => {
+    appStateChangeListener?.('active');
+  });
+  await waitFor(() => {
+    expect(mockedSupabase.fetchRemoteBookmarks.mock.calls.length).toBeGreaterThan(
+      fetchesBeforeBackground,
+    );
+  });
 });
 
 test('synchronisiert die neueste lokale Änderung nach Abschluss eines laufenden Schreibens', async () => {
