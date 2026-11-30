@@ -343,6 +343,10 @@ test('falls back to the original page and asset when compression fails', async (
     assert.equal(pageHeadResponse.headers['content-encoding'], undefined);
     assert.equal(
       pageHeadResponse.headers['content-length'],
+      String(Buffer.byteLength(originalPage)),
+    );
+    assert.equal(
+      pageHeadResponse.headers['content-length'],
       pageResponse.headers['content-length'],
     );
     assert.equal(
@@ -374,6 +378,10 @@ test('falls back to the original page and asset when compression fails', async (
     );
     assert.equal(assetHeadResponse.status, assetResponse.status);
     assert.equal(assetHeadResponse.headers['content-encoding'], undefined);
+    assert.equal(
+      assetHeadResponse.headers['content-length'],
+      String(Buffer.byteLength(originalScript)),
+    );
     assert.equal(
       assetHeadResponse.headers['content-length'],
       assetResponse.headers['content-length'],
