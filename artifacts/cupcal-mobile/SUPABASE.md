@@ -96,6 +96,32 @@ Geräteergebnis.
 | iOS | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
 | Android | Bestanden (laut Nutzerrückmeldung) | Bestanden (laut Nutzerrückmeldung) | Modell, Version und App-Modus nicht erfasst; keine Abweichung gemeldet |
 
+### Zusatzprüfung: vollständiger Geräte-Neustart
+
+Die Ergebnisse oben decken das erzwungene Beenden und erneute Starten der App
+ab, nicht das Ausschalten und erneute Einschalten des Geräts. Für diese
+Zusatzprüfung auf beiden echten Geräten:
+
+1. CupCal im angegebenen App-Modus öffnen, mit einem Testkonto anmelden und
+   warten, bis der angemeldete Zustand angezeigt wird.
+2. Das iPhone beziehungsweise Android-Gerät über das Betriebssystem vollständig
+   ausschalten und wieder einschalten. Ein App-Neustart allein genügt nicht.
+3. Das Gerät entsperren, CupCal starten und warten, bis die
+   Sitzungswiederherstellung abgeschlossen ist.
+4. Prüfen, ob CupCal weiterhin das Testkonto als angemeldet anzeigt. Abweichungen
+   oder Fehlermeldungen notieren.
+5. Gerätemodell, Betriebssystemversion, CupCal-Version und App-Modus
+   (installierter nativer Build oder Expo Go) dokumentieren.
+
+**Ergebnisstand:** Für einen vollständigen Neustart beider Geräte liegt noch
+keine Nutzerrückmeldung vor. Die bestehenden Ergebnisse zum erzwungenen
+App-Neustart gelten nicht als Nachweis für einen Geräte-Neustart.
+
+| Plattform | Sitzung nach vollständigem Geräte-Neustart | Gerät / Betriebssystem / CupCal-Version / App-Modus / Abweichungen |
+| --- | --- | --- |
+| iOS | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+| Android | Noch nicht auf echter Hardware geprüft | Noch zu erfassen |
+
 ### Gerätewechsel, Neuinstallation und Backup-Wiederherstellung
 
 Der Sitzungsadapter ist für einen fehlenden nativen Schlüssel fail-closed:
