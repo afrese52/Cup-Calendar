@@ -14,7 +14,7 @@ export const PASSWORD_RECOVERY_LINK_ERROR_CODES = {
 } as const;
 
 export const PASSWORD_LENGTH_POLICY_NOTE =
-  'CupCal zählt einzelne Unicode-Zeichen: Manche Emojis bestehen aus mehreren Zeichen; Akzentbuchstaben zählen je nach Schreibweise als ein oder zwei Zeichen.';
+  'CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
 export const PASSWORD_LENGTH_POLICY_MESSAGE =
   `Mindestens ${PASSWORD_MIN_LENGTH} Zeichen. ${PASSWORD_LENGTH_POLICY_NOTE}`;
 

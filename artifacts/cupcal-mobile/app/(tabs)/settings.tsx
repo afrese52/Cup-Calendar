@@ -963,7 +963,9 @@ export default function SettingsScreen() {
               ) : null}
               {authMode === 'sign-up' ? (
                 <Text
+                  accessible
                   accessibilityRole="text"
+                  accessibilityLabel={PASSWORD_LENGTH_POLICY_MESSAGE}
                   testID="auth-password-requirement"
                   style={[styles.accountSubtitle, { color: colors.mutedForeground, lineHeight: accountSubtitleLineHeight }]}
                 >
