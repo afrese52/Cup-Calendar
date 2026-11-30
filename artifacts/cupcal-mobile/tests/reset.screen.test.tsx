@@ -108,8 +108,8 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: View };
 });
 jest.mock('@/components/KeyboardAwareScrollViewCompat', () => {
-  const { View } = require('react-native');
-  return { KeyboardAwareScrollViewCompat: View };
+  const { ScrollView } = require('react-native');
+  return { KeyboardAwareScrollViewCompat: ScrollView };
 });
 jest.mock('@/hooks/useColors', () => ({
   useColors: () => ({
@@ -222,6 +222,61 @@ test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
     ),
   ).toBeTruthy();
   expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
+});
+
+test('hält Passwortregel, Eingaben und Speichern bei 200 Prozent Schrift erreichbar', async () => {
+  const originalWindow = ReactNative.Dimensions.get('window');
+  const originalScreen = ReactNative.Dimensions.get('screen');
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  ReactNative.Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+
+  try {
+    const view = await render(<ResetPasswordScreen />);
+    const scrollView = view.getByTestId('reset-password-scroll-view');
+    const policy = view.getByTestId('reset-password-policy');
+    const fullPolicy =
+      'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
+
+    expect(ReactNative.Dimensions.get('window').fontScale).toBe(2);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(ReactNative.StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+    expect(policy.props.children).toBe(fullPolicy);
+    expect(policy.props.accessibilityLabel).toBe(fullPolicy);
+    expect(policy.props.allowFontScaling).not.toBe(false);
+    expect(policy.props.numberOfLines).toBeUndefined();
+    expect(policy.props.ellipsizeMode).toBeUndefined();
+    expect(ReactNative.StyleSheet.flatten(policy.props.style).lineHeight).toBe(36);
+
+    const passwordInput = view.getByTestId('reset-password-input');
+    const confirmationInput = view.getByTestId('reset-password-confirm-input');
+    const saveButton = view.getByTestId('reset-password-submit-button');
+    expect(passwordInput.props.allowFontScaling).not.toBe(false);
+    expect(confirmationInput.props.allowFontScaling).not.toBe(false);
+    expect(ReactNative.StyleSheet.flatten(passwordInput.props.style).height).toBeUndefined();
+    expect(ReactNative.StyleSheet.flatten(confirmationInput.props.style).height).toBeUndefined();
+    expect(saveButton.props.accessibilityLabel).toBe('Passwort speichern');
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 600 },
+        contentSize: { width: 320, height: 1200 },
+        layoutMeasurement: { width: 320, height: 320 },
+      },
+    });
+    expect(view.getByTestId('reset-password-input')).toBeTruthy();
+    expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy();
+    expect(view.getByTestId('reset-password-submit-button')).toBeTruthy();
+  } finally {
+    await act(async () => {
+      ReactNative.Dimensions.set({
+        window: originalWindow,
+        screen: originalScreen,
+      });
+    });
+  }
 });
 
 test.each(['ios', 'android'] as const)(

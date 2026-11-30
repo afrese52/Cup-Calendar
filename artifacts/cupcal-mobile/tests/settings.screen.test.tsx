@@ -415,6 +415,55 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('hält Passwortregel, Felder und Hauptaktion bei 200 Prozent Schrift erreichbar', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+
+    const scrollView = view.getByTestId('settings-scroll-view');
+    const policy = view.getByTestId('auth-password-requirement');
+    const fullPolicy =
+      'Mindestens 6 Zeichen. CupCal zählt einzelne Unicode-Zeichen. Ein zusammengesetztes Emoji kann aus mehreren Unicode-Zeichen bestehen. Ein Akzentbuchstabe kann je nach Schreibweise aus einem oder zwei Unicode-Zeichen bestehen.';
+    expect(Dimensions.get('window').fontScale).toBe(2);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(policy.props.children).toBe(fullPolicy);
+    expect(policy.props.accessibilityLabel).toBe(fullPolicy);
+    expect(policy.props.allowFontScaling).not.toBe(false);
+    expect(policy.props.numberOfLines).toBeUndefined();
+    expect(policy.props.ellipsizeMode).toBeUndefined();
+    expect(StyleSheet.flatten(policy.props.style).lineHeight).toBe(34);
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 600 },
+        contentSize: { width: 320, height: 1200 },
+        layoutMeasurement: { width: 320, height: 320 },
+      },
+    });
+    const emailInput = view.getByTestId('auth-email-input');
+    const passwordInput = view.getByTestId('auth-password-input');
+    const submitButton = view.getByTestId('auth-submit-button');
+    expect(emailInput.props.allowFontScaling).not.toBe(false);
+    expect(passwordInput.props.allowFontScaling).not.toBe(false);
+    expect(StyleSheet.flatten(emailInput.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(passwordInput.props.style).height).toBeUndefined();
+    expect(submitButton.props.accessibilityLabel).toBe('Konto erstellen');
+  } finally {
+    await act(async () => {
+      Dimensions.set({
+        window: defaultWindowDimensions,
+        screen: defaultScreenDimensions,
+      });
+    });
+  }
+});
+
 test('weist bei der Registrierung fünf Emojis sichtbar ab und akzeptiert sechs', async () => {
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
@@ -1958,6 +2007,65 @@ test.each(['ios', 'android'] as const)(
       expect(cancelButton).toBeTruthy();
       await fireEvent.press(cancelButton);
       expect(view.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'hält Über-CupCal-Texte bei 200 Prozent Schrift auf schmalem %s Display vollständig lesbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+
+    try {
+      const view = await openSettings();
+      const scrollView = view.getByTestId('settings-scroll-view');
+      expect(Dimensions.get('window').fontScale).toBe(2);
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      expect(StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 1600 },
+          contentSize: { width: 320, height: 2400 },
+          layoutMeasurement: { width: 320, height: compactDimensions.height },
+        },
+      });
+
+      const compactScreen = within(scrollView);
+      const aboutTitle = compactScreen.getByText('Inoffizielle Begleit-App');
+      const aboutCopy = compactScreen.getByText(
+        'CupCal ist ein unabhängiges Fanprojekt. Fortnite-Wettbewerbe und Turniertermine sind kostenlos zugänglich.',
+      );
+      const disclaimer = compactScreen.getByText(
+        'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.',
+      );
+      const version = compactScreen.getByText('CupCal · Vorschau');
+
+      expect(aboutCopy.props.allowFontScaling).not.toBe(false);
+      expect(aboutCopy.props.numberOfLines).toBeUndefined();
+      expect(aboutCopy.props.ellipsizeMode).toBeUndefined();
+      expect(StyleSheet.flatten(aboutCopy.props.style)).toMatchObject({
+        lineHeight: 36,
+      });
+      expect(disclaimer.props.allowFontScaling).not.toBe(false);
+      expect(disclaimer.props.numberOfLines).toBeUndefined();
+      expect(disclaimer.props.ellipsizeMode).toBeUndefined();
+      expect(StyleSheet.flatten(disclaimer.props.style)).toMatchObject({
+        lineHeight: 30,
+      });
+
+      for (const text of [aboutTitle, aboutCopy, disclaimer, version]) {
+        const style = StyleSheet.flatten(text.props.style);
+        expect(text.props.allowFontScaling).not.toBe(false);
+        expect(text.props.numberOfLines).toBeUndefined();
+        expect(text.props.ellipsizeMode).toBeUndefined();
+        expect(style.height).toBeUndefined();
+        expect(style.maxHeight).toBeUndefined();
+      }
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
