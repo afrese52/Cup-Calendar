@@ -398,6 +398,101 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       skipped_cards: [],
     }], "Der Datenbankaufruf muss Termin und Historie gemeinsam schreiben.");
 
+    const mixedExistingEvents = [
+      {
+        ...importedEvent,
+        id: "epic:cup:mixed-import-existing-1",
+        title: "Vorhandener Termin eins",
+      },
+      {
+        ...importedEvent,
+        id: "epic:cup:mixed-import-existing-2",
+        title: "Vorhandener Termin zwei",
+      },
+    ];
+    await upsertMhtEvents(mixedExistingEvents, admin);
+
+    const mixedImportEvents = [
+      {
+        ...mixedExistingEvents[0],
+        title: "Aktualisierter bestehender Solo Cup",
+        start_time: "2026-11-15T18:00:00.000Z",
+        end_time: "2026-11-15T20:00:00.000Z",
+      },
+      {
+        ...mixedExistingEvents[1],
+        title: "Aktualisierter atomarer Solo Cup",
+        start_time: "2026-11-16T18:00:00.000Z",
+        end_time: "2026-11-16T20:00:00.000Z",
+      },
+      {
+        ...importedEvent,
+        id: "epic:cup:mixed-import-new-1",
+        title: "Neuer Termin eins",
+      },
+      {
+        ...importedEvent,
+        id: "epic:cup:mixed-import-new-2",
+        title: "Neuer Termin zwei",
+      },
+    ];
+    const mixedImportSourceHint = "mixed-insert-and-update-counts";
+    const mixedImportResult = await commitMhtImport(
+      mixedImportEvents,
+      {
+        ...history,
+        sourceHint: mixedImportSourceHint,
+        insertedCount: 0,
+        updatedCount: 0,
+      },
+      atomicAdmin,
+    );
+    assert.deepEqual(
+      mixedImportResult,
+      { insertedCount: 2, updatedCount: 2 },
+      "Ein einzelner Import muss neue und bestehende Kennungen getrennt zählen.",
+    );
+
+    const mixedImportEventRows = await pool.query(
+      `SELECT id, title, start_time, end_time
+       FROM public.fortnite_events
+       WHERE id = ANY($1::text[])
+       ORDER BY id`,
+      [mixedImportEvents.map(({ id }) => id)],
+    );
+    const mixedImportExpectedEventRows = mixedImportEvents
+      .map((event) => ({
+        id: event.id,
+        title: event.title,
+        start_time: new Date(event.start_time),
+        end_time: new Date(event.end_time),
+      }))
+      .sort((left, right) => left.id.localeCompare(right.id));
+    assert.deepEqual(
+      mixedImportEventRows.rows,
+      mixedImportExpectedEventRows,
+      "Alle vier Kennungen müssen mit den endgültigen Importwerten in der Datenbank stehen.",
+    );
+
+    const mixedImportHistoryRows = await pool.query(
+      `SELECT inserted_count, updated_count
+       FROM public.admin_import_history
+       WHERE source_hint = $1`,
+      [mixedImportSourceHint],
+    );
+    assert.deepEqual(
+      mixedImportHistoryRows.rows,
+      [{
+        inserted_count: mixedImportEventRows.rows.filter(
+          ({ id }) => id.startsWith("epic:cup:mixed-import-new-"),
+        ).length,
+        updated_count: mixedImportEventRows.rows.filter(
+          ({ id }) => mixedExistingEvents.some((event) => event.id === id),
+        ).length,
+      }],
+      "Die Historie muss Neu- und Änderungszähler passend zu den gespeicherten Zeilen festhalten.",
+    );
+
     const exclusionCountEvent = {
       ...importedEvent,
       id: "epic:cup:exclusion-count-import",
