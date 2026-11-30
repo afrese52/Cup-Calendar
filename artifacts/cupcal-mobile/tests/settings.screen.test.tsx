@@ -4001,7 +4001,9 @@ test.each(['ios', 'android'] as const)(
       const dialog = view.getByTestId('delete-account-confirmation-dialog');
       expect(dialog.props.accessibilityViewIsModal).toBe(platform === 'ios');
       expect(dialog.props.importantForAccessibility).toBe(platform === 'android' ? 'yes' : 'auto');
-      expect(dialog.props.children.map((child: { props: { testID?: string } }) => child.props.testID)).toEqual([
+      expect(dialog.props.children
+        .filter(Boolean)
+        .map((child: { props: { testID?: string } }) => child.props.testID)).toEqual([
         'delete-account-confirmation-title',
         'delete-account-confirmation-description',
         'delete-account-confirm-button',
@@ -4150,6 +4152,108 @@ test.each(['ios', 'android'] as const)(
       };
       expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(2);
     } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'sperrt den Löschlinkversand auf %s bis die Supabase-Wartezeit abgelaufen ist',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const retryAfterSeconds = 5;
+    const mockedApi = jest.requireMock('@workspace/api-client-react') as {
+      __requestAccountDeletion: jest.Mock;
+    };
+    mockedApi.__requestAccountDeletion
+      .mockImplementationOnce(async () => ({
+        confirmationToken: 'initial.rate-limit.token',
+        expiresAt: '2026-11-12T12:30:00.000Z',
+      }))
+      .mockImplementationOnce(async () => ({
+        confirmationToken: 'retry.after.rate-limit.token',
+        expiresAt: '2026-11-12T12:30:00.000Z',
+      }));
+    auth.signInWithOtp
+      .mockResolvedValueOnce({
+        error: Object.assign(new Error('Too many requests'), {
+          code: 'over_email_send_rate_limit',
+          status: 429,
+          retryAfter: retryAfterSeconds,
+        }),
+      })
+      .mockResolvedValueOnce({ error: null });
+
+    let view: Awaited<ReturnType<typeof render>> | undefined;
+    try {
+      auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+      view = await render(<SettingsScreen />);
+      expect(await view.findByText('test@example.invalid')).toBeTruthy();
+      await fireEvent.press(view.getByTestId('delete-account-button'));
+      jest.useFakeTimers();
+
+      await fireEvent.press(view.getByTestId('delete-account-confirm-button'));
+
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(errorMessage.props.children).toBe(
+        'Zu viele Versuche in kurzer Zeit. Bitte warte noch 5 Sekunden und versuche es dann erneut.',
+      );
+      expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
+      const confirmButton = view.getByTestId('delete-account-confirm-button');
+      expect(confirmButton.props.accessibilityState).toMatchObject({
+        disabled: true,
+        busy: false,
+      });
+      expect(confirmButton.props.accessibilityLabel)
+        .toBe('Löschlink erneut anfordern. Gesperrt. Noch 5 Sekunden Wartezeit.');
+      expect(view.getByText('Noch 5 Sekunden warten')).toBeTruthy();
+      expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
+      expect(auth.signInWithOtp).toHaveBeenCalledTimes(1);
+
+      await fireEvent.press(confirmButton);
+      expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
+      expect(auth.signInWithOtp).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+      expect(view.getByText('Noch 2 Sekunden warten')).toBeTruthy();
+      expect(confirmButton.props.accessibilityState).toMatchObject({
+        disabled: true,
+        busy: false,
+      });
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2000);
+      });
+      expect(confirmButton.props.accessibilityState).toMatchObject({
+        disabled: false,
+        busy: false,
+      });
+      expect(confirmButton.props.accessibilityLabel).toBe('Löschbestätigungslink anfordern');
+      expect(view.getByTestId('delete-account-retry-after-status').props.children)
+        .toBe('Die Wartezeit ist vorbei. Du kannst jetzt erneut einen Löschbestätigungslink anfordern.');
+
+      await fireEvent.press(confirmButton);
+      expect(await view.findByText(/Bestätigungslink an test@example\.invalid gesendet/)).toBeTruthy();
+      expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(2);
+      expect(auth.signInWithOtp).toHaveBeenCalledTimes(2);
+      expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+        email: 'test@example.invalid',
+        options: {
+          emailRedirectTo:
+            'cupcal-test://auth/confirm?flow=cupcal-account-deletion&deletion_token=retry.after.rate-limit.token',
+          shouldCreateUser: false,
+        },
+      });
+    } finally {
+      if (view) {
+        await act(async () => {
+          view!.unmount();
+        });
+      }
+      jest.useRealTimers();
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
   },
