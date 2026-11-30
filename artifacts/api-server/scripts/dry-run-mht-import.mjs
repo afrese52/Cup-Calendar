@@ -264,6 +264,18 @@ function getTimeZoneOffset(epochMs, timeZone) {
 }
 
 export function wallTimeToEpoch(dateParts, hours, minutes, timeZone) {
+  const wallTime = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  if (
+    !Number.isInteger(hours)
+    || hours < 0
+    || hours > 23
+    || !Number.isInteger(minutes)
+    || minutes < 0
+    || minutes > 59
+  ) {
+    throw new Error(`Die lokale Uhrzeit ${wallTime} ist ungültig.`);
+  }
+
   const expected = {
     ...dateParts,
     hour: hours,
@@ -288,7 +300,10 @@ export function wallTimeToEpoch(dateParts, hours, minutes, timeZone) {
     .sort((left, right) => left - right);
 
   if (!matches.length) {
-    throw new Error(`Die lokale Uhrzeit ist in ${timeZone} ungültig oder nicht vorhanden.`);
+    const localDate = `${String(dateParts.day).padStart(2, "0")}.${String(dateParts.month).padStart(2, "0")}.${dateParts.year}`;
+    throw new Error(
+      `Die lokale Uhrzeit ${wallTime} existiert am ${localDate} in ${timeZone} wegen der Zeitumstellung nicht.`,
+    );
   }
   return matches[0];
 }
