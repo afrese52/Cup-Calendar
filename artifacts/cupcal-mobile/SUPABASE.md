@@ -414,10 +414,15 @@ Für Android und iOS jeweils separat:
    Build-Modus notieren. Bei Fehlern Meldung und den sichtbaren Zielbildschirm
    beschreiben, ohne Bestätigungslink oder Zugangsdaten zu teilen.
 
+**Ergebnisstand: 30. November 2026.** Laut Nutzerrückmeldung wurde der
+Bestätigungslink nach dem vollständigen Neustart auf beiden Plattformen
+erfolgreich verarbeitet und das erwartete Konto bestätigt. Gerätemodell,
+Betriebssystemversion, CupCal-Version und Build-Modus wurden nicht mitgeteilt.
+
 | Plattform | Link nach vollständigem Neustart | Erwartetes Konto angemeldet | Gerät / Betriebssystem / CupCal-Version / Build-Modus |
 | --- | --- | --- | --- |
-| Android | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
-| iOS | Noch nicht auf echter Hardware geprüft | Noch nicht geprüft | Noch zu erfassen |
+| Android | Bestanden (laut Nutzerrückmeldung) | Ja (laut Nutzerrückmeldung) | Nicht mitgeteilt |
+| iOS | Bestanden (laut Nutzerrückmeldung) | Ja (laut Nutzerrückmeldung) | Nicht mitgeteilt |
 
 ### Manuelle Supabase-Passwort- und Recovery-Live-Prüfung
 
