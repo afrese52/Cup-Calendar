@@ -1761,6 +1761,39 @@ test('merkt App-Wechsel und 30-Sekunden-Timer während eines Syncs vor', async (
   expect(remoteFavorite).toBe(false);
 });
 
+test('pausiert den Favoritenabgleich im Hintergrund und setzt ihn bei Rückkehr fort', async () => {
+  AppState.currentState = 'active';
+  const view = await renderProvider();
+  const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+  jest.useFakeTimers();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  const appStateChangeListener = appStateSpy.mock.calls
+    .find(([eventName]) => eventName === 'change')?.[1];
+  expect(appStateChangeListener).toBeDefined();
+  const fetchesBeforeBackground = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+  const writesBeforeBackground = mockedSupabase.saveRemoteBookmark.mock.calls.length;
+
+  AppState.currentState = 'background';
+  await act(async () => {
+    appStateChangeListener?.('background');
+    await jest.advanceTimersByTimeAsync(30_000);
+  });
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(fetchesBeforeBackground);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(writesBeforeBackground);
+
+  AppState.currentState = 'active';
+  await act(async () => {
+    appStateChangeListener?.('active');
+  });
+  await waitFor(() => {
+    expect(mockedSupabase.fetchRemoteBookmarks.mock.calls.length).toBeGreaterThan(
+      fetchesBeforeBackground,
+    );
+  });
+});
+
 test('synchronisiert die neueste lokale Änderung nach Abschluss eines laufenden Schreibens', async () => {
   const firstWrite = deferred<void>();
   let remoteFavorite = false;
