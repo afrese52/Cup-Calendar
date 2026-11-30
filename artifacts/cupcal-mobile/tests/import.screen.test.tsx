@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterAll, afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { Alert, Dimensions, Platform, StyleSheet } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import AdminImportScreen from '../app/admin/import';
@@ -818,6 +818,48 @@ test('zeigt den bereinigten Eventlink für nicht unterstützte offizielle Karten
     'https://www.fortnite.com/competition/events/solo-cash-cup?round=round-1',
   );
   expect(eventLink.props.selectable).toBe(true);
+});
+
+test('zeigt alle Eventlink-Prüfgründe mit dem jeweiligen Link im Bereich nicht importierter Karten', async () => {
+  const eventUrl = 'https://www.fortnite.com/competition/events/solo-cash-cup?round=round-1';
+  const pathReason = 'Der Eventpfad ist unbekannt; prüfe, ob Fortnite den Pfad geändert hat.';
+  const roundReason = 'Die Rundenkennung fehlt oder heißt anders; prüfe den Parameter „round“ im Link.';
+  const protocolReason = 'Das Protokoll wird nicht unterstützt; prüfe, ob Fortnite weiterhin HTTPS-Links verwendet.';
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    issues: [
+      {
+        id: null,
+        title: 'Unbekannter Eventpfad',
+        eventUrl,
+        errors: [pathReason],
+      },
+      {
+        id: null,
+        title: 'Fehlende Rundenkennung',
+        errors: [roundReason],
+      },
+      {
+        id: null,
+        title: 'Nicht unterstütztes Protokoll',
+        errors: [protocolReason],
+      },
+    ],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByText('Nicht importierte Karten')).toBeTruthy();
+  expect(screen.getByText(`Prüfgrund: ${pathReason}`)).toBeTruthy();
+  expect(screen.getByText(`Prüfgrund: ${roundReason}`)).toBeTruthy();
+  expect(screen.getByText(`Prüfgrund: ${protocolReason}`)).toBeTruthy();
+
+  const linkedIssue = within(screen.getByTestId('import-issue-row-0'));
+  expect(linkedIssue.getByTestId('import-issue-event-url-0').props.children).toBe(eventUrl);
+  expect(linkedIssue.getByText(`Prüfgrund: ${pathReason}`)).toBeTruthy();
 });
 
 test('zeigt unbekannte und widersprüchliche Turnierarten getrennt von gültigen Terminen', async () => {
