@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -352,6 +353,37 @@ test(
         `),
         `${preexistingAccountId}:Bestandskonto`,
         "Migration 0006 muss bestehende Auth-Konten mit ihren Metadaten zurückbefüllen.",
+      );
+      psql(`
+        UPDATE auth.users
+        SET raw_user_meta_data = '{"display_name":"Aktueller Auth-Name"}'::jsonb
+        WHERE id = '${preexistingAccountId}';
+
+        UPDATE public.user_profiles
+        SET display_name = 'Manuell gepflegter Anzeigename',
+            is_admin = TRUE,
+            is_pro = TRUE,
+            pro_valid_until = '2099-01-02 03:04:05+00',
+            original_store = 'manual',
+            created_at = '2020-01-02 03:04:05+00',
+            updated_at = '2021-02-03 04:05:06+00'
+        WHERE id = '${preexistingAccountId}';
+      `);
+      psql(await readFile(path.join(migrationsDir, profileMigration), "utf8"));
+      assert.equal(
+        psql(`
+          SELECT display_name = 'Manuell gepflegter Anzeigename'
+            AND is_admin IS TRUE
+            AND is_pro IS TRUE
+            AND pro_valid_until = '2099-01-02 03:04:05+00'::timestamptz
+            AND original_store = 'manual'
+            AND created_at = '2020-01-02 03:04:05+00'::timestamptz
+            AND updated_at = '2021-02-03 04:05:06+00'::timestamptz
+          FROM public.user_profiles
+          WHERE id = '${preexistingAccountId}';
+        `),
+        "t",
+        "Ein erneuter Backfill mit Migration 0006 darf vorhandene Profilwerte nicht überschreiben.",
       );
       assert.equal(
         psql(`
