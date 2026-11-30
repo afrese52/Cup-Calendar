@@ -1310,7 +1310,7 @@ test('sendet nach geänderter E-Mail-Adresse weiter an die registrierte Adresse'
 });
 
 test.each(['ios', 'android'] as const)(
-  'kündigt das Ende der Bestätigungswartezeit auf %s an, ohne den Fokus zu verschieben',
+  'prüft die letzte Sekunde und die Freigabe der Bestätigungswartezeit auf %s',
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
@@ -1369,7 +1369,23 @@ test.each(['ios', 'android'] as const)(
       expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
 
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+        await jest.advanceTimersByTimeAsync((ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS - 6) * 1000);
+      });
+
+      expect(view.getByText('Erneut senden in 1 Sekunde')).toBeTruthy();
+      expect(button.props.accessibilityLabel)
+        .toBe('Bestätigungslink erneut senden. Gesperrt. Noch 1 Sekunde Wartezeit.');
+      expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+      expect(view.queryByTestId('confirmation-resend-cooldown-status')).toBeNull();
+      if (platform === 'ios') expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+      else expect(announceForAccessibility).not.toHaveBeenCalled();
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+
+      await fireEvent.press(button);
+      expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
       });
 
       expect(button.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
