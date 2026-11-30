@@ -359,6 +359,8 @@ export interface MhtImportIssue {
   id: string | null;
   /** @nullable */
   title: string | null;
+  /** Bereinigter offizieller Eventlink bei nicht unterstütztem Format */
+  eventUrl?: string;
   errors: string[];
 }
 

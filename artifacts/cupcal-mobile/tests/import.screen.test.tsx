@@ -708,7 +708,7 @@ test('zeigt Titel, Eventkennung und Prüfgrund für nicht importierte Karten', a
     issues: [{
       id: 'epic:solo-cash-cup:round-1',
       title: 'Solo Cash Cup',
-      errors: ['Turnierart fehlt oder ist nicht eindeutig angegeben.'],
+      errors: ['Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.'],
     }],
   });
   const screen = await openImportScreen();
@@ -718,7 +718,31 @@ test('zeigt Titel, Eventkennung und Prüfgrund für nicht importierte Karten', a
 
   expect(await screen.findByText('Solo Cash Cup')).toBeTruthy();
   expect(screen.getByTestId('import-issue-id-0').props.children).toContain('epic:solo-cash-cup:round-1');
-  expect(screen.getByText('Prüfgrund: Turnierart fehlt oder ist nicht eindeutig angegeben.')).toBeTruthy();
+  expect(screen.getByText('Prüfgrund: Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.')).toBeTruthy();
+  expect(screen.queryByTestId('import-issue-event-url-0')).toBeNull();
+});
+
+test('zeigt den bereinigten Eventlink für nicht unterstützte offizielle Karten kopierbar an', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    issues: [{
+      id: null,
+      title: 'Solo Cash Cup mit unbekanntem Linkformat',
+      eventUrl: 'https://www.fortnite.com/competition/events/solo-cash-cup?round=round-1',
+      errors: ['Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.'],
+    }],
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  const eventLink = await screen.findByTestId('import-issue-event-url-0');
+  expect(eventLink.props.children).toBe(
+    'https://www.fortnite.com/competition/events/solo-cash-cup?round=round-1',
+  );
+  expect(eventLink.props.selectable).toBe(true);
 });
 
 test('zeigt unbekannte und widersprüchliche Turnierarten getrennt von gültigen Terminen', async () => {

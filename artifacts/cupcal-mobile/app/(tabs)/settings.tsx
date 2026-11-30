@@ -606,6 +606,7 @@ export default function SettingsScreen() {
         friendlyAuthError(
           error,
           'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
+          { includeUnknownDetails: false },
         ),
       );
     } finally {

@@ -667,6 +667,10 @@ components:
           description: Event identifier when it could be extracted
         title:
           type: ["string", "null"]
+        eventUrl:
+          type: string
+          format: uri
+          description: Bereinigter offizieller Eventlink bei nicht unterstütztem Format
         errors:
           type: array
           items: { type: string }

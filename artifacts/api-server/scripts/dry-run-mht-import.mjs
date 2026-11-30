@@ -180,6 +180,25 @@ function htmlFragmentToText(fragment) {
     .trim();
 }
 
+function getSafeOfficialEventUrl(eventUrl) {
+  if (
+    !eventUrl ||
+    !["http:", "https:"].includes(eventUrl.protocol) ||
+    !(eventUrl.hostname === "fortnite.com" || eventUrl.hostname.endsWith(".fortnite.com"))
+  ) {
+    return null;
+  }
+
+  const safeUrl = new URL(eventUrl);
+  safeUrl.username = "";
+  safeUrl.password = "";
+  safeUrl.hash = "";
+  for (const key of [...safeUrl.searchParams.keys()]) {
+    if (key !== "round" && key !== "eventRound") safeUrl.searchParams.delete(key);
+  }
+  return safeUrl.toString();
+}
+
 function parseDateLabel(text) {
   const match = text.match(
     /(?:^|\D)(\d{1,2})\.\s*([A-Za-zÄÖÜäöü]+)\s+(20\d{2})(?:\D|$)/,
@@ -497,10 +516,28 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
       && Boolean(eventSlug)
       && roundIds.length === 1
       && !hasEmptyRoundId;
-    const officialFormatNeedsReview = isOfficialFortniteDomain
+    let officialFormatReviewReason = null;
+    if (
+      isOfficialFortniteDomain
       && !hasMultipleRoundIds
       && !hasEmptyRoundId
-      && !hasRecognizedOfficialEventFormat;
+      && !hasRecognizedOfficialEventFormat
+    ) {
+      if (eventUrl.protocol !== "https:") {
+        officialFormatReviewReason =
+          "Das Protokoll wird nicht unterstützt; prüfe, ob Fortnite weiterhin HTTPS-Links verwendet.";
+      } else if (!eventSlug) {
+        officialFormatReviewReason =
+          "Der Eventpfad ist unbekannt; prüfe, ob Fortnite den Pfad geändert hat.";
+      } else {
+        officialFormatReviewReason =
+          "Die Rundenkennung fehlt oder heißt anders; prüfe den Parameter „round“ im Link.";
+      }
+    }
+    const officialFormatNeedsReview = Boolean(officialFormatReviewReason);
+    const safeOfficialEventUrl = officialFormatNeedsReview
+      ? getSafeOfficialEventUrl(eventUrl)
+      : null;
     const officialEventSlug = hasRecognizedOfficialEventFormat ? eventSlug : "";
     const id = eventSlug
       && roundId
@@ -521,9 +558,7 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     } else if (hasEmptyRoundId) {
       errors.push("Die Rundenkennung im Link ist leer.");
     } else if (officialFormatNeedsReview) {
-      errors.push(
-        "Das offizielle Eventlink-Format wird nicht erkannt; Link vor dem Import prüfen.",
-      );
+      errors.push(officialFormatReviewReason);
     } else if (!id) {
       errors.push("Event- oder Rundenkennung fehlt im Link.");
     }
@@ -543,7 +578,13 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     }
 
     if (errors.length) {
-      issues.push({ anchorId: attributes.id, id, title, errors });
+      issues.push({
+        anchorId: attributes.id,
+        id,
+        title,
+        errors,
+        ...(safeOfficialEventUrl ? { eventUrl: safeOfficialEventUrl } : {}),
+      });
       cursor = closingAnchorPattern.lastIndex;
       continue;
     }

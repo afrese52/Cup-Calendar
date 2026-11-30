@@ -64,7 +64,7 @@ type ParsedSchedule = {
   invalidCount: number;
   upcomingAtSnapshot: number | null;
   events: MhtImportEvent[];
-  issues: { id?: string | null; title?: string | null; errors: string[] }[];
+  issues: { id?: string | null; title?: string | null; eventUrl?: string; errors: string[] }[];
 };
 
 export type ImportAdminRequest = Request & {
@@ -337,6 +337,7 @@ async function buildPreview(
     issues: schedule.issues.map((issue) => ({
       id: issue.id ?? null,
       title: issue.title ?? null,
+      ...(issue.eventUrl ? { eventUrl: issue.eventUrl } : {}),
       errors: issue.errors,
     })),
     schedule,

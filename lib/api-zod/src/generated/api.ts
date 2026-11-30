@@ -199,6 +199,7 @@ export const PreviewMhtImportResponse = zod.object({
   "issues": zod.array(zod.object({
   "id": zod.string().nullable().describe('Event identifier when it could be extracted'),
   "title": zod.string().nullable(),
+  "eventUrl": zod.string().url().optional().describe('Bereinigter offizieller Eventlink bei nicht unterstütztem Format'),
   "errors": zod.array(zod.string())
 }))
 })
