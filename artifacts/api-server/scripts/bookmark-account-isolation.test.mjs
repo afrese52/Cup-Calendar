@@ -1181,6 +1181,83 @@ test("Kontolöschung entfernt bei mehreren gemeinsamen Terminen nur die eigenen 
   });
 });
 
+test("verbleibendes Konto synchronisiert den gemeinsamen Termin nach Kontolöschung weiter", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventId = `shared-delete-follow-up-${randomUUID()}`;
+    const updatedAt = new Date(0).toISOString();
+    const [syncA, syncB] = await Promise.all([
+      accountA.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: true,
+        p_updated_at: updatedAt,
+      }),
+      accountB.client.rpc("sync_user_event_bookmark", {
+        p_event_id: eventId,
+        p_is_favorite: false,
+        p_updated_at: updatedAt,
+      }),
+    ]);
+    assert.ifError(syncA.error);
+    assert.ifError(syncB.error);
+
+    const beforeDeletion = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(beforeDeletion.error);
+    assert.deepEqual(
+      beforeDeletion.data,
+      [
+        {
+          user_id: accountA.id,
+          event_id: eventId,
+          is_favorite: true,
+          revision: 1,
+        },
+        {
+          user_id: accountB.id,
+          event_id: eventId,
+          is_favorite: false,
+          revision: 1,
+        },
+      ].sort((left, right) => left.user_id.localeCompare(right.user_id)),
+      "Beide Konten müssen den gemeinsamen Termin vor der Löschung per RPC gespeichert haben.",
+    );
+
+    const deletion = await admin.auth.admin.deleteUser(accountA.id);
+    assert.ifError(deletion.error);
+    accountA.deleted = true;
+
+    const updateB = await accountB.client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: true,
+      p_updated_at: updatedAt,
+    });
+    assert.ifError(updateB.error);
+
+    const afterUpdate = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .eq("event_id", eventId)
+      .order("user_id");
+    assert.ifError(afterUpdate.error);
+    assert.deepEqual(
+      afterUpdate.data,
+      [{
+        user_id: accountB.id,
+        event_id: eventId,
+        is_favorite: true,
+        revision: 2,
+      }],
+      "Konto B muss nach der Löschung per RPC weiter synchronisieren und seine Revision genau einmal erhöhen.",
+    );
+  });
+});
+
 test("RLS blockiert direkte fremde Änderungen bei gleicher Termin-ID", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const eventId = `shared-direct-event-${randomUUID()}`;
