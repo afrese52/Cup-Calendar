@@ -1867,6 +1867,58 @@ test('pausiert den Favoritenabgleich im Hintergrund und setzt ihn bei Rückkehr 
   });
 });
 
+test('räumt Favoriten-Listener und Intervall nach Abmeldung auf', async () => {
+  AppState.currentState = 'active';
+  const view = await renderProvider();
+  const removeAppStateListener = jest.fn();
+  let appStateChangeListener: ((state: string) => void) | undefined;
+  const appStateSpy = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    (_eventName, listener) => {
+      appStateChangeListener = listener as (state: string) => void;
+      return { remove: removeAppStateListener } as never;
+    },
+  );
+  jest.useFakeTimers();
+  const setIntervalSpy = jest.spyOn(globalThis, 'setInterval');
+  const clearIntervalSpy = jest.spyOn(globalThis, 'clearInterval');
+
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  const retryIntervalIndex = (setIntervalSpy.mock.calls as unknown[][]).findIndex(
+    (call) => call[1] === 30_000,
+  );
+  expect(retryIntervalIndex).toBeGreaterThanOrEqual(0);
+  const retryInterval = setIntervalSpy.mock.results[retryIntervalIndex]?.value as
+    ReturnType<typeof setInterval> | undefined;
+  const retryTick = setIntervalSpy.mock.calls[retryIntervalIndex]?.[0] as (() => void) | undefined;
+  expect(retryInterval).toBeDefined();
+  expect(retryTick).toBeDefined();
+  expect(appStateChangeListener).toBeDefined();
+
+  const fetchesBeforeSignOut = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+  const writesBeforeSignOut = mockedSupabase.saveRemoteBookmark.mock.calls.length;
+  const sessionChecksBeforeSignOut = mockedSupabase.supabase.auth.getUser.mock.calls.length;
+
+  await act(async () => {
+    mockedSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+  });
+  await waitFor(() => expect(view.getByTestId('auth-state').props.children).toBe('false'));
+
+  expect(removeAppStateListener).toHaveBeenCalledTimes(1);
+  expect(clearIntervalSpy).toHaveBeenCalledWith(retryInterval);
+
+  await act(async () => {
+    retryTick?.();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(mockedSupabase.supabase.auth.getUser).toHaveBeenCalledTimes(sessionChecksBeforeSignOut);
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(fetchesBeforeSignOut);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(writesBeforeSignOut);
+  expect(appStateSpy).toHaveBeenCalledWith('change', expect.any(Function));
+});
+
 test('synchronisiert die neueste lokale Änderung nach Abschluss eines laufenden Schreibens', async () => {
   const firstWrite = deferred<void>();
   let remoteFavorite = false;
