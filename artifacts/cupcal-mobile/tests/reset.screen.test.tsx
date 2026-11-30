@@ -1782,6 +1782,63 @@ test('ermöglicht nach Passwortfehlern weitere korrigierte Versuche über Fertig
   expect(mockSaveNewPassword).toHaveBeenNthCalledWith(3, 'Mein-neues-Passwort-123');
 });
 
+test('führt die externe Tastatur sinnvoll durch das Reset-Formular und speichert per Enter nur einmal', async () => {
+  let finishSave!: () => void;
+  mockSaveNewPassword.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finishSave = resolve;
+      }),
+  );
+  const view = await render(<ResetPasswordScreen />);
+
+  await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+  const focusOrderPattern =
+    /^reset-password-(?:input|visibility-toggle|confirm-input|confirm-visibility-toggle|submit-button)$/;
+  expect(view.getAllByTestId(focusOrderPattern).map((element) => element.props.testID)).toEqual([
+    'reset-password-input',
+    'reset-password-visibility-toggle',
+    'reset-password-confirm-input',
+    'reset-password-confirm-visibility-toggle',
+    'reset-password-submit-button',
+  ]);
+
+  const passwordInput = view.getByTestId('reset-password-input');
+  const confirmInput = view.getByTestId('reset-password-confirm-input');
+  expect(passwordInput.props.focusable).toBe(true);
+  expect(passwordInput.props.returnKeyType).toBe('next');
+  expect(passwordInput.props.blurOnSubmit).toBe(false);
+  expect(passwordInput.props.onSubmitEditing).toEqual(expect.any(Function));
+  expect(view.getByTestId('reset-password-visibility-toggle').props.focusable).toBe(true);
+  expect(confirmInput.props.focusable).toBe(true);
+  expect(confirmInput.props.returnKeyType).toBe('done');
+  expect(confirmInput.props.onSubmitEditing).toEqual(expect.any(Function));
+  expect(view.getByTestId('reset-password-confirm-visibility-toggle').props.focusable).toBe(true);
+  expect(view.getByTestId('reset-password-submit-button').props.focusable).toBe(true);
+
+  await fireEvent.changeText(passwordInput, 'Mein-neues-Passwort-123');
+  await fireEvent.changeText(confirmInput, 'Mein-neues-Passwort-123');
+  await fireEvent(passwordInput, 'submitEditing', {
+    nativeEvent: { text: 'Mein-neues-Passwort-123' },
+  });
+  expect(mockSaveNewPassword).not.toHaveBeenCalled();
+
+  const submitFromKeyboard = confirmInput.props.onSubmitEditing as () => void;
+  await act(async () => {
+    submitFromKeyboard();
+    submitFromKeyboard();
+  });
+
+  expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
+  expect(view.getByTestId('reset-password-submit-button').props.accessibilityState).toEqual({
+    disabled: true,
+    busy: true,
+  });
+  await act(async () => finishSave());
+  expect(await view.findByTestId('reset-password-success-message')).toBeTruthy();
+  expect(view.getByTestId('reset-password-return-button').props.focusable).toBe(true);
+});
+
 test('prüft nach einer Passwort-Ablehnung weiterhin beide Eingaben vor jedem Speichern', async () => {
   mockSaveNewPassword
     .mockReset()
