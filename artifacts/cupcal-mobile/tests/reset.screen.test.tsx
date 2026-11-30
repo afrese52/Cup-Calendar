@@ -704,6 +704,12 @@ test.each([
     confirmPassword: '',
     message: 'Bitte bestätige dein neues Passwort.',
   },
+  {
+    name: 'abweichenden Passwörtern',
+    password: 'Mein-neues-Passwort-123',
+    confirmPassword: 'Anderes-neues-Passwort-456',
+    message: 'Die Passwörter stimmen nicht überein.',
+  },
 ])(
   'zeigt bei $name nach Enter die zugängliche Fehlermeldung auf iOS und Android',
   async ({ password, confirmPassword, message }) => {
