@@ -512,18 +512,22 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
       errors.push("Der Eventlink verweist nicht auf eine offizielle Fortnite-Domain.");
     }
 
+    if (seenIds.has(id)) {
+      issues.push({
+        anchorId: attributes.id,
+        id,
+        title,
+        errors: ["Doppelte Event-/Rundenkennung."],
+      });
+      cursor = closingAnchorPattern.lastIndex;
+      continue;
+    }
+
     if (errors.length) {
       issues.push({ anchorId: attributes.id, id, title, errors });
       cursor = closingAnchorPattern.lastIndex;
       continue;
     }
-
-    if (seenIds.has(id)) {
-      issues.push({ anchorId: attributes.id, title, errors: ["Doppelte Event-/Rundenkennung."] });
-      cursor = closingAnchorPattern.lastIndex;
-      continue;
-    }
-    seenIds.add(id);
 
     try {
       const [startHour, startMinute] = timeRange[1].split(":").map(Number);
@@ -572,6 +576,7 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
         continue;
       }
 
+      seenIds.add(id);
       events.push({
         id,
         title,

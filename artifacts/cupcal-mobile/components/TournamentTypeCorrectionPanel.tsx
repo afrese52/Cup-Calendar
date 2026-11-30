@@ -19,6 +19,15 @@ import { useColors } from '@/hooks/useColors';
 
 const TOURNAMENT_TYPES = Object.values(TournamentType) as TournamentTypeValue[];
 
+function isConflictError(error: unknown) {
+  return Boolean(
+    error
+    && typeof error === 'object'
+    && 'status' in error
+    && error.status === 409,
+  );
+}
+
 function formatEventTime(value: string) {
   return new Intl.DateTimeFormat('de-DE', {
     day: '2-digit',
@@ -128,8 +137,14 @@ export function TournamentTypeCorrectionPanel({
           queryKey: getSearchAdminTournamentTypeEventsQueryKey({ q: submittedSearch }),
         }),
       ]);
-    } catch {
+    } catch (saveError) {
       setCorrectionPreview(null);
+      if (isConflictError(saveError)) {
+        setError(
+          'Dieser Termin wurde seit der Vorschau geändert oder gelöscht. Deine Änderung wurde nicht gespeichert. Prüfe den aktuellen Wert mit „Änderung prüfen“ und speichere erst danach erneut.',
+        );
+        return;
+      }
       setError('Die Korrektur konnte nicht gespeichert werden. Bitte prüfe den aktuellen Wert und lade die Vorschau erneut.');
     }
   };

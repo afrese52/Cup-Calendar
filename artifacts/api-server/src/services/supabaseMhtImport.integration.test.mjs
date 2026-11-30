@@ -428,6 +428,54 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       skipped_invalid_count: 5,
     }], "Der echte atomare Import muss alle drei Ausschlusszahlen exakt in der Historie speichern.");
 
+    const skippedCards = [
+      {
+        id: "epic:cup:warning-card",
+        title: "Turnier mit Zuordnungswarnung",
+        reason: "Die Turnierzuordnung ist nicht eindeutig.",
+      },
+      {
+        id: "epic:cup:past-card",
+        title: "Vergangenes Turnier",
+        reason: "Der Termin lag bereits vor dem Snapshot-Zeitpunkt.",
+      },
+      {
+        id: "epic:cup:invalid-card",
+        title: "Ungültiges Turnier",
+        reason: "Der Eventlink enthält keine gültige Turnierkennung.",
+      },
+    ];
+    const skippedCardsEvent = {
+      ...importedEvent,
+      id: "epic:cup:skipped-card-details-import",
+      title: "Import mit übersprungenen Kartendetails",
+    };
+    await commitMhtImport(
+      [skippedCardsEvent],
+      {
+        ...history,
+        sourceHint: "mixed-skipped-card-details",
+        insertedCount: 1,
+        skippedCount: skippedCards.length,
+        skippedWarningCount: 1,
+        skippedPastCount: 1,
+        skippedInvalidCount: 1,
+        skippedCards,
+      },
+      atomicAdmin,
+    );
+
+    const skippedCardsHistory = await pool.query(
+      `SELECT skipped_cards
+       FROM public.admin_import_history
+       WHERE source_hint = 'mixed-skipped-card-details'`,
+    );
+    assert.deepEqual(
+      skippedCardsHistory.rows,
+      [{ skipped_cards: skippedCards }],
+      "Die Importhistorie muss Kennung, Titel und Prüfgrund aller Warnungs-, Vergangenheits- und Fehlerkarten unverändert zurückgeben.",
+    );
+
     const invalidExclusionCounts = [
       {
         field: "skippedWarningCount",
@@ -752,7 +800,13 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
         failedNewEvent,
       ], {
         ...history,
+        sourceHint: "failed-import-with-skipped-card-details",
         adminUserId: "11111111-1111-4111-8111-111111111111",
+        skippedCount: skippedCards.length,
+        skippedWarningCount: 1,
+        skippedPastCount: 1,
+        skippedInvalidCount: 1,
+        skippedCards,
       }, atomicAdmin),
       (error) => error.name === "MhtImportTransactionError",
     );
@@ -775,6 +829,15 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       historyCount.rows[0].count,
       historyCountBeforeFailure.rows[0].count,
       "Der fehlgeschlagene Import darf keinen Historieneintrag hinterlassen.",
+    );
+    const failedImportHistory = await pool.query(
+      "SELECT id FROM public.admin_import_history WHERE source_hint = $1",
+      ["failed-import-with-skipped-card-details"],
+    );
+    assert.deepEqual(
+      failedImportHistory.rows,
+      [],
+      "Ein fehlgeschlagener Import darf trotz übergebener Kartendetails keinen Historieneintrag hinterlassen.",
     );
   } finally {
     await pool?.end();

@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { promptAccountSignIn } from '@/services/accountSignInPrompt';
 import { useCupCal } from '@/state/AppContext';
-import { isEventAvailable } from '@/data/events';
+import { getEventRulesetLabel, isEventAvailable } from '@/data/events';
 
 export default function EventDetailsScreen() {
   const colors = useColors();
@@ -61,6 +61,7 @@ export default function EventDetailsScreen() {
     month: 'long',
   }).format(start);
   const timeLabel = `${new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(start)}–${new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(end)}`;
+  const rulesetLabel = getEventRulesetLabel(event);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -130,7 +131,7 @@ export default function EventDetailsScreen() {
           <InfoBlock icon="calendar" label="DATUM" value={dateLabel} />
           <InfoBlock icon="clock" label="UHRZEIT" value={`${timeLabel} Uhr`} />
           <InfoBlock icon="users" label="FORMAT" value={event.teamFormat} />
-          <InfoBlock icon="target" label="REGELWERK" value={event.gameRuleset ?? event.gameMode} />
+          <InfoBlock icon="target" label="REGELWERK" value={rulesetLabel} />
           {event.tournamentSeries ? (
             <InfoBlock icon="refresh-cw" label="SERIE" value={event.tournamentSeries} />
           ) : null}

@@ -114,7 +114,8 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       .map((key) => [key, process.env[key]]),
   );
   const previousRequire = globalThis.require;
-  let eventDatabaseQueryCount = 0;
+  const databaseOperations = [];
+  let failExistingEventsQuery = false;
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
@@ -149,9 +150,37 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       response.end(JSON.stringify(user));
       return;
     }
-    if (request.url?.startsWith("/rest/v1/fortnite_events")) {
-      eventDatabaseQueryCount += 1;
-      response.end("[]");
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({
+        method: request.method,
+        path: request.url,
+      });
+      if (request.url.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+        if (failExistingEventsQuery) {
+          response.statusCode = 500;
+          response.end(JSON.stringify({
+            code: "XX000",
+            message: "Sensitive database failure details",
+            details: "Internal table diagnostic",
+          }));
+          return;
+        }
+        response.end(JSON.stringify([{
+          id: "epic:PreviewAgeCup:PreviewAgeRound",
+          title: "Battle Royale Solo Cash Cup",
+          game_mode: "Battle Royale",
+          game_ruleset: null,
+          tournament_series: null,
+          team_format: "Solo",
+          tournament_type: null,
+          category: null,
+          start_time: null,
+          end_time: null,
+        }]));
+        return;
+      }
+      response.statusCode = 405;
+      response.end(JSON.stringify({ message: "Unexpected database operation" }));
       return;
     }
     response.statusCode = 404;
@@ -188,6 +217,11 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
           href="/competitive/events/PreviewAgeCup?round=PreviewAgeRound"
           aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
           <span>Battle Royale Solo Cash Cup</span>
+        </a>
+        <a id="schedule-event-link-preview-age-duplicate"
+          href="/competitive/events/PreviewAgeCup?round=PreviewAgeRound"
+          aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+          <span>Battle Royale Solo Cash Cup – doppelte Karte</span>
         </a>
         <a id="schedule-event-link-preview-foreign"
           href="https://events.example/competitive/events/ForeignPreviewCup?round=ForeignPreviewRound"
@@ -235,8 +269,16 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     const fresh = await preview(freshDate);
     const freshSnapshot = Date.parse(fresh.result.snapshotAt);
     assert.equal(fresh.result.isSnapshotStale, false);
-    assert.equal(fresh.result.invalidCount, 4);
+    assert.equal(fresh.result.cardCount, 6);
+    assert.equal(fresh.result.importableCount, 1);
+    assert.equal(fresh.result.events.length, 1);
+    assert.equal(fresh.result.events[0].id, "epic:PreviewAgeCup:PreviewAgeRound");
+    assert.equal(fresh.result.invalidCount, 5);
     assert.deepEqual(fresh.result.issues, [{
+      id: "epic:PreviewAgeCup:PreviewAgeRound",
+      title: "Battle Royale Solo Cash Cup – doppelte Karte",
+      errors: ["Doppelte Event-/Rundenkennung."],
+    }, {
       id: "epic:ForeignPreviewCup:ForeignPreviewRound",
       title: "Battle Royale Duos Cash Cup",
       errors: ["Der Eventlink verweist nicht auf eine offizielle Fortnite-Domain."],
@@ -256,6 +298,12 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.ok(fresh.result.snapshotAgeMs >= fresh.startedAt - freshSnapshot);
     assert.ok(fresh.result.snapshotAgeMs <= fresh.completedAt - freshSnapshot);
     assert.ok(fresh.result.snapshotAgeMs <= MAX_SNAPSHOT_AGE_MS);
+    assert.equal(fresh.result.updateCount, 1);
+    assert.equal(fresh.result.newCount, 0);
+    assert.equal(
+      fresh.result.events.find((event) => event.id === "epic:PreviewAgeCup:PreviewAgeRound").willUpdate,
+      true,
+    );
 
     const staleDate = new Date(Date.now() - MAX_SNAPSHOT_AGE_MS - 5_000).toUTCString();
     const stale = await preview(staleDate);
@@ -270,7 +318,46 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.equal(timeless.result.snapshotAgeMs, null);
     assert.equal(timeless.result.isSnapshotStale, false);
 
-    const queriesBeforeNonAdminPreview = eventDatabaseQueryCount;
+    assert.equal(databaseOperations.length, 2, "Vorschauen mit importierbaren Terminen prüfen den gespeicherten Kalender.");
+    assert.ok(
+      databaseOperations.every((operation) => operation.method === "GET"),
+      `Die Vorschau darf keine Datenbank-Schreiboperation ausführen: ${JSON.stringify(databaseOperations)}`,
+    );
+    assert.ok(databaseOperations.every((operation) => operation.path.startsWith("/rest/v1/fortnite_events?")));
+    assert.ok(databaseOperations.every((operation) => (
+      new URL(operation.path, fakeSupabaseUrl).searchParams
+        .get("id")
+        ?.includes("epic:PreviewAgeCup:PreviewAgeRound")
+    )));
+
+    failExistingEventsQuery = true;
+    const operationsBeforeCalendarQueryFailure = databaseOperations.length;
+    const calendarQueryFailureResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-admin-preview-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: makeMht(html, { date: freshDate }),
+    });
+    const calendarQueryFailureResult = await calendarQueryFailureResponse.json();
+    assert.equal(calendarQueryFailureResponse.status, 503, JSON.stringify(calendarQueryFailureResult));
+    assert.deepEqual(calendarQueryFailureResult, {
+      error: "Vorhandene Termine können gerade nicht geprüft werden.",
+    });
+    assert.ok(
+      !JSON.stringify(calendarQueryFailureResult).includes("Sensitive database failure details"),
+      "Die Vorschau darf keine Datenbankdetails preisgeben.",
+    );
+    assert.ok(databaseOperations.length > operationsBeforeCalendarQueryFailure);
+    assert.ok(
+      databaseOperations.slice(operationsBeforeCalendarQueryFailure)
+        .every((operation) => operation.path.startsWith("/rest/v1/fortnite_events?")),
+      "Der simulierte Fehler muss bei der Prüfung vorhandener Kalendertermine auftreten.",
+    );
+    failExistingEventsQuery = false;
+
+    const operationsBeforeNonAdminPreview = databaseOperations.length;
     const deniedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -282,9 +369,9 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     const deniedResult = await deniedResponse.json();
     assert.equal(deniedResponse.status, 403, JSON.stringify(deniedResult));
     assert.equal(deniedResult.authorized, false);
-    assert.equal(eventDatabaseQueryCount, queriesBeforeNonAdminPreview);
+    assert.equal(databaseOperations.length, operationsBeforeNonAdminPreview);
 
-    const queriesBeforeAuthOutagePreview = eventDatabaseQueryCount;
+    const operationsBeforeAuthOutagePreview = databaseOperations.length;
     const unavailableResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -298,9 +385,9 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.deepEqual(unavailableResult, {
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
-    assert.equal(eventDatabaseQueryCount, queriesBeforeAuthOutagePreview);
+    assert.equal(databaseOperations.length, operationsBeforeAuthOutagePreview);
 
-    const queriesBeforeAuthDisconnectPreview = eventDatabaseQueryCount;
+    const operationsBeforeAuthDisconnectPreview = databaseOperations.length;
     const disconnectedResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
       headers: {
@@ -314,7 +401,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.deepEqual(disconnectedResult, {
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
-    assert.equal(eventDatabaseQueryCount, queriesBeforeAuthDisconnectPreview);
+    assert.equal(databaseOperations.length, operationsBeforeAuthDisconnectPreview);
 
     const importAccessUnavailableResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
       headers: {
@@ -366,6 +453,60 @@ test("liest Eventkarten und wandelt die Berliner Ortszeit nach UTC um", () => {
   assert.equal(result.events[0].end_time, "2026-11-10T21:00:00.000Z");
   assert.equal(result.events[0].team_format, "Solo");
   assert.equal(result.events[0].tournament_type, "Cash Cup");
+});
+
+test("übernimmt dieselbe Eventkennung nur einmal und weist die zweite Karte aus", () => {
+  const html = `
+    <html><body>
+      <h2>10. November 2026</h2>
+      <a id="schedule-event-link-first"
+        href="/competitive/events/DuplicateCup?round=DuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup</span>
+      </a>
+      <a id="schedule-event-link-second"
+        href="/competitive/events/DuplicateCup?round=DuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup – zweite Karte</span>
+      </a>
+    </body></html>`;
+  const result = parseMhtSchedule(makeMht(html));
+
+  assert.equal(result.cardCount, 2);
+  assert.equal(result.validCount, 1);
+  assert.equal(result.invalidCount, 1);
+  assert.deepEqual(result.events.map(({ id }) => id), ["epic:DuplicateCup:DuplicateRound"]);
+  assert.deepEqual(result.issues.map(({ id, title, errors }) => ({ id, title, errors })), [{
+    id: "epic:DuplicateCup:DuplicateRound",
+    title: "Battle Royale Solo Cash Cup – zweite Karte",
+    errors: ["Doppelte Event-/Rundenkennung."],
+  }]);
+});
+
+test("lässt eine gültige Karte nach einer ungültigen Karte mit gleicher Kennung zu", () => {
+  const html = `
+    <html><body>
+      <h2>10. November 2026</h2>
+      <a id="schedule-event-link-invalid-first"
+        href="/competitive/events/RecoverDuplicateCup?round=RecoverDuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo">
+        <span>Battle Royale Solo</span>
+      </a>
+      <a id="schedule-event-link-valid-second"
+        href="/competitive/events/RecoverDuplicateCup?round=RecoverDuplicateRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup</span>
+      </a>
+    </body></html>`;
+  const result = parseMhtSchedule(makeMht(html));
+
+  assert.equal(result.validCount, 1);
+  assert.equal(result.invalidCount, 1);
+  assert.equal(result.events[0].id, "epic:RecoverDuplicateCup:RecoverDuplicateRound");
+  assert.deepEqual(result.issues.map(({ id, errors }) => ({ id, errors })), [{
+    id: "epic:RecoverDuplicateCup:RecoverDuplicateRound",
+    errors: ["Turnierart fehlt oder ist nicht eindeutig angegeben."],
+  }]);
 });
 
 test("erkennt dokumentierte, anonymisierte offizielle Eventlink-Muster", () => {

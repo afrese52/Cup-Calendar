@@ -1,7 +1,7 @@
 import React from 'react';
-import { afterAll, beforeEach, expect, jest, test } from '@jest/globals';
+import { afterAll, afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Alert, Platform } from 'react-native';
+import { Alert, Dimensions, Platform, StyleSheet } from 'react-native';
 import AdminImportScreen from '../app/admin/import';
 
 const mockGetDocumentAsync = jest.fn<(...args: any[]) => Promise<any>>();
@@ -15,6 +15,8 @@ const mockSaveTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any
 const mockInvalidateQueries = jest.fn<(...args: any[]) => Promise<void>>();
 let mockNativeFileSize: number | null = null;
 const originalPlatformOS = Platform.OS;
+const defaultWindowDimensions = Dimensions.get('window');
+const defaultScreenDimensions = Dimensions.get('screen');
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-router', () => ({
@@ -209,6 +211,13 @@ beforeEach(() => {
 
 afterAll(() => setPlatformOS(originalPlatformOS));
 
+afterEach(() => {
+  Dimensions.set({
+    window: defaultWindowDimensions,
+    screen: defaultScreenDimensions,
+  });
+});
+
 test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Terminansicht', async () => {
   const storedEvent = {
     id: 'epic:community-solo-cup:round-1',
@@ -271,6 +280,66 @@ test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Ter
   expect(mockInvalidateQueries).toHaveBeenCalledWith({
     queryKey: ['admin-tournament-type-search', { q: 'Community Solo Cup' }],
   });
+});
+
+test('erklärt eine veraltete Vorschau und lässt den aktuellen Wert erneut prüfen', async () => {
+  const storedEvent = {
+    id: 'epic:community-solo-cup:round-1',
+    title: 'Community Solo Cup',
+    region: 'EU',
+    startTime: '2026-12-01T18:00:00.000Z',
+    tournamentType: 'FNCS',
+  };
+  mockSearchStoredEvents.mockImplementation((params: { q: string }) => ({
+    data: { events: params.q ? [storedEvent] : [] },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: jest.fn(),
+  }));
+  mockPreviewTournamentTypeCorrection
+    .mockResolvedValueOnce({
+      eventId: storedEvent.id,
+      title: storedEvent.title,
+      previousTournamentType: 'FNCS',
+      tournamentType: 'Community',
+    })
+    .mockResolvedValueOnce({
+      eventId: storedEvent.id,
+      title: storedEvent.title,
+      previousTournamentType: 'Cash Cup',
+      tournamentType: 'Community',
+    });
+  mockSaveTournamentTypeCorrection.mockRejectedValue(
+    Object.assign(new Error('Der Termin wurde inzwischen geändert.'), { status: 409 }),
+  );
+
+  const screen = await openImportScreen();
+  await fireEvent.changeText(screen.getByTestId('correction-search-input'), 'Community Solo Cup');
+  await fireEvent.press(screen.getByTestId('correction-search-button'));
+  await screen.findByText('Community Solo Cup');
+  await fireEvent.press(screen.getByTestId('correction-event-0'));
+  await fireEvent.press(screen.getByTestId('correction-type-Community'));
+  await fireEvent.press(screen.getByTestId('correction-preview-button'));
+  await screen.findByText('Bisher: FNCS');
+
+  await fireEvent.press(screen.getByTestId('correction-save-button'));
+
+  expect(
+    await screen.findByText(/Dieser Termin wurde seit der Vorschau geändert oder gelöscht/),
+  ).toBeTruthy();
+  expect(screen.queryByTestId('tournament-type-correction-preview')).toBeNull();
+  expect(mockSaveTournamentTypeCorrection).toHaveBeenCalledWith({
+    data: {
+      eventId: storedEvent.id,
+      expectedTournamentType: 'FNCS',
+      tournamentType: 'Community',
+    },
+  });
+
+  await fireEvent.press(screen.getByTestId('correction-preview-button'));
+  expect(await screen.findByText('Bisher: Cash Cup')).toBeTruthy();
+  expect(mockPreviewTournamentTypeCorrection).toHaveBeenCalledTimes(2);
 });
 
 test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', async (name) => {
@@ -1553,9 +1622,14 @@ test.each(['android', 'ios'])(
 );
 
 test.each(['android', 'ios'])(
-  'zeigt Importanzahl und alle Gründe auf %s getrennt und mitskalierbar',
+  'zeigt übersprungene Kartendetails auf kleinen %s-Bildschirmen getrennt und mitskalierbar',
   async (platform) => {
     setPlatformOS(platform);
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({
+      window: compactDimensions,
+      screen: compactDimensions,
+    });
     mockImportHistory.mockReturnValue({
       data: {
         entries: [{
@@ -1584,6 +1658,12 @@ test.each(['android', 'ios'])(
     });
     const screen = await openImportScreen();
 
+    expect(Dimensions.get('window')).toEqual(compactDimensions);
+    const scrollView = screen.getByTestId('admin-import-screen-scroll-view');
+    expect(scrollView.props.scrollEnabled).not.toBe(false);
+    expect(StyleSheet.flatten(scrollView.props.contentContainerStyle)).toMatchObject({
+      paddingHorizontal: 20,
+    });
     expect(screen.getByTestId('admin-import-history')).toBeTruthy();
     expect(screen.getByText('Admin: admin@example.org')).toBeTruthy();
     expect(screen.getByText('fortnite.com')).toBeTruthy();
@@ -1607,9 +1687,44 @@ test.each(['android', 'ios'])(
     });
     const skippedCards = screen.getByTestId('import-history-skipped-cards-19');
     expect(skippedCards).toBeTruthy();
-    expect(screen.getByText('Battle Royale Duos Cash Cup')).toBeTruthy();
-    expect(screen.getByText('Kennung: epic:warning-cup:round-2')).toBeTruthy();
-    expect(screen.getByText('Prüfgrund: Zuordnung manuell prüfen')).toBeTruthy();
+    expect(skippedCards.props.accessibilityLabel).toBeUndefined();
+    const title = screen.getByTestId('import-history-skipped-card-title-19-0');
+    const identifier = screen.getByTestId('import-history-skipped-card-id-19-0');
+    const reason = screen.getByTestId('import-history-skipped-card-reason-19-0');
+    expect(title.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Titel: Battle Royale Duos Cash Cup',
+      allowFontScaling: true,
+      children: 'Battle Royale Duos Cash Cup',
+    });
+    expect(identifier.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Kennung: epic:warning-cup:round-2',
+      allowFontScaling: true,
+      children: ['Kennung: ', 'epic:warning-cup:round-2'],
+    });
+    expect(reason.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: 'Prüfgrund: Zuordnung manuell prüfen',
+      allowFontScaling: true,
+      children: ['Prüfgrund: ', 'Zuordnung manuell prüfen'],
+    });
+    expect(title.parent).toBe(identifier.parent);
+    expect(identifier.parent).toBe(reason.parent);
+    expect(title.parent?.props.accessible).not.toBe(true);
+    expect(title.parent?.children.indexOf(title)).toBeLessThan(
+      title.parent?.children.indexOf(identifier) ?? -1,
+    );
+    expect(identifier.parent?.children.indexOf(identifier)).toBeLessThan(
+      identifier.parent?.children.indexOf(reason) ?? -1,
+    );
+    for (const detail of [title, identifier, reason]) {
+      expect(detail.props.numberOfLines).toBeUndefined();
+      expect(StyleSheet.flatten(detail.props.style).flexShrink).toBe(1);
+    }
   },
 );
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo, AppState, Pressable, Text } from 'react-native';
+import { matchesEventFilter, type TournamentEvent } from '@/data/events';
 import { AppProvider, useCupCal } from './AppContext';
 
 type AuthListener = (event: string, session: { user: { id: string } } | null) => void;
@@ -29,8 +30,14 @@ jest.mock('@workspace/api-client-react', () => {
       { id: 'turnier-zweit', title: 'FNCS Zweiter Cup', endTime: '2099-01-01T00:00:00.000Z' },
     ],
   };
+  let serverUnavailable = false;
   return {
-    useGetEvents: () => ({ data: eventsResponse, isError: false }),
+    useGetEvents: () => ({
+      data: serverUnavailable ? undefined : eventsResponse,
+      isError: serverUnavailable,
+    }),
+    __setServerUnavailable: () => { serverUnavailable = true; },
+    __resetServerAvailability: () => { serverUnavailable = false; },
   };
 });
 
@@ -193,10 +200,33 @@ function CalendarFilterState() {
       >
         <Text>Spielmerkmal auswählen</Text>
       </Pressable>
+      <Pressable
+        testID="select-reload-game-feature"
+        onPress={() => setCalendarGameFeatureFilter('Reload')}
+      >
+        <Text>Reload auswählen</Text>
+      </Pressable>
       <Pressable testID="reset-calendar-filters" onPress={resetCalendarFilters}>
         <Text>Kalenderfilter zurücksetzen</Text>
       </Pressable>
     </>
+  );
+}
+
+function CachedCalendarEvents() {
+  const {
+    events,
+    calendarCategoryFilter,
+    calendarGameFeatureFilter,
+  } = useCupCal();
+  const matchingEvents = (events as TournamentEvent[]).filter((event) =>
+    matchesEventFilter(event, calendarCategoryFilter, calendarGameFeatureFilter),
+  );
+
+  return (
+    <Text testID="cached-calendar-events">
+      {matchingEvents.map(({ title }) => title).join(',')}
+    </Text>
   );
 }
 
@@ -205,6 +235,13 @@ const bookmarkStore = jest.requireMock('@/services/localBookmarkStore') as {
   prepareBookmarksForSync: jest.Mock<(...args: any[]) => any>;
   reconcileBookmarks: jest.Mock<(...args: any[]) => any>;
   setBookmarksFavorite: jest.Mock<(...args: any[]) => any>;
+};
+const localEventStore = jest.requireMock('@/services/localEventStore') as {
+  loadCachedEvents: jest.Mock<(...args: any[]) => any>;
+};
+const mockedEventsApi = jest.requireMock('@workspace/api-client-react') as {
+  __setServerUnavailable: () => void;
+  __resetServerAvailability: () => void;
 };
 const calendarFilterPreference = jest.requireMock('@/services/calendarFilterPreference') as {
   clearCalendarFilterPreference: jest.Mock<(...args: any[]) => any>;
@@ -278,7 +315,62 @@ test('stellt gespeicherte Kalenderfilter wieder her und löscht sie beim Zurück
   });
 });
 
+test('lädt alte Termine ohne Turnierfelder und ordnet Reload und Zero Build den Filtern zu', async () => {
+  const makeLegacyEvent = (
+    id: string,
+    title: string,
+    gameMode: 'Reload' | 'Zero Build',
+  ): TournamentEvent => ({
+    id,
+    title,
+    description: 'Alter Offline-Termin ohne getrennte Turnierfelder',
+    region: 'EU',
+    gameMode,
+    teamFormat: 'Duos',
+    tournamentType: 'FNCS',
+    category: 'Liga',
+    startTime: new Date().toISOString(),
+    endTime: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+    featured: false,
+  });
+  localEventStore.loadCachedEvents.mockResolvedValue([
+    makeLegacyEvent('legacy-reload', 'Gespeicherte Reload-Liga', 'Reload'),
+    makeLegacyEvent('legacy-zero-build', 'Gespeicherte Zero-Build-Liga', 'Zero Build'),
+  ]);
+  mockedEventsApi.__setServerUnavailable();
+
+  const view = await render(
+    <AppProvider>
+      <CalendarFilterState />
+      <CachedCalendarEvents />
+    </AppProvider>,
+  );
+
+  await waitFor(() => {
+    expect(localEventStore.loadCachedEvents).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('cached-calendar-events').props.children)
+      .toBe('Gespeicherte Reload-Liga,Gespeicherte Zero-Build-Liga');
+  });
+
+  await fireEvent.press(view.getByTestId('select-calendar-game-feature'));
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-game-feature-filter').props.children).toBe('Zero Build');
+    expect(view.getByTestId('cached-calendar-events').props.children)
+      .toBe('Gespeicherte Zero-Build-Liga');
+  });
+
+  await fireEvent.press(view.getByTestId('reset-calendar-filters'));
+  await fireEvent.press(view.getByTestId('select-reload-game-feature'));
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-game-feature-filter').props.children).toBe('Reload');
+    expect(view.getByTestId('cached-calendar-events').props.children)
+      .toBe('Gespeicherte Reload-Liga');
+  });
+});
+
 beforeEach(() => {
+  localEventStore.loadCachedEvents.mockReset().mockResolvedValue(null);
+  mockedEventsApi.__resetServerAvailability();
   calendarFilterPreference.clearCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
   calendarFilterPreference.loadCalendarFilterPreference.mockReset().mockResolvedValue(null);
   calendarFilterPreference.saveCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
