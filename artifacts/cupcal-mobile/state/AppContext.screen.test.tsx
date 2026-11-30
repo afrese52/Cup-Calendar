@@ -1063,6 +1063,41 @@ test('verwirft einen verspäteten Speicherfehler des Kontos nach Abmeldung', asy
   expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
 });
 
+test('verwirft ein verspätetes Kontospeichern nach Abmeldung und erhält die Gastfavoriten', async () => {
+  const accountASave = deferred<string[]>();
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
+    Promise.resolve(userId === null ? ['gast-favorit'] : []),
+  );
+  bookmarkStore.setBookmarksFavorite.mockImplementationOnce(() => accountASave.promise);
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  await act(async () => {
+    void fireEvent.press(view.getByTestId('toggle-bookmark'));
+  });
+  await waitFor(() => expect(bookmarkStore.setBookmarksFavorite).toHaveBeenCalledTimes(1));
+
+  await act(async () => {
+    mockedSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('auth-state').props.children).toBe('false');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit');
+    expect(bookmarkStore.loadBookmarksForUser).toHaveBeenCalledWith(null);
+  });
+  const remoteFetchesAfterLogout = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+
+  await act(async () => {
+    accountASave.resolve(['konto-favorit']);
+    await accountASave.promise;
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('gast-favorit');
+  expect(view.getByTestId('storage-error').props.children).toBe('');
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(remoteFetchesAfterLogout);
+});
+
 test('überschreibt neue Favoriten nicht mit einer verspäteten Sync-Antwort des vorherigen Kontos', async () => {
   const accountARemote = deferred<RemoteBookmark[]>();
   let accountAFetches = 0;
