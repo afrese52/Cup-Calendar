@@ -707,3 +707,14 @@ export const ImportMhtScheduleRegion = {
   GLOBAL: 'GLOBAL',
 } as const;
 
+export type GetAdminImportHistoryParams = {
+/**
+ * Inclusive start of the requested period; used together with endDate
+ */
+startDate?: string;
+/**
+ * Inclusive end of the requested period; used together with startDate
+ */
+endDate?: string;
+};
+

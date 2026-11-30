@@ -460,10 +460,18 @@ export async function commitMhtImport(
 export async function listRecentMhtImports(
   limit = 20,
   admin: SupabaseClient = getSupabaseAdmin(),
+  dateRange?: { startDate: string; endDate: string },
 ): Promise<MhtImportHistoryEntry[]> {
-  const { data, error } = await admin
+  let query = admin
     .from("admin_import_history")
     .select("id, imported_at, admin_user_id, admin_email, source_hint, start_date, end_date, inserted_count, updated_count, skipped_count, skipped_warning_count, skipped_past_count, skipped_invalid_count, skipped_cards")
+  if (dateRange) {
+    // An inclusive overlap excludes legacy rows whose saved period is NULL.
+    query = query
+      .lte("start_date", dateRange.endDate)
+      .gte("end_date", dateRange.startDate);
+  }
+  const { data, error } = await query
     .order("imported_at", { ascending: false })
     .limit(limit);
   if (error) {

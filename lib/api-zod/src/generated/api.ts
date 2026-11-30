@@ -229,6 +229,11 @@ export const ImportMhtScheduleResponse = zod.object({
 /**
  * @summary List recent imported schedule records
  */
+export const GetAdminImportHistoryQueryParams = zod.object({
+  "startDate": zod.date().optional().describe('Inclusive start of the requested period; used together with endDate'),
+  "endDate": zod.date().optional().describe('Inclusive end of the requested period; used together with startDate')
+})
+
 export const GetAdminImportHistoryResponse = zod.object({
   "entries": zod.array(zod.object({
   "id": zod.number().int(),

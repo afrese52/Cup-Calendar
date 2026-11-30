@@ -31,6 +31,7 @@ import type {
   AdminTournamentTypeCorrectionHistoryResponse,
   AdminTournamentTypeEventSearchResponse,
   EventListResponse,
+  GetAdminImportHistoryParams,
   GetEventsParams,
   HealthStatus,
   ImportMhtScheduleParams,
@@ -964,20 +965,27 @@ export const useImportMhtSchedule = <TError = ErrorType<void>,
       return useMutation(getImportMhtScheduleMutationOptions(options), queryClient);
     }
 
-export const getGetAdminImportHistoryUrl = () => {
+export const getGetAdminImportHistoryUrl = (params?: GetAdminImportHistoryParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1/admin/events/import/history`
+  return stringifiedParams.length > 0 ? `/api/v1/admin/events/import/history?${stringifiedParams}` : `/api/v1/admin/events/import/history`
 }
 
 /**
  * @summary List recent imported schedule records
  */
-export const getAdminImportHistory = async ( options?: Parameters<typeof customFetch>[1]): Promise<MhtImportHistoryResponse> => {
+export const getAdminImportHistory = async (params?: GetAdminImportHistoryParams, options?: Parameters<typeof customFetch>[1]): Promise<MhtImportHistoryResponse> => {
 
-  return customFetch<MhtImportHistoryResponse>(getGetAdminImportHistoryUrl(),
+  return customFetch<MhtImportHistoryResponse>(getGetAdminImportHistoryUrl(params),
   {
     ...options,
     method: 'GET'
@@ -990,23 +998,23 @@ export const getAdminImportHistory = async ( options?: Parameters<typeof customF
 
 
 
-export const getGetAdminImportHistoryQueryKey = () => {
+export const getGetAdminImportHistoryQueryKey = (params?: GetAdminImportHistoryParams,) => {
     return [
-    `/api/v1/admin/events/import/history`
+    `/api/v1/admin/events/import/history`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAdminImportHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetAdminImportHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>(params?: GetAdminImportHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAdminImportHistoryQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminImportHistoryQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminImportHistory>>> = ({ signal }) => getAdminImportHistory({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminImportHistory>>> = ({ signal }) => getAdminImportHistory(params, { signal, ...requestOptions });
 
 
 
@@ -1020,7 +1028,7 @@ export type GetAdminImportHistoryQueryError = ErrorType<void>
 
 
 export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>> & Pick<
+ params: undefined |  GetAdminImportHistoryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminImportHistory>>,
           TError,
@@ -1030,7 +1038,7 @@ export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAd
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>> & Pick<
+ params?: GetAdminImportHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminImportHistory>>,
           TError,
@@ -1040,7 +1048,7 @@ export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAd
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAdminImportHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1048,11 +1056,11 @@ export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAd
  */
 
 export function useGetAdminImportHistory<TData = Awaited<ReturnType<typeof getAdminImportHistory>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAdminImportHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetAdminImportHistoryQueryOptions(options)
+  const queryOptions = getGetAdminImportHistoryQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

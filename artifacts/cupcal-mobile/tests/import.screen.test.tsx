@@ -8,7 +8,7 @@ const mockGetDocumentAsync = jest.fn<(...args: any[]) => Promise<any>>();
 const mockReadFile = jest.fn<(...args: any[]) => Promise<string>>();
 const mockPreviewImport = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportSchedule = jest.fn<(...args: any[]) => Promise<any>>();
-const mockImportHistory = jest.fn<() => any>();
+const mockImportHistory = jest.fn<(...args: any[]) => any>();
 const mockCorrectionHistory = jest.fn<(...args: any[]) => any>();
 const mockSearchStoredEvents = jest.fn<(...args: any[]) => any>();
 const mockPreviewTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
@@ -64,7 +64,7 @@ jest.mock('@workspace/api-client-react', () => ({
     isPending: false,
   }),
   getGetAdminImportHistoryQueryKey: () => ['admin-import-history'],
-  useGetAdminImportHistory: () => mockImportHistory(),
+  useGetAdminImportHistory: (...args: any[]) => mockImportHistory(...args),
   usePreviewMhtImport: () => ({ mutateAsync: mockPreviewImport, isPending: false }),
   useImportMhtSchedule: () => ({ mutateAsync: mockImportSchedule, isPending: false }),
 }));
@@ -1608,6 +1608,64 @@ test('meldet eine leere Dateiauswahl, ohne den Bildschirm zu blockieren', async 
     'Es wurde keine Datei bereitgestellt. Bitte wähle sie erneut aus.',
   )).toBeTruthy();
   expect(screen.getByTestId('choose-import-file-button').props.accessibilityState.disabled).not.toBe(true);
+});
+
+test('filtert die Historie inklusive Grenztagen und erklärt ausgeschlossene alte Einträge', async () => {
+  const matchingEntry = {
+    id: 30,
+    importedAt: '2026-11-14T12:00:00.000Z',
+    adminUserId: '2d81b842-8d9c-4de3-8411-6787a91e68e9',
+    adminEmail: 'admin@example.org',
+    sourceHint: 'fortnite.com',
+    startDate: '2026-11-12',
+    endDate: '2026-11-18',
+    insertedCount: 2,
+    updatedCount: 1,
+    skippedCount: 0,
+  };
+  const laterEntry = { ...matchingEntry, id: 31, startDate: '2026-11-19', endDate: '2026-11-20' };
+  const legacyEntry = { ...matchingEntry, id: 32, startDate: null, endDate: null };
+  mockImportHistory.mockImplementation((params?: { startDate: string; endDate: string }) => ({
+    data: {
+      entries: params
+        ? [matchingEntry, laterEntry, legacyEntry].filter((entry) =>
+          entry.startDate !== null
+          && entry.endDate !== null
+          && entry.startDate <= params.endDate
+          && entry.endDate >= params.startDate)
+        : [matchingEntry, laterEntry, legacyEntry],
+    },
+    isLoading: false,
+    isError: false,
+  }));
+
+  const screen = await openImportScreen();
+  expect(screen.getByTestId('import-history-date-32')).toBeTruthy();
+  expect(screen.queryByTestId('import-history-period-32')).toBeNull();
+
+  await fireEvent.changeText(screen.getByTestId('import-history-start-date-input'), '18.11.2026');
+  await fireEvent.changeText(screen.getByTestId('import-history-end-date-input'), '18.11.2026');
+  await fireEvent.press(screen.getByTestId('apply-import-history-filter'));
+
+  expect(mockImportHistory).toHaveBeenLastCalledWith(
+    { startDate: '2026-11-18', endDate: '2026-11-18' },
+    expect.objectContaining({
+      query: expect.objectContaining({ enabled: true, retry: false }),
+      request: { headers: { Authorization: 'Bearer test-token' } },
+    }),
+  );
+  expect(screen.getByTestId('import-history-period-30')).toBeTruthy();
+  expect(screen.queryByTestId('import-history-date-31')).toBeNull();
+  expect(screen.queryByTestId('import-history-date-32')).toBeNull();
+  expect(screen.getByTestId('import-history-legacy-filter-note')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('clear-import-history-filter'));
+  expect(mockImportHistory).toHaveBeenLastCalledWith(
+    undefined,
+    expect.objectContaining({ query: expect.objectContaining({ enabled: true, retry: false }) }),
+  );
+  expect(screen.getByTestId('import-history-date-32')).toBeTruthy();
+  expect(screen.queryByTestId('import-history-legacy-filter-note')).toBeNull();
 });
 
 test.each(['android', 'ios'])(

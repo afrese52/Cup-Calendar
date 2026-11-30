@@ -2271,6 +2271,7 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
       .map((key) => [key, process.env[key]]),
   );
   let historyRequestCount = 0;
+  const appliedHistoryFilters = [];
   const historyEntries = [{
     id: 7,
     imported_at: "2026-11-14T12:00:00.000Z",
@@ -2328,7 +2329,22 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
 
     if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "GET") {
       historyRequestCount += 1;
-      response.end(JSON.stringify(historyEntries));
+      const url = new URL(request.url, "http://supabase.test");
+      const startConstraint = url.searchParams.get("start_date");
+      const endConstraint = url.searchParams.get("end_date");
+      let matchingEntries = historyEntries;
+      if (startConstraint && endConstraint) {
+        const filterEnd = startConstraint.replace(/^lte\./, "");
+        const filterStart = endConstraint.replace(/^gte\./, "");
+        appliedHistoryFilters.push({ filterStart, filterEnd });
+        matchingEntries = historyEntries.filter((entry) =>
+          entry.start_date !== null
+          && entry.end_date !== null
+          && entry.start_date <= filterEnd
+          && entry.end_date >= filterStart,
+        );
+      }
+      response.end(JSON.stringify(matchingEntries));
       return;
     }
 
@@ -2420,6 +2436,35 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
       reason: "Älterer Eintrag ohne Termindetails",
     }]);
     assert.equal(historyRequestCount, 1);
+
+    const boundaryResponse = await fetch(
+      `${historyUrl}?startDate=2026-11-18&endDate=2026-11-18`,
+      { headers: { Authorization: "Bearer authorized-admin-token" } },
+    );
+    assert.equal(boundaryResponse.status, 200);
+    const boundaryResult = await boundaryResponse.json();
+    assert.deepEqual(boundaryResult.entries.map(({ id }) => id), [7]);
+    assert.equal(boundaryResult.entries[0].startDate, "2026-11-12");
+    assert.equal(boundaryResult.entries[0].endDate, "2026-11-18");
+    assert.deepEqual(appliedHistoryFilters, [{
+      filterStart: "2026-11-18",
+      filterEnd: "2026-11-18",
+    }]);
+    assert.equal(historyRequestCount, 2);
+
+    const incompleteRangeResponse = await fetch(
+      `${historyUrl}?startDate=2026-11-18`,
+      { headers: { Authorization: "Bearer authorized-admin-token" } },
+    );
+    assert.equal(incompleteRangeResponse.status, 400);
+    assert.match((await incompleteRangeResponse.json()).error, /gemeinsam angegeben/);
+    const invalidDateResponse = await fetch(
+      `${historyUrl}?startDate=2026-02-30&endDate=2026-03-01`,
+      { headers: { Authorization: "Bearer authorized-admin-token" } },
+    );
+    assert.equal(invalidDateResponse.status, 400);
+    assert.match((await invalidDateResponse.json()).error, /Datum ist ungültig/);
+    assert.equal(historyRequestCount, 2);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);

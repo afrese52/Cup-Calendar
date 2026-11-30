@@ -15,6 +15,7 @@ export * from './adminTournamentTypeCorrectionHistoryResponse';
 export * from './adminTournamentTypeEventSearchResponse';
 export * from './adminTournamentTypeEventSearchResult';
 export * from './eventListResponse';
+export * from './getAdminImportHistoryParams';
 export * from './getEventsGameMode';
 export * from './getEventsParams';
 export * from './getEventsRegion';
