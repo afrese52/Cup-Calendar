@@ -2033,6 +2033,9 @@ Content-Type: text/html; charset=utf-8
   <a id="schedule-event-link-before-spring-jump"
     href="https://www.fortnite.com/competitive/events/BeforeSpringJump?round=Round"
     aria-label="01:30–01:45 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup</a>
+  <a id="schedule-event-link-skipped-spring-hour"
+    href="https://www.fortnite.com/competitive/events/SkippedSpringHour?round=Round"
+    aria-label="02:30–02:45 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup (02:30)</a>
   <a id="schedule-event-link-after-spring-jump"
     href="https://www.fortnite.com/competitive/events/AfterSpringJump?round=Round"
     aria-label="03:30–03:45 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup</a>
@@ -2172,6 +2175,14 @@ Content-Type: text/html; charset=utf-8
       "epic:BeforeSpringJump:Round",
       "epic:AfterSpringJump:Round",
     ]);
+    assert.equal(march28.invalidCount, 1);
+    assert.deepEqual(march28.issues, [{
+      id: null,
+      title: "Battle Royale Solo Cash Cup (02:30)",
+      errors: [
+        "Die lokale Uhrzeit 02:30 existiert am 28.03.2027 in Europe/Berlin wegen der Zeitumstellung nicht.",
+      ],
+    }]);
 
     const springRange = await previewFor("2027-03-28", "2027-03-29");
     assert.deepEqual(eventIds(springRange), [
