@@ -1964,6 +1964,109 @@ test('hält Wiederherstellungsaktionen bei großer Schrift und geöffneter Tasta
   expect(compactScreen.getByText('Bei CupCal anmelden')).toBeTruthy();
 });
 
+test.each(['ios', 'android'] as const)(
+  'hält Anmeldung mit geöffneter Tastatur auf %s bedienbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
+    Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+
+    try {
+      const view = await openSettings();
+      const emailInput = view.getByTestId('auth-email-input');
+      const passwordInput = view.getByTestId('auth-password-input');
+      await fireEvent(passwordInput, 'focus');
+      const keyboardVisibleWindow = { ...compactDimensions, height: 320 };
+      await act(async () => {
+        Dimensions.set({ window: keyboardVisibleWindow, screen: compactDimensions });
+      });
+
+      const scrollView = view.getByTestId('settings-scroll-view');
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      expect(scrollView.props.keyboardShouldPersistTaps).toBe('handled');
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 800 },
+          contentSize: { width: 320, height: 1200 },
+          layoutMeasurement: { width: 320, height: keyboardVisibleWindow.height },
+        },
+      });
+
+      expect(emailInput.props.editable).not.toBe(false);
+      expect(passwordInput.props.editable).not.toBe(false);
+      await fireEvent.changeText(emailInput, 'test@example.invalid');
+      await fireEvent.changeText(passwordInput, 'test-password');
+
+      const modeToggle = view.getByTestId('auth-mode-toggle');
+      expect(modeToggle.props.accessibilityState?.disabled).not.toBe(true);
+      await fireEvent.press(modeToggle);
+      expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+      expect(Dimensions.get('window').height).toBe(keyboardVisibleWindow.height);
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      expect(auth.signInWithPassword).toHaveBeenCalledWith({
+        email: 'test@example.invalid',
+        password: 'test-password',
+      });
+      expect(await view.findByTestId('account-session-status')).toBeTruthy();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'hält Registrierung mit geöffneter Tastatur auf %s bedienbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 1 };
+    Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+
+    try {
+      const view = await openSettings();
+      const emailInput = view.getByTestId('auth-email-input');
+      await fireEvent(emailInput, 'focus');
+      const keyboardVisibleWindow = { ...compactDimensions, height: 320 };
+      await act(async () => {
+        Dimensions.set({ window: keyboardVisibleWindow, screen: compactDimensions });
+      });
+
+      const scrollView = view.getByTestId('settings-scroll-view');
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      expect(scrollView.props.keyboardShouldPersistTaps).toBe('handled');
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 800 },
+          contentSize: { width: 320, height: 1200 },
+          layoutMeasurement: { width: 320, height: keyboardVisibleWindow.height },
+        },
+      });
+
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+      expect(Dimensions.get('window').height).toBe(keyboardVisibleWindow.height);
+      expect(view.getByTestId('auth-email-input').props.editable).not.toBe(false);
+      expect(view.getByTestId('auth-password-input').props.editable).not.toBe(false);
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      expect(auth.signUp).toHaveBeenCalledWith({
+        email: 'test@example.invalid',
+        password: 'test-password',
+        options: { emailRedirectTo: 'cupcal-test://auth/confirm' },
+      });
+      expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('zeigt einen verständlichen Fehler beim Anfordern des Wiederherstellungslinks', async () => {
   auth.resetPasswordForEmail.mockResolvedValue({
     error: new Error('Email rate limit exceeded'),
