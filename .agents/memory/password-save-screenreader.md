@@ -9,8 +9,12 @@ Bei Countdowns die wechselnde Restzeit im Button-Namen belassen, aber nicht sek�
 
 Beim Wechsel zwischen Anmelde-, Registrierungs- und Passwortlinkformularen die neue Überschrift auf iOS fokussieren und auf Android über eine höfliche Live-Region melden. Android nicht zusätzlich programmatisch fokussieren. Die Kontenüberschrift wird außerdem für die Abmeldemeldung verwendet; ihre Android-Live-Region darf daher nicht global abgeschaltet werden.
 
+Sitzungsänderungen auch bei verborgenem Tab übernehmen, aber Statusansagen nur auslösen, solange der Kontobereich fokussiert ist. Beim Zurückkehren den aktuellen Sitzungsstatus anzeigen, ohne eine ältere Zwischenmeldung nachzuholen.
+
 **Why:** Eine Meldung, die gleichzeitig über native Statussemantik und manuelle Ansage ausgelöst wird, kann mehrfach und störend vorgelesen werden.
 
 **Why:** Die Formularüberschrift wird auch nach der Abmeldung als Statusziel verwendet. Eine globale Abschaltung der Android-Live-Region unterdrückt diese separate Statusmeldung.
 
-**How to apply:** Bei Änderungen an Speichern, Countdowns, Fehlern, Erfolg oder Formularmoduswechseln die Ansage je Plattform auf genau einen aktiven Ausgabepfad begrenzen und beide Plattformen getrennt testen. Bei gemeinsam genutzten Texten jede Statusfunktion mitprüfen.
+**Why:** Ein Tab kann im Hintergrund weiterlaufen und Sitzungsänderungen empfangen. Ohne Fokusprüfung spricht die App Statusmeldungen auf einem anderen sichtbaren Bildschirm aus.
+
+**How to apply:** Bei Änderungen an Speichern, Countdowns, Fehlern, Erfolg, Formularmoduswechseln oder Sitzungsstatus die Ansage je Plattform auf genau einen aktiven Ausgabepfad begrenzen und beide Plattformen getrennt testen. Bei gemeinsam genutzten Texten jede Statusfunktion mitprüfen.

@@ -5,7 +5,7 @@ import {
   useRequestAccountDeletion,
 } from '@workspace/api-client-react';
 import * as Haptics from 'expo-haptics';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   AccessibilityInfo,
@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -95,6 +95,11 @@ function SettingRow({
 export default function SettingsScreen() {
   const colors = useColors();
   const router = useRouter();
+  const [isSettingsFocused, setIsSettingsFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setIsSettingsFocused(true);
+    return () => setIsSettingsFocused(false);
+  }, []));
   const { focusAccount, authMode: requestedAuthMode } = useLocalSearchParams<{
     focusAccount?: string;
     authMode?: string;
@@ -406,16 +411,17 @@ export default function SettingsScreen() {
     if (
       !supabase
       || !isCheckingSession
+      || !isSettingsFocused
       || Platform.OS !== 'ios'
       || hasAnnouncedSessionCheckRef.current
     ) return;
 
     hasAnnouncedSessionCheckRef.current = true;
     AccessibilityInfo.announceForAccessibility('Sitzung wird geprüft …');
-  }, [isCheckingSession]);
+  }, [isCheckingSession, isSettingsFocused]);
 
   useEffect(() => {
-    if (!supabase || isCheckingSession || Platform.OS !== 'ios') return;
+    if (!supabase || isCheckingSession || !isSettingsFocused || Platform.OS !== 'ios') return;
 
     const statusKey = session
       ? `signed-in:${session.user.id}:${session.user.email ?? ''}`
@@ -428,7 +434,7 @@ export default function SettingsScreen() {
         ? `Angemeldet. ${session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}`
         : 'Abgemeldet. Bei CupCal anmelden.',
     );
-  }, [isCheckingSession, session]);
+  }, [isCheckingSession, isSettingsFocused, session]);
 
   const submitAuth = async () => {
     if (!supabase || isSubmittingAuthRef.current) return;
@@ -708,7 +714,9 @@ export default function SettingsScreen() {
                 ref={accountFocusRef}
                 accessible
                 accessibilityRole="text"
-                accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+                accessibilityLiveRegion={
+                  Platform.OS === 'android' && isSettingsFocused ? 'polite' : 'none'
+                }
                 testID="account-session-status"
                 style={[styles.accountTitle, { color: colors.foreground }]}
               >
@@ -727,7 +735,9 @@ export default function SettingsScreen() {
                     accessible
                     accessibilityRole="text"
                     accessibilityLabel={`Angemeldet. ${session.user.email ?? 'Deine CupCal-Sitzung ist aktiv.'}`}
-                    accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+                    accessibilityLiveRegion={
+                      Platform.OS === 'android' && isSettingsFocused ? 'polite' : 'none'
+                    }
                     testID="account-session-status"
                     style={[styles.accountTitle, { color: colors.foreground }]}
                   >
@@ -936,7 +946,9 @@ export default function SettingsScreen() {
                 ref={accountFocusRef}
                 accessible
                 accessibilityRole="header"
-                accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+                accessibilityLiveRegion={
+                  Platform.OS === 'android' && isSettingsFocused ? 'polite' : 'none'
+                }
                 testID="account-session-status"
                 style={[styles.accountTitle, { color: colors.foreground }]}
               >
