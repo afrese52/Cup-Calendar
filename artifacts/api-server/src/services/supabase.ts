@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 let client: SupabaseClient | null = null;
+export const MHT_IMPORT_HISTORY_LIMIT = 20;
 const MHT_IMPORT_HISTORY_QUERY_TIMEOUT_MS = 10_000;
 const mhtImportHistoryDateSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -510,7 +511,7 @@ export async function commitMhtImport(
 }
 
 export async function listRecentMhtImports(
-  limit = 20,
+  limit = MHT_IMPORT_HISTORY_LIMIT,
   admin: SupabaseClient = getSupabaseAdmin(),
   dateRange?: { startDate: string; endDate: string },
   timeoutMs = MHT_IMPORT_HISTORY_QUERY_TIMEOUT_MS,
