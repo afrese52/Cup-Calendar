@@ -2013,6 +2013,65 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'hält Über-CupCal-Texte bei 200 Prozent Schrift auf schmalem %s Display vollständig lesbar',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+    Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+
+    try {
+      const view = await openSettings();
+      const scrollView = view.getByTestId('settings-scroll-view');
+      expect(Dimensions.get('window').fontScale).toBe(2);
+      expect(scrollView.props.scrollEnabled).toBe(true);
+      expect(StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+      await fireEvent.scroll(scrollView, {
+        nativeEvent: {
+          contentOffset: { x: 0, y: 1600 },
+          contentSize: { width: 320, height: 2400 },
+          layoutMeasurement: { width: 320, height: compactDimensions.height },
+        },
+      });
+
+      const compactScreen = within(scrollView);
+      const aboutTitle = compactScreen.getByText('Inoffizielle Begleit-App');
+      const aboutCopy = compactScreen.getByText(
+        'CupCal ist ein unabhängiges Fanprojekt. Fortnite-Wettbewerbe und Turniertermine sind kostenlos zugänglich.',
+      );
+      const disclaimer = compactScreen.getByText(
+        'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.',
+      );
+      const version = compactScreen.getByText('CupCal · Vorschau');
+
+      expect(aboutCopy.props.allowFontScaling).not.toBe(false);
+      expect(aboutCopy.props.numberOfLines).toBeUndefined();
+      expect(aboutCopy.props.ellipsizeMode).toBeUndefined();
+      expect(StyleSheet.flatten(aboutCopy.props.style)).toMatchObject({
+        lineHeight: 36,
+      });
+      expect(disclaimer.props.allowFontScaling).not.toBe(false);
+      expect(disclaimer.props.numberOfLines).toBeUndefined();
+      expect(disclaimer.props.ellipsizeMode).toBeUndefined();
+      expect(StyleSheet.flatten(disclaimer.props.style)).toMatchObject({
+        lineHeight: 30,
+      });
+
+      for (const text of [aboutTitle, aboutCopy, disclaimer, version]) {
+        const style = StyleSheet.flatten(text.props.style);
+        expect(text.props.allowFontScaling).not.toBe(false);
+        expect(text.props.numberOfLines).toBeUndefined();
+        expect(text.props.ellipsizeMode).toBeUndefined();
+        expect(style.height).toBeUndefined();
+        expect(style.maxHeight).toBeUndefined();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('hält Wiederherstellungsaktionen bei großer Schrift und geöffneter Tastatur erreichbar', async () => {
   const compactDimensions = { width: 320, height: 568, scale: 1, fontScale: 2 };
   Dimensions.set({

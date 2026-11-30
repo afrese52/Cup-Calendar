@@ -1259,10 +1259,29 @@ export default function SettingsScreen() {
         <Text style={[styles.groupLabel, { color: colors.mutedForeground }]}>ÜBER CUPCAL</Text>
         <View style={[styles.about, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.aboutTitle, { color: colors.foreground }]}>Inoffizielle Begleit-App</Text>
-          <Text style={[styles.aboutCopy, { color: colors.mutedForeground }]}>
+          <Text
+            style={[
+              styles.aboutCopy,
+              {
+                color: colors.mutedForeground,
+                lineHeight: Math.max(18, 18 * fontScale),
+              },
+            ]}
+          >
             CupCal ist ein unabhängiges Fanprojekt. Fortnite-Wettbewerbe und Turniertermine sind kostenlos zugänglich.
           </Text>
-          <Text style={[styles.disclaimer, { color: colors.mutedForeground, borderTopColor: colors.border }]}>{DISCLAIMER}</Text>
+          <Text
+            style={[
+              styles.disclaimer,
+              {
+                color: colors.mutedForeground,
+                borderTopColor: colors.border,
+                lineHeight: Math.max(15, 15 * fontScale),
+              },
+            ]}
+          >
+            {DISCLAIMER}
+          </Text>
         </View>
         <Text style={[styles.version, { color: colors.mutedForeground }]}>CupCal · Vorschau</Text>
       </KeyboardAwareScrollViewCompat>
