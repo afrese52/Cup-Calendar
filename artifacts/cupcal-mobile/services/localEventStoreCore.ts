@@ -24,6 +24,7 @@ export function createLocalEventStore(
   openDatabase: (name: string) => Promise<SQLiteDatabase>,
 ) {
   let databasePromise: Promise<SQLiteDatabase> | null = null;
+  let saveQueue: Promise<void> = Promise.resolve();
 
   async function getDatabase(): Promise<SQLiteDatabase> {
     if (!databasePromise) {
@@ -105,59 +106,67 @@ export function createLocalEventStore(
     }));
   }
 
-  async function saveEventsToCache(events: TournamentEvent[]): Promise<void> {
-    const database = await getDatabase();
-    const savedAt = Date.now();
-    const now = new Date(savedAt).toISOString();
+  function saveEventsToCache(events: TournamentEvent[]): Promise<void> {
+    const eventsToSave = events.map((event) => ({ ...event }));
+    const queuedSave = saveQueue.then(async () => {
+      const database = await getDatabase();
+      const savedAt = Date.now();
+      const now = new Date(savedAt).toISOString();
 
-    await database.withTransactionAsync(async () => {
-      await database.runAsync('DELETE FROM events WHERE end_time <= ?', now);
-      for (const event of events) {
+      await database.withTransactionAsync(async () => {
+        await database.runAsync('DELETE FROM events WHERE end_time <= ?', now);
+        for (const event of eventsToSave) {
+          await database.runAsync(
+            `INSERT INTO events (
+              id, title, description, region, game_mode, game_ruleset,
+              tournament_series, team_format, tournament_type, category,
+              start_time, end_time, featured, cached_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              title = excluded.title,
+              description = excluded.description,
+              region = excluded.region,
+              game_mode = excluded.game_mode,
+              game_ruleset = excluded.game_ruleset,
+              tournament_series = excluded.tournament_series,
+              team_format = excluded.team_format,
+              tournament_type = excluded.tournament_type,
+              category = excluded.category,
+              start_time = excluded.start_time,
+              end_time = excluded.end_time,
+              featured = excluded.featured,
+              cached_at = excluded.cached_at`,
+            [
+              event.id,
+              event.title,
+              event.description,
+              event.region,
+              event.gameMode,
+              event.gameRuleset ?? null,
+              event.tournamentSeries ?? null,
+              event.teamFormat,
+              event.tournamentType,
+              event.category,
+              event.startTime,
+              event.endTime,
+              event.featured ? 1 : 0,
+              savedAt,
+            ],
+          );
+        }
+
+        await database.runAsync('UPDATE events SET cached_at = ?', savedAt);
         await database.runAsync(
-          `INSERT INTO events (
-            id, title, description, region, game_mode, game_ruleset,
-            tournament_series, team_format, tournament_type, category,
-            start_time, end_time, featured, cached_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title,
-            description = excluded.description,
-            region = excluded.region,
-            game_mode = excluded.game_mode,
-            game_ruleset = excluded.game_ruleset,
-            tournament_series = excluded.tournament_series,
-            team_format = excluded.team_format,
-            tournament_type = excluded.tournament_type,
-            category = excluded.category,
-            start_time = excluded.start_time,
-            end_time = excluded.end_time,
-            featured = excluded.featured,
-            cached_at = excluded.cached_at`,
-          [
-            event.id,
-            event.title,
-            event.description,
-            event.region,
-            event.gameMode,
-            event.gameRuleset ?? null,
-            event.tournamentSeries ?? null,
-            event.teamFormat,
-            event.tournamentType,
-            event.category,
-            event.startTime,
-            event.endTime,
-            event.featured ? 1 : 0,
-            savedAt,
-          ],
+          `INSERT INTO cache_metadata (id, updated_at) VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at`,
+          savedAt,
         );
-      }
-
-      await database.runAsync(
-        `INSERT INTO cache_metadata (id, updated_at) VALUES (1, ?)
-         ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at`,
-        savedAt,
-      );
+      });
     });
+
+    // Ein fehlgeschlagener Vorgang darf nachfolgende Speichervorgänge nicht blockieren.
+    saveQueue = queuedSave.catch(() => undefined);
+    return queuedSave;
   }
 
   return { loadCachedEvents, saveEventsToCache };

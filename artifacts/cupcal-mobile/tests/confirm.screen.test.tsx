@@ -214,6 +214,27 @@ test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspe
   );
 });
 
+test('zeigt bei fehlendem PKCE-Verifier auf einem anderen Gerät den richtigen nächsten Schritt', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?code=other-device-code&sb_flow_id=other-device-flow';
+  supabase.auth.exchangeCodeForSession.mockResolvedValue({
+    data: { session: null },
+    error: Object.assign(
+      new Error('PKCE code verifier not found in storage'),
+      { code: 'pkce_code_verifier_not_found' },
+    ),
+  });
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Öffne den Bestätigungslink auf dem Gerät, auf dem du CupCal registriert hast. Fordere sonst einen neuen Link an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(view.queryByText(
+    'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+  )).toBeNull();
+});
+
 test('verarbeitet nacheinander Bestätigungslinks verschiedener Konten mit ihren Flow-IDs', async () => {
   mockInitialUrl.current =
     'cupcal-android://auth/confirm?code=account-a-code&flow_id=account-a-flow';
