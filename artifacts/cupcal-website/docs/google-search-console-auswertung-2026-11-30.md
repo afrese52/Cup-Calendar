@@ -39,6 +39,13 @@ Die Website-Sitemap enthält die drei unten ausgewerteten Themenseiten. Performa
 
 \* Impressionengewichteter Mittelwert nur aus den vier sichtbaren Seitenzeilen.
 
+## Prüfung der Suchintention
+
+- `cupcal` und `cup cal` sind Markensuchen. Die Startseite stellt CupCal und den Turnierkalender bereits direkt vor.
+- `cup zeitzone` erschien nur einmal und ist keiner URL direkt zugeordnet. Die bestehende Themenseite zur Gerätezeitzone erklärt bereits lokale Startzeiten, Reisen und Zeitumstellungen sowie den Abgleich mit offiziellen Zeitplänen.
+- Damit liegt keine wiederkehrende, klar unbeantwortete Suchabsicht vor. Es wurden keine unbelegten FAQ- oder Funktionsbehauptungen ergänzt.
+- Die Themenseiten verlinken bereits aufeinander. Der Renderer baut die verwandten Seiten automatisch ein; der SEO-Rauchtest prüft die internen Links. Ohne neue Inhalte waren keine Änderungen an Vorab-Rendering oder Sitemap erforderlich.
+
 ## Weitere sichtbare Ausschnitte
 
 - Länder: Deutschland 3 Klicks / 7 Impressionen / 42,86 % CTR / Position 3,14; USA 0 / 15 / 0 % / 3,13; Polen 0 / 1 / 0 % / 9,00.

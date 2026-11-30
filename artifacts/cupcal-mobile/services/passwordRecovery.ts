@@ -3,7 +3,7 @@ import type { KeyValueStorage } from './secureSessionStorage';
 
 type PasswordRecoveryAuth = Pick<
   SupabaseClient['auth'],
-  'exchangeCodeForSession' | 'setSession' | 'getSession' | 'updateUser'
+  'exchangeCodeForSession' | 'setSession' | 'getSession' | 'updateUser' | 'verifyOtp'
 >;
 
 export const PASSWORD_MIN_LENGTH = 6;
@@ -266,6 +266,38 @@ export function createPasswordRecovery(
       throw new Error('Dieser Link ist kein gültiger Wiederherstellungslink.');
     }
 
+    const { data: previousSessionData, error: previousSessionError } = await auth.getSession();
+    if (previousSessionError) throw previousSessionError;
+    const previousSession = previousSessionData.session;
+
+    async function resolveRecoverySession(
+      session: typeof previousSession,
+    ): Promise<typeof previousSession> {
+      if (session?.user?.id) return session;
+      const { data, error } = await auth.getSession();
+      if (error) throw error;
+      return data.session;
+    }
+
+    async function requireMatchingAccount(
+      recoveredSession: typeof previousSession,
+    ): Promise<void> {
+      const previousUserId = previousSession?.user?.id;
+      const recoveredUserId = recoveredSession?.user?.id;
+      if (!previousUserId || previousUserId === recoveredUserId) return;
+
+      if (previousSession.access_token && previousSession.refresh_token) {
+        const { error } = await auth.setSession({
+          access_token: previousSession.access_token,
+          refresh_token: previousSession.refresh_token,
+        });
+        if (error) throw error;
+      }
+      throw new Error(
+        'Dieser Wiederherstellungslink gehört zu einem anderen Konto. Bitte öffne den passenden Link.',
+      );
+    }
+
     if (code) {
       const flowId = getParameter('sb_flow_id') ?? getParameter('flow_id');
       const { data, error } = await auth.exchangeCodeForSession(
@@ -273,8 +305,25 @@ export function createPasswordRecovery(
         flowId ? { flowId } : undefined,
       );
       if (error) throw error;
+      const recoveredSession = await resolveRecoverySession(data?.session ?? null);
+      await requireMatchingAccount(recoveredSession);
       if (requestId === latestPasswordResetRequest) {
-        await setRecoverySession(true, data?.session?.user?.id);
+        await setRecoverySession(true, recoveredSession?.user?.id);
+      }
+      return true;
+    }
+
+    const tokenHash = getParameter('token_hash');
+    if (tokenHash && isRecoveryType) {
+      const { data, error } = await auth.verifyOtp({
+        token_hash: tokenHash,
+        type: 'recovery',
+      });
+      if (error) throw error;
+      const recoveredSession = await resolveRecoverySession(data?.session ?? null);
+      await requireMatchingAccount(recoveredSession);
+      if (requestId === latestPasswordResetRequest) {
+        await setRecoverySession(true, recoveredSession?.user?.id);
       }
       return true;
     }
@@ -290,8 +339,10 @@ export function createPasswordRecovery(
       refresh_token: refreshToken,
     });
     if (error) throw error;
+    const recoveredSession = await resolveRecoverySession(data?.session ?? null);
+    await requireMatchingAccount(recoveredSession);
     if (requestId === latestPasswordResetRequest) {
-      await setRecoverySession(true, data?.session?.user?.id);
+      await setRecoverySession(true, recoveredSession?.user?.id);
     }
     return true;
   }
@@ -364,6 +415,15 @@ export function createPasswordRecovery(
         if (!sessionResult.data.session) {
           await setRecoverySession(false);
           throw new Error('Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.');
+        }
+        if (
+          recoverySessionUserId
+          && sessionResult.data.session.user?.id !== recoverySessionUserId
+        ) {
+          await setRecoverySession(false);
+          throw new Error(
+            'Die Wiederherstellungssitzung gehört zu einem anderen Konto. Bitte öffne den passenden Link.',
+          );
         }
 
         let error: Awaited<ReturnType<PasswordRecoveryAuth['updateUser']>>['error'];

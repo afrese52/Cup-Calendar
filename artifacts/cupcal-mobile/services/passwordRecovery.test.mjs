@@ -21,6 +21,7 @@ function createAuth(overrides = {}) {
     setSession: async () => ({ error: null }),
     getSession: async () => ({ data: { session: validSession }, error: null }),
     updateUser: async () => ({ error: null }),
+    verifyOtp: async () => ({ data: { session: validSession }, error: null }),
     ...overrides,
   };
 }
@@ -111,14 +112,6 @@ async function runDisposablePasswordTest(
   if (testError) throw testError;
 }
 
-function assertDisposableRecoverySession(session, disposableUserId) {
-  assert.equal(
-    session?.user?.id,
-    disposableUserId,
-    'Der fremde oder nicht zuordenbare Recovery-Link wurde vor dem Passwortwechsel abgewiesen.',
-  );
-}
-
 test('stellt das Wegwerf-Passwort nach einem fehlgeschlagenen Grenzfall wieder her', async () => {
   const cleanup = [];
   const restorationStatuses = [];
@@ -203,42 +196,6 @@ test('meldet Wiederherstellungsfehler und schließt den Client trotz Abmeldefehl
     },
   );
   assert.equal(disposed, true);
-});
-
-test('weist fremde und nicht zuordenbare Recovery-Sitzungen vor jedem Update ab', async (t) => {
-  const cases = [
-    ['fremdes Konto', { user: { id: 'foreign-account' } }],
-    ['fehlende Konto-ID', { user: {} }],
-    ['fehlende Sitzung', null],
-  ];
-
-  for (const [name, session] of cases) {
-    await t.test(name, async () => {
-      const cleanup = [];
-      let updateCalls = 0;
-      const testClient = {
-        auth: {
-          signOut: async () => cleanup.push('signOut'),
-          dispose: async () => cleanup.push('dispose'),
-        },
-      };
-
-      await assert.rejects(
-        runDisposablePasswordTest({
-          testClient,
-          shouldRestorePassword: () => false,
-          restorePassword: async () => assert.fail('Das fremde Konto darf nicht wiederhergestellt werden.'),
-        }, async () => {
-          assertDisposableRecoverySession(session, 'disposable-account');
-          updateCalls += 1;
-        }),
-        /Fehlerdetails wurden aus Sicherheitsgründen ausgeblendet/i,
-      );
-
-      assert.equal(updateCalls, 0);
-      assert.deepEqual(cleanup, ['signOut', 'dispose']);
-    });
-  }
 });
 
 test('weist ungültige Wiederherstellungslinks ab und sperrt den Passwortwechsel', async () => {
@@ -690,6 +647,60 @@ test('verwirft nach einem Kontowechsel die Recovery-Freigabe des vorherigen Kont
   );
   assert.equal(updateCalled, false);
   assert.equal(recoveryStorage.values.size, 0);
+});
+
+test('weist einen Recovery-Link eines anderen angemeldeten Kontos ab', async () => {
+  const accountASession = {
+    ...validSession,
+    user: { id: 'account-a' },
+  };
+  const accountBSession = {
+    ...validSession,
+    access_token: 'account-b-access',
+    refresh_token: 'account-b-refresh',
+    user: { id: 'account-b' },
+  };
+  let currentSession = accountASession;
+  let updateCalls = 0;
+  let verifiedTokenHash;
+  const recovery = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: currentSession }, error: null }),
+    verifyOtp: async ({ token_hash, type }) => {
+      verifiedTokenHash = { token_hash, type };
+      currentSession = accountBSession;
+      return { data: { session: accountBSession }, error: null };
+    },
+    setSession: async () => {
+      currentSession = accountASession;
+      return { data: { session: accountASession }, error: null };
+    },
+    updateUser: async () => {
+      updateCalls += 1;
+      return { error: null };
+    },
+  }));
+
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(
+      'cupcal-android://auth/reset?type=recovery&token_hash=account-b-token',
+    ),
+    /Wiederherstellungslink gehört zu einem anderen Konto/i,
+  );
+  assert.deepEqual(verifiedTokenHash, {
+    token_hash: 'account-b-token',
+    type: 'recovery',
+  });
+  assert.equal(currentSession.user.id, 'account-a');
+  assert.equal(recovery.isPending(), false);
+
+  recovery.markRecoverySession(true, 'account-a');
+  currentSession = accountBSession;
+  await assert.rejects(
+    recovery.saveNewPassword('changed-password'),
+    /Wiederherstellungssitzung gehört zu einem anderen Konto/i,
+  );
+  assert.equal(updateCalls, 0);
+  assert.equal(recovery.isPending(), false);
 });
 
 test('weist den Passwortwechsel ohne gültige Wiederherstellungssitzung ab', async () => {
@@ -1744,7 +1755,7 @@ test(
 );
 
 test(
-  'weist einen fremden Recovery-Link vor dem Passwortwechsel ab',
+  'weist einen Recovery-Link von Konto B für Konto A ab und erhält beide Passwörter',
   { skip: !livePasswordRecoveryTestEnabled },
   async () => {
     const supabaseUrl = (
@@ -1756,15 +1767,19 @@ test(
       process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
       process.env.SUPABASE_PUBLISHABLE_KEY ??
       process.env.SUPABASE_ANON_KEY;
-    const foreignRecoveryLink =
+    const recoveryLinkForAccountB =
       process.env.CUPCAL_SUPABASE_FOREIGN_PASSWORD_RECOVERY_TEST_LINK?.trim();
-    const email = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim();
-    const initialPassword = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD;
+    const accountAEmail = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim();
+    const accountAPassword = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD;
+    const accountBEmail = process.env.CUPCAL_SUPABASE_FOREIGN_PASSWORD_TEST_EMAIL?.trim();
+    const accountBPassword = process.env.CUPCAL_SUPABASE_FOREIGN_PASSWORD_TEST_PASSWORD;
     const missingEnv = [
       !supabaseUrl && 'SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL',
-      !email && 'CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL',
-      !initialPassword && 'CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD',
-      !foreignRecoveryLink && 'CUPCAL_SUPABASE_FOREIGN_PASSWORD_RECOVERY_TEST_LINK',
+      !accountAEmail && 'CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL',
+      !accountAPassword && 'CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD',
+      !accountBEmail && 'CUPCAL_SUPABASE_FOREIGN_PASSWORD_TEST_EMAIL',
+      !accountBPassword && 'CUPCAL_SUPABASE_FOREIGN_PASSWORD_TEST_PASSWORD',
+      !recoveryLinkForAccountB && 'CUPCAL_SUPABASE_FOREIGN_PASSWORD_RECOVERY_TEST_LINK',
       !publishableKey?.trim() && 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY',
     ].filter(Boolean);
     assert.deepEqual(
@@ -1785,81 +1800,86 @@ test(
     );
     const auth = testClient.auth;
     const recovery = createPasswordRecovery(auth);
-    let disposableUserId = null;
+    let accountAUserId = null;
+    let accountBUserId = null;
+    let recoveredUserId = null;
     let passwordUpdateAttempts = 0;
-    let signOutCalls = 0;
-    let disposeCalls = 0;
 
-    const signOut = auth.signOut.bind(auth);
-    auth.signOut = async (...args) => {
-      signOutCalls += 1;
-      return signOut(...args);
+    const verifyOtp = auth.verifyOtp.bind(auth);
+    auth.verifyOtp = async (...args) => {
+      const result = await verifyOtp(...args);
+      recoveredUserId =
+        result.data?.session?.user?.id ?? result.data?.user?.id ?? null;
+      return result;
     };
-    const dispose = auth.dispose.bind(auth);
-    auth.dispose = (...args) => {
-      disposeCalls += 1;
-      return dispose(...args);
+    const exchangeCodeForSession = auth.exchangeCodeForSession.bind(auth);
+    auth.exchangeCodeForSession = async (...args) => {
+      const result = await exchangeCodeForSession(...args);
+      recoveredUserId = result.data?.session?.user?.id ?? null;
+      return result;
     };
     auth.updateUser = async () => {
       passwordUpdateAttempts += 1;
       throw new Error('Der Fremdlink-Live-Test blockiert Passwortänderungen.');
     };
 
-    await assert.rejects(
-      runDisposablePasswordTest({
-        testClient,
-        shouldRestorePassword: () => false,
-        restorePassword: async () => {
-          assert.fail('Der Fremdlink-Live-Test darf kein Passwort wiederherstellen.');
-        },
-      }, async () => {
-        const { data: signedIn, error: signInError } =
-          await auth.signInWithPassword({ email, password: initialPassword });
-        assert.ifError(signInError);
-        assert.equal(
-          signedIn.user?.user_metadata?.cupcal_disposable_password_test,
-          true,
-          'Das angemeldete Konto ist nicht als cupcal_disposable_password_test markiert. Verwende ausschließlich ein eigens dafür angelegtes Wegwerf-Konto.',
-        );
-        disposableUserId = signedIn.user.id;
-        await auth.signOut();
+    await runDisposablePasswordTest({
+      testClient,
+      shouldRestorePassword: () => false,
+    }, async () => {
+      const { data: signedInB, error: signInBError } =
+        await auth.signInWithPassword({ email: accountBEmail, password: accountBPassword });
+      assert.ifError(signInBError);
+      assert.equal(
+        signedInB.user?.user_metadata?.cupcal_disposable_password_test,
+        true,
+        'Konto B ist nicht als Wegwerf-Konto markiert.',
+      );
+      accountBUserId = signedInB.user.id;
+      await auth.signOut();
 
-        const parsedLink = new URL(foreignRecoveryLink);
-        const query = parsedLink.searchParams;
-        const fragment = new URLSearchParams(parsedLink.hash.replace(/^#/, ''));
-        const getParameter = (name) => query.get(name) ?? fragment.get(name);
-        const token = getParameter('token_hash') ?? getParameter('token');
-        const linkType = getParameter('type');
+      const { data: signedInA, error: signInAError } =
+        await auth.signInWithPassword({ email: accountAEmail, password: accountAPassword });
+      assert.ifError(signInAError);
+      assert.equal(
+        signedInA.user?.user_metadata?.cupcal_disposable_password_test,
+        true,
+        'Konto A ist nicht als Wegwerf-Konto markiert.',
+      );
+      accountAUserId = signedInA.user.id;
+      assert.notEqual(accountAUserId, accountBUserId, 'Die Wegwerf-Konten A und B müssen verschieden sein.');
 
-        if (token && linkType === 'recovery') {
-          const { error } = await auth.verifyOtp({
-            token_hash: token,
-            type: 'recovery',
-          });
-          assert.ifError(error);
-          recovery.markRecoverySession(true);
-        } else {
-          assert.equal(
-            await recovery.handlePasswordResetUrl(foreignRecoveryLink),
-            true,
-            'Der Fremdlink muss ein echter Supabase-Recovery-Link oder eine CupCal-Wiederherstellungsadresse mit Sitzungscode sein.',
-          );
-        }
+      const handlerError = await recovery.handlePasswordResetUrl(recoveryLinkForAccountB)
+        .then(() => null, (error) => error);
+      const saveError = await recovery.saveNewPassword('cupcal-foreign-link-blocked')
+        .then(() => null, (error) => error);
 
-        const { data: recoverySession, error: sessionError } = await auth.getSession();
-        assert.ifError(sessionError);
-        assert.ok(recoverySession.session, 'Der Recovery-Link hat keine Sitzung erzeugt.');
-        assertDisposableRecoverySession(recoverySession.session, disposableUserId);
-      }),
-      /fremde oder nicht zuordenbare Recovery-Link wurde vor dem Passwortwechsel abgewiesen/i,
-    );
+      await auth.signOut();
+      const { data: unchangedA, error: unchangedAError } =
+        await auth.signInWithPassword({ email: accountAEmail, password: accountAPassword });
+      assert.ifError(unchangedAError);
+      assert.equal(unchangedA.user?.id, accountAUserId);
+      await auth.signOut();
 
-    assert.equal(
-      passwordUpdateAttempts,
-      0,
-      'Der Live-Test darf keine Passwortänderung an das Konto des Fremdlinks senden.',
-    );
-    assert.equal(signOutCalls, 2, 'Der Testclient muss vor und nach der Ablehnung abgemeldet werden.');
-    assert.equal(disposeCalls, 1, 'Der Testclient muss nach der Ablehnung geschlossen werden.');
+      const { data: unchangedB, error: unchangedBError } =
+        await auth.signInWithPassword({ email: accountBEmail, password: accountBPassword });
+      assert.ifError(unchangedBError);
+      assert.equal(unchangedB.user?.id, accountBUserId);
+      await auth.signOut();
+
+      assert.equal(recoveredUserId, accountBUserId, 'Der verwendete Recovery-Link muss zu Konto B gehören.');
+      assert.notEqual(recoveredUserId, accountAUserId);
+      assert.match(
+        handlerError?.message ?? '',
+        /Wiederherstellungslink gehört zu einem anderen Konto/i,
+        'Der Recovery-Link von Konto B muss für die bestehende Sitzung von Konto A abgewiesen werden.',
+      );
+      assert.match(
+        saveError?.message ?? '',
+        /gültigen Wiederherstellungslink/i,
+        'Nach der Ablehnung darf keine Recovery-Sitzung für einen Passwortwechsel freigegeben sein.',
+      );
+      assert.equal(passwordUpdateAttempts, 0, 'Vor der Ablehnung darf kein Passwortupdate gesendet werden.');
+    });
   },
 );
