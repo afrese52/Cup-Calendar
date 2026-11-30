@@ -1091,6 +1091,98 @@ test("gleichzeitige RPC-Aufrufe ändern bestehende gemeinsame Favoriten getrennt
   });
 });
 
+test("gleichzeitige RPC-Aufrufe halten mehrere gemeinsame Termine pro Konto getrennt", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventIds = [
+      `parallel-shared-event-a-${randomUUID()}`,
+      `parallel-shared-event-b-${randomUUID()}`,
+    ];
+    const updatedAt = new Date(0).toISOString();
+    const sync = (account, eventId, isFavorite) => account.client.rpc(
+      "sync_user_event_bookmark",
+      {
+        p_event_id: eventId,
+        p_is_favorite: isFavorite,
+        p_updated_at: updatedAt,
+      },
+    );
+    const expectedRowOrder = (left, right) =>
+      left.event_id.localeCompare(right.event_id) ||
+      left.user_id.localeCompare(right.user_id);
+
+    const initialStates = [
+      { account: accountA, eventId: eventIds[0], isFavorite: false },
+      { account: accountB, eventId: eventIds[0], isFavorite: true },
+      { account: accountA, eventId: eventIds[1], isFavorite: true },
+      { account: accountB, eventId: eventIds[1], isFavorite: false },
+    ];
+    const initialResults = await Promise.all(
+      initialStates.map(({ account, eventId, isFavorite }) =>
+        sync(account, eventId, isFavorite),
+      ),
+    );
+    for (const result of initialResults) assert.ifError(result.error);
+
+    const expectedInitialRows = initialStates
+      .map(({ account, eventId, isFavorite }) => ({
+        user_id: account.id,
+        event_id: eventId,
+        is_favorite: isFavorite,
+        revision: 1,
+      }))
+      .sort(expectedRowOrder);
+    const beforeUpdates = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .in("event_id", eventIds)
+      .order("event_id")
+      .order("user_id");
+    assert.ifError(beforeUpdates.error);
+    assert.deepEqual(
+      beforeUpdates.data,
+      expectedInitialRows,
+      "Beide Konten müssen beide Termine mit getrennten Ausgangswerten gespeichert haben.",
+    );
+
+    const concurrentUpdates = [
+      { account: accountA, eventId: eventIds[0], isFavorite: true },
+      { account: accountB, eventId: eventIds[0], isFavorite: false },
+      { account: accountA, eventId: eventIds[1], isFavorite: false },
+      { account: accountB, eventId: eventIds[1], isFavorite: true },
+    ];
+    const updateResults = await Promise.all(
+      concurrentUpdates.map(({ account, eventId, isFavorite }) =>
+        sync(account, eventId, isFavorite),
+      ),
+    );
+    for (const result of updateResults) assert.ifError(result.error);
+
+    const expectedUpdatedRows = concurrentUpdates
+      .map(({ account, eventId, isFavorite }) => ({
+        user_id: account.id,
+        event_id: eventId,
+        is_favorite: isFavorite,
+        revision: 2,
+      }))
+      .sort(expectedRowOrder);
+    const afterUpdates = await admin
+      .from("user_event_bookmarks")
+      .select("user_id, event_id, is_favorite, revision")
+      .in("event_id", eventIds)
+      .order("event_id")
+      .order("user_id");
+    assert.ifError(afterUpdates.error);
+    assert.deepEqual(
+      afterUpdates.data,
+      expectedUpdatedRows,
+      "Jede Konto-Termin-Zeile muss ihren eigenen Status und ihre eigene Revision behalten.",
+    );
+  });
+});
+
 test("Kontolöschung entfernt bei mehreren gemeinsamen Terminen nur die eigenen Favoritenzeilen", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
