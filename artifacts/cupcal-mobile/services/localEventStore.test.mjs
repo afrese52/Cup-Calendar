@@ -383,3 +383,85 @@ test('rollt Terminänderungen und Cache-Metadaten bei fehlgeschlagener Speicheru
     database.close();
   }
 });
+
+test('serialisiert überlappende Speicherungen und hält Termin- und Cache-Zeitstempel zusammen', async () => {
+  const database = new DatabaseSync(':memory:');
+  let signalFirstDelete;
+  let releaseFirstDelete;
+  let pausedFirstDelete = false;
+  const firstDeleteStarted = new Promise((resolve) => {
+    signalFirstDelete = resolve;
+  });
+  const firstDeleteCanContinue = new Promise((resolve) => {
+    releaseFirstDelete = resolve;
+  });
+  const adapter = createSQLiteAdapter(database, {
+    async afterRunAsync(sql) {
+      if (!pausedFirstDelete && sql.trimStart().startsWith('DELETE FROM events')) {
+        pausedFirstDelete = true;
+        signalFirstDelete();
+        await firstDeleteCanContinue;
+      }
+    },
+  });
+  const store = createLocalEventStore(async () => adapter);
+  const makeEvent = (id, title) => {
+    const startTime = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString();
+    return {
+      id,
+      title,
+      description: `${title} Beschreibung`,
+      region: 'EU',
+      gameMode: 'Battle Royale',
+      gameRuleset: null,
+      tournamentSeries: null,
+      teamFormat: 'Duos',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      startTime,
+      endTime: new Date(Date.parse(startTime) + 3 * 60 * 60 * 1000).toISOString(),
+      featured: false,
+    };
+  };
+  const firstVersion = makeEvent('shared-event', 'Erste Version');
+  const secondVersion = makeEvent('shared-event', 'Zweite Version');
+  const firstOnly = makeEvent('first-only', 'Erster zusätzlicher Termin');
+  const secondOnly = makeEvent('second-only', 'Zweiter zusätzlicher Termin');
+
+  try {
+    const firstSave = store.saveEventsToCache([firstVersion, firstOnly]);
+    await firstDeleteStarted;
+    const secondSave = store.saveEventsToCache([secondVersion, secondOnly]);
+    releaseFirstDelete();
+
+    await Promise.all([firstSave, secondSave]);
+
+    const savedEvents = (await store.loadCachedEvents())
+      .sort((left, right) => left.id.localeCompare(right.id));
+    assert.deepEqual(
+      savedEvents.map(({ id, title }) => ({ id, title })),
+      [
+        { id: 'first-only', title: 'Erster zusätzlicher Termin' },
+        { id: 'second-only', title: 'Zweiter zusätzlicher Termin' },
+        { id: 'shared-event', title: 'Zweite Version' },
+      ],
+      'Beide atomar abgeschlossenen Speicherungen müssen vollständig erhalten bleiben; die spätere Version gewinnt bei gleicher ID.',
+    );
+
+    const metadata = database
+      .prepare('SELECT updated_at FROM cache_metadata WHERE id = 1')
+      .get();
+    const cachedTimestamps = database
+      .prepare('SELECT DISTINCT cached_at FROM events')
+      .all()
+      .map((row) => row.cached_at);
+    assert.deepEqual(
+      cachedTimestamps,
+      [metadata.updated_at],
+      'Alle erhaltenen Termine müssen denselben Zeitstempel wie die Cache-Metadaten tragen.',
+    );
+  } finally {
+    releaseFirstDelete();
+    database.close();
+  }
+});
