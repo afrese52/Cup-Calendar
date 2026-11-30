@@ -22,6 +22,8 @@ const projectDir = path.resolve(
 );
 const migrationsDir = path.join(projectDir, "supabase/migrations");
 const supabaseCliVersion = "3.1.0";
+const supabaseCliPostgresMajor =
+  process.env.SUPABASE_CLI_POSTGRES_MAJOR || "17";
 const accountId = "10000000-0000-0000-0000-000000000001";
 const preexistingAccountId = "20000000-0000-0000-0000-000000000002";
 const eventId = "supabase-cli-migration-test-event";
@@ -125,6 +127,11 @@ test(
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
     assert.ok(migrationFiles.length > 0, "Keine Supabase-Migrationen gefunden.");
+    assert.match(
+      supabaseCliPostgresMajor,
+      /^\d+$/,
+      "SUPABASE_CLI_POSTGRES_MAJOR muss eine PostgreSQL-Hauptversion sein.",
+    );
     const profileMigration = migrationFiles.find((file) =>
       /^0006_.*user_profiles\.sql$/.test(file),
     );
@@ -169,6 +176,7 @@ test(
         databasePort,
         shadowPort,
         apiPort,
+        postgresMajorVersion: supabaseCliPostgresMajor,
       });
 
       startAttempted = true;
@@ -229,6 +237,12 @@ test(
         );
         return result.stdout.trim();
       };
+
+      assert.equal(
+        psql("SELECT current_setting('server_version_num')::integer / 10000;"),
+        supabaseCliPostgresMajor,
+        `Der Supabase-CLI-Test muss PostgreSQL ${supabaseCliPostgresMajor} verwenden.`,
+      );
 
       assert.equal(
         psql(`
@@ -690,7 +704,7 @@ test(
         "Der Trigger muss Profile aus tatsächlichen auth.users-Einträgen erstellen.",
       );
       console.info(
-        `Supabase-CLI ${supabaseCliVersion}: ${migrationFiles.length} Migrationen in isolierter lokaler Datenbank geprüft.`,
+        `Supabase-CLI ${supabaseCliVersion} mit PostgreSQL ${supabaseCliPostgresMajor}: ${migrationFiles.length} Migrationen in isolierter lokaler Datenbank geprüft.`,
       );
     } finally {
       if (startAttempted) {
@@ -712,7 +726,7 @@ test(
 async function writeLocalConfig(
   supabaseDir,
   projectId,
-  { databasePort, shadowPort, apiPort },
+  { databasePort, shadowPort, apiPort, postgresMajorVersion },
 ) {
   await writeFile(
     path.join(supabaseDir, "config.toml"),
@@ -728,7 +742,7 @@ max_rows = 1000
 [db]
 port = ${databasePort}
 shadow_port = ${shadowPort}
-major_version = 17
+major_version = ${postgresMajorVersion}
 
 [db.migrations]
 enabled = true
