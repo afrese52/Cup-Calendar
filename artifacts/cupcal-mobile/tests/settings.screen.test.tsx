@@ -241,7 +241,7 @@ test('zeigt die Datenschutzerklärung und den öffentlichen Löschweg in den Ein
 });
 
 test.each(['ios', 'android'] as const)(
-  'fokussiert nach jedem Kontomoduswechsel die neue Überschrift auf %s',
+  'macht jeden Kontomoduswechsel auf %s ohne doppelte Ansage verständlich',
   async (platform) => {
     const originalPlatformOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
@@ -269,19 +269,30 @@ test.each(['ios', 'android'] as const)(
 
       for (const transition of transitions) {
         sendAccessibilityFocus.mockClear();
+        announceForAccessibility.mockClear();
         await transition.press();
 
-        await waitFor(() => {
-          expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1);
-        });
-        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
-        expect(focusEvent).toBe('focus');
-        expect((focusTarget as { props?: { testID?: string; children?: string; accessibilityRole?: string } })
-          .props).toMatchObject({
+        const heading = view.getByTestId('account-session-status');
+        expect(heading.props).toMatchObject({
           testID: 'account-session-status',
           children: transition.heading,
           accessibilityRole: 'header',
+          accessibilityLiveRegion: platform === 'android' ? 'polite' : 'none',
         });
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+        if (platform === 'ios') {
+          await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+          const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+          expect(focusEvent).toBe('focus');
+          expect((focusTarget as { props?: { testID?: string; children?: string; accessibilityRole?: string } })
+            .props).toMatchObject({
+            testID: 'account-session-status',
+            children: transition.heading,
+            accessibilityRole: 'header',
+          });
+        } else {
+          expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+        }
       }
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
@@ -1592,16 +1603,28 @@ test.each(['ios', 'android'] as const)(
       expect(backButton.props.accessibilityState?.disabled).not.toBe(true);
 
       sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
       await fireEvent.press(backButton);
       expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
-      await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
-      const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
-      expect(focusEvent).toBe('focus');
-      expect((focusTarget as { props?: { children?: string; testID?: string } }).props)
-        .toMatchObject({
-          children: 'Bei CupCal anmelden',
-          testID: 'account-session-status',
-        });
+      expect(view.getByTestId('account-session-status').props).toMatchObject({
+        children: 'Bei CupCal anmelden',
+        testID: 'account-session-status',
+        accessibilityRole: 'header',
+        accessibilityLiveRegion: platform === 'android' ? 'polite' : 'none',
+      });
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+        expect(focusEvent).toBe('focus');
+        expect((focusTarget as { props?: { children?: string; testID?: string } }).props)
+          .toMatchObject({
+            children: 'Bei CupCal anmelden',
+            testID: 'account-session-status',
+          });
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      }
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }

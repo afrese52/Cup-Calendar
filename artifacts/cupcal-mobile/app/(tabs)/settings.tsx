@@ -296,7 +296,7 @@ export default function SettingsScreen() {
     if (previousAuthModeRef.current === authMode) return;
     previousAuthModeRef.current = authMode;
 
-    if (Platform.OS === 'web' || !accountFocusRef.current) return;
+    if (Platform.OS === 'web' || Platform.OS === 'android' || !accountFocusRef.current) return;
     AccessibilityInfo.sendAccessibilityEvent(accountFocusRef.current, 'focus');
   }, [authMode]);
 
