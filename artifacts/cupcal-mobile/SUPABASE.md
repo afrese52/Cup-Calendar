@@ -183,13 +183,12 @@ Die Supabase-Tests bestätigen zusätzlich: Wenn nach einer simulierten
 Wiederherstellung der geschützte Gerätespeicher leer ist, gibt `getSession()`
 keine Sitzung zurück und keinen Fehler aus.
 
-**Noch offen:** In dieser Umgebung stehen keine iPhones oder Android-Geräte für
-Backup-/Wiederherstellungsversuche zur Verfügung. Die Tabelle enthält daher
-Plattformverhalten aus der Expo-/Apple-Dokumentation und automatisierte
-Adaptertests, keine bestätigten Hardware-Ergebnisse. Vor einer Aussage, dass
-die Fälle praktisch auf Geräten bestanden wurden, sind die Zeilen auf echten
-Geräten zu testen. Besonders die iOS-Neuinstallation auf demselben Gerät ist
-wegen der nicht garantierten Keychain-Aufbewahrung zu prüfen.
+**Ergebnisstand:** Eine iOS-Prüfung auf echter Hardware wurde auf Wunsch nicht
+durchgeführt und ist für diesen Abschluss nicht erforderlich. Die Tabelle
+kennzeichnet die Fälle daher weiterhin als nicht auf echter Hardware geprüft.
+Die erwarteten Ergebnisse beruhen auf der Plattformkonfiguration, der
+Expo-/Apple-Dokumentation und automatisierten Adaptertests; besonders die
+Aufbewahrung der Keychain nach einer Neuinstallation ist nicht garantiert.
 
 Dokumentation:
 
