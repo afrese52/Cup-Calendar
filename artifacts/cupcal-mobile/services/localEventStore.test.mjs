@@ -6,7 +6,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createLocalEventStore } from './localEventStoreCore.ts';
 
-function createSQLiteAdapter(database) {
+function createSQLiteAdapter(database, { afterRunAsync } = {}) {
   const bindings = (params) => params === undefined
     ? []
     : Array.isArray(params) ? params : [params];
@@ -22,7 +22,9 @@ function createSQLiteAdapter(database) {
       return database.prepare(sql).get(...bindings(params));
     },
     async runAsync(sql, params) {
-      return database.prepare(sql).run(...bindings(params));
+      const result = database.prepare(sql).run(...bindings(params));
+      await afterRunAsync?.(sql, params);
+      return result;
     },
     async withTransactionAsync(callback) {
       database.exec('BEGIN');
@@ -274,3 +276,81 @@ for (const existingColumn of ['game_ruleset', 'tournament_series']) {
     }
   });
 }
+
+test('rollt Terminänderungen und Cache-Metadaten bei fehlgeschlagener Speicherung zurück', async () => {
+  const { database, futureStart, futureEnd } = createLegacyDatabase();
+  let failAfterCacheMetadataWrite = false;
+  const adapter = createSQLiteAdapter(database, {
+    afterRunAsync(sql) {
+      if (
+        failAfterCacheMetadataWrite
+        && sql.trimStart().startsWith('INSERT INTO cache_metadata')
+      ) {
+        failAfterCacheMetadataWrite = false;
+        throw new Error('Simulierter Fehler nach dem Schreiben der Cache-Metadaten');
+      }
+    },
+  });
+  const store = createLocalEventStore(async () => adapter);
+
+  const preservedEvent = {
+    id: 'legacy-event',
+    title: 'Alter Offline-Termin',
+    description: 'Vor der abgebrochenen Speicherung unverändert',
+    region: 'EU',
+    gameMode: 'Battle Royale',
+    gameRuleset: null,
+    tournamentSeries: null,
+    teamFormat: 'Duos',
+    tournamentType: 'FNCS',
+    category: 'Turnier',
+    startTime: futureStart,
+    endTime: futureEnd,
+    featured: true,
+  };
+  const changedEvent = {
+    ...preservedEvent,
+    title: 'Nicht gespeicherte Änderung',
+    description: 'Darf nach dem Rollback nicht sichtbar bleiben',
+  };
+  const newEvent = {
+    ...preservedEvent,
+    id: 'new-event',
+    title: 'Nicht gespeicherter neuer Termin',
+  };
+
+  try {
+    await store.loadCachedEvents();
+    await store.saveEventsToCache([preservedEvent]);
+    const eventsBefore = database.prepare('SELECT * FROM events ORDER BY id').all();
+    const metadataBefore = database.prepare('SELECT * FROM cache_metadata WHERE id = 1').get();
+
+    while (Date.now() <= metadataBefore.updated_at) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    failAfterCacheMetadataWrite = true;
+
+    await assert.rejects(
+      store.saveEventsToCache([changedEvent, newEvent]),
+      /Simulierter Fehler nach dem Schreiben der Cache-Metadaten/,
+    );
+
+    assert.deepEqual(
+      database.prepare('SELECT * FROM events ORDER BY id').all(),
+      eventsBefore,
+      'Vorhandene Terminzeilen müssen unverändert bleiben und der neue Termin darf nicht erscheinen.',
+    );
+    assert.deepEqual(
+      database.prepare('SELECT * FROM cache_metadata WHERE id = 1').get(),
+      metadataBefore,
+      'Die Cache-Metadaten müssen trotz bereits ausgeführtem Upsert zurückgerollt werden.',
+    );
+    assert.deepEqual(
+      await store.loadCachedEvents(),
+      [preservedEvent],
+      'Der vorherige Offline-Termin muss nach dem Rollback weiterhin vollständig lesbar sein.',
+    );
+  } finally {
+    database.close();
+  }
+});
