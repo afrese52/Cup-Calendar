@@ -443,9 +443,28 @@ function extractEventAnchors(html, sourceUrl, timeZone, region) {
     const closingAnchorPattern = /<\/a\s*>/ig;
     closingAnchorPattern.lastIndex = tokenEnd;
     const closingAnchor = closingAnchorPattern.exec(html);
-    if (!closingAnchor) {
-      issues.push({ anchorId: attributes.id, errors: ["Der Turnierlink ist nicht geschlossen."] });
-      break;
+    const nextScheduleAnchorPattern = /<\s*a\b[^>]*>/ig;
+    nextScheduleAnchorPattern.lastIndex = tokenEnd;
+    let nextScheduleAnchor = null;
+    while (true) {
+      const candidate = nextScheduleAnchorPattern.exec(html);
+      if (!candidate || (closingAnchor && candidate.index >= closingAnchor.index)) break;
+      if (parseAttributes(candidate[0]).id?.startsWith("schedule-event-link-")) {
+        nextScheduleAnchor = candidate;
+        break;
+      }
+    }
+    if (!closingAnchor || nextScheduleAnchor) {
+      const title = nextScheduleAnchor
+        ? htmlFragmentToText(html.slice(tokenEnd, nextScheduleAnchor.index))
+        : "";
+      issues.push({
+        anchorId: attributes.id,
+        ...(title ? { title } : {}),
+        errors: ["Der Turnierlink ist nicht geschlossen."],
+      });
+      cursor = nextScheduleAnchor?.index ?? tokenEnd;
+      continue;
     }
 
     const title = htmlFragmentToText(html.slice(tokenEnd, closingAnchor.index));

@@ -610,6 +610,78 @@ test("alle Supabase-Migrationen laufen auf einer frischen Datenbank durch", asyn
   `);
 
   psql(`
+    SET ROLE service_role;
+    DO $tournament_type_constraint$
+    DECLARE
+      allowed_type TEXT;
+      rejected_type TEXT;
+      allowed_index INTEGER := 0;
+      rejected_index INTEGER := 0;
+    BEGIN
+      FOREACH allowed_type IN ARRAY ARRAY['FNCS', 'Cash Cup', 'Ranked Cup', 'Community'] LOOP
+        allowed_index := allowed_index + 1;
+        INSERT INTO public.fortnite_events (
+          id, title, region, game_mode, team_format, tournament_type,
+          category, start_time, end_time
+        ) VALUES (
+          'fresh-type-valid-' || allowed_index,
+          'Direkttest gültig ' || allowed_type,
+          'EU', 'Battle Royale', 'Solo', allowed_type, 'Turnier',
+          '2026-12-01 18:00:00+00', '2026-12-01 20:00:00+00'
+        );
+      END LOOP;
+
+      FOREACH rejected_type IN ARRAY ARRAY['fncs', 'Unbekannte Turnierart'] LOOP
+        rejected_index := rejected_index + 1;
+        BEGIN
+          INSERT INTO public.fortnite_events (
+            id, title, region, game_mode, team_format, tournament_type,
+            category, start_time, end_time
+          ) VALUES (
+            'fresh-type-invalid-' || rejected_index,
+            'Direkttest ungültig ' || rejected_type,
+            'EU', 'Battle Royale', 'Solo', rejected_type, 'Turnier',
+            '2026-12-01 18:00:00+00', '2026-12-01 20:00:00+00'
+          );
+          RAISE EXCEPTION 'Die Datenbank hat den ungültigen Turniertyp akzeptiert: %', rejected_type;
+        EXCEPTION
+          WHEN check_violation THEN NULL;
+        END;
+      END LOOP;
+
+      BEGIN
+        UPDATE public.fortnite_events
+        SET tournament_type = 'Unbekannte Turnierart'
+        WHERE id = 'fresh-type-valid-1';
+        RAISE EXCEPTION 'Die Datenbank hat eine ungültige Turnierart beim Aktualisieren akzeptiert';
+      EXCEPTION
+        WHEN check_violation THEN NULL;
+      END;
+    END
+    $tournament_type_constraint$;
+    RESET ROLE;
+  `);
+
+  assert.equal(
+    psql(`
+      SELECT string_agg(DISTINCT tournament_type, '|' ORDER BY tournament_type)
+      FROM public.fortnite_events
+      WHERE id LIKE 'fresh-type-valid-%';
+    `),
+    "Cash Cup|Community|FNCS|Ranked Cup",
+    "Direkte Datenbankschreibzugriffe müssen alle vier erlaubten Turnierarten annehmen.",
+  );
+  assert.equal(
+    psql(`
+      SELECT count(*)::text
+      FROM public.fortnite_events
+      WHERE id LIKE 'fresh-type-invalid-%';
+    `),
+    "0",
+    "Direkte Datenbankschreibzugriffe müssen ungültige Turnierarten durch die CHECK-Einschränkung ablehnen.",
+  );
+
+  psql(`
     INSERT INTO public.fortnite_events (
       id, title, region, game_mode, team_format, tournament_type,
       category, start_time, end_time

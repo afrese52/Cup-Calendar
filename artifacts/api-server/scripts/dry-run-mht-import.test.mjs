@@ -115,6 +115,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
   );
   const previousRequire = globalThis.require;
   const databaseOperations = [];
+  const importRpcRequests = [];
   let failExistingEventsQuery = false;
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
@@ -155,6 +156,19 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
         method: request.method,
         path: request.url,
       });
+      if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+        const chunks = [];
+        request.on("data", (chunk) => chunks.push(chunk));
+        request.on("end", () => {
+          const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          importRpcRequests.push(payload);
+          response.end(JSON.stringify({
+            inserted_count: payload.p_events.length,
+            updated_count: 0,
+          }));
+        });
+        return;
+      }
       if (request.url.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
         if (failExistingEventsQuery) {
           response.statusCode = 500;
@@ -213,6 +227,10 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     }).format(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
     const html = `
       <html><body><h2>${eventDate}</h2>
+        <a id="schedule-event-link-preview-unclosed"
+          href="not a valid event link"
+          aria-label="18:00–19:00 Uhr - Battle Royale Duos Cash Cup">
+          <span>Battle Royale Duos Cash Cup mit fehlerhaftem Link</span>
         <a id="schedule-event-link-preview-age"
           href="/competitive/events/PreviewAgeCup?round=PreviewAgeRound"
           aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
@@ -269,12 +287,16 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     const fresh = await preview(freshDate);
     const freshSnapshot = Date.parse(fresh.result.snapshotAt);
     assert.equal(fresh.result.isSnapshotStale, false);
-    assert.equal(fresh.result.cardCount, 6);
+    assert.equal(fresh.result.cardCount, 7);
     assert.equal(fresh.result.importableCount, 1);
     assert.equal(fresh.result.events.length, 1);
     assert.equal(fresh.result.events[0].id, "epic:PreviewAgeCup:PreviewAgeRound");
-    assert.equal(fresh.result.invalidCount, 5);
+    assert.equal(fresh.result.invalidCount, 6);
     assert.deepEqual(fresh.result.issues, [{
+      id: null,
+      title: "Battle Royale Duos Cash Cup mit fehlerhaftem Link",
+      errors: ["Der Turnierlink ist nicht geschlossen."],
+    }, {
       id: "epic:PreviewAgeCup:PreviewAgeRound",
       title: "Battle Royale Solo Cash Cup – doppelte Karte",
       errors: ["Doppelte Event-/Rundenkennung."],
@@ -418,6 +440,33 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       error: "Die Anmeldung kann gerade nicht geprüft werden.",
     });
     assert.notEqual(importAccessUnavailableResult.authorized, true);
+
+    const importResponse = await fetch(`${apiUrl}/api/v1/admin/events/import`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-admin-preview-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: makeMht(html, { date: freshDate }),
+    });
+    const importResult = await importResponse.json();
+    assert.equal(importResponse.status, 200, JSON.stringify(importResult));
+    assert.equal(importResult.importedCount, 1);
+    assert.equal(importResult.skippedInvalidCount, 6);
+    assert.equal(importRpcRequests.length, 1);
+    assert.equal(importRpcRequests[0].p_events.length, 1);
+    assert.deepEqual(
+      importRpcRequests[0].p_events.map((event) => event.id),
+      ["epic:PreviewAgeCup:PreviewAgeRound"],
+      "Der Import übernimmt gültige Termine, aber keine fehlerhaften Karten.",
+    );
+    assert.equal(
+      importRpcRequests[0].p_history.skipped_cards.some(
+        (card) => card.title === "Battle Royale Duos Cash Cup mit fehlerhaftem Link",
+      ),
+      true,
+      "Die fehlerhafte Karte wird im Importprotokoll als übersprungen festgehalten.",
+    );
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
@@ -999,6 +1048,32 @@ test("meldet unvollständige Karten, statt sie als importierbar auszugeben", () 
   assert.equal(result.validCount, 0);
   assert.equal(result.invalidCount, 1);
   assert.match(result.issues[0].errors.join(" "), /Start- und Endzeit fehlt/);
+});
+
+test("überspringt einen nicht geschlossenen Eventlink und liest die folgende gültige Karte", () => {
+  const html = `
+    <html><body>
+      <h2>10. November 2026</h2>
+      <a id="schedule-event-link-unclosed" href="/invalid"
+        aria-label="18:00–19:00 Uhr - Battle Royale Duos Cash Cup">
+        <span>Battle Royale Duos Cash Cup mit fehlerhaftem Link</span>
+      <a id="schedule-event-link-after-unclosed"
+        href="/competitive/events/FollowingCup?round=FollowingRound"
+        aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">
+        <span>Battle Royale Solo Cash Cup</span>
+      </a>
+    </body></html>`;
+  const result = parseMhtSchedule(makeMht(html));
+
+  assert.equal(result.cardCount, 2);
+  assert.equal(result.validCount, 1);
+  assert.equal(result.invalidCount, 1);
+  assert.deepEqual(result.events.map(({ id }) => id), ["epic:FollowingCup:FollowingRound"]);
+  assert.deepEqual(result.issues, [{
+    anchorId: "schedule-event-link-unclosed",
+    title: "Battle Royale Duos Cash Cup mit fehlerhaftem Link",
+    errors: ["Der Turnierlink ist nicht geschlossen."],
+  }]);
 });
 
 test("weist eine ungültige Region zurück", () => {
