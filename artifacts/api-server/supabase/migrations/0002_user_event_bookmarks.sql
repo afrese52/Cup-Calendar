@@ -56,6 +56,7 @@ ALTER TABLE public.user_event_bookmarks
 
 ALTER TABLE public.user_event_bookmarks ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.user_event_bookmarks FROM PUBLIC, anon, authenticated;
+REVOKE DELETE ON TABLE public.user_event_bookmarks FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.user_event_bookmarks TO authenticated;
 
 DROP POLICY IF EXISTS "Users read own bookmarks" ON public.user_event_bookmarks;

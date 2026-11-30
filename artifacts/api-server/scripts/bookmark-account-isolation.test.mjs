@@ -360,21 +360,6 @@ test("Supabase verweigert angemeldeten Konten direkte Favoritenlöschungen", asy
     const eventA = `direct-delete-a-${randomUUID()}`;
     const eventB = `direct-delete-b-${randomUUID()}`;
 
-    const [insertA, insertB] = await Promise.all([
-      accountA.client.from("user_event_bookmarks").insert({
-        user_id: accountA.id,
-        event_id: eventA,
-        is_favorite: true,
-      }),
-      accountB.client.from("user_event_bookmarks").insert({
-        user_id: accountB.id,
-        event_id: eventB,
-        is_favorite: false,
-      }),
-    ]);
-    assert.ifError(insertA.error);
-    assert.ifError(insertB.error);
-
     const [revisionA, revisionB] = await Promise.all([
       accountA.client.rpc("sync_user_event_bookmark", {
         p_event_id: eventA,

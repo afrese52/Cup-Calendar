@@ -137,6 +137,13 @@ test(
       deleteIdentityMigrationIndex > profileMigrationIndex,
       "Migration 0015 für sichere Löschmeldungen wurde nicht gefunden.",
     );
+    const bookmarkDeleteMigrationIndex = migrationFiles.findIndex((file) =>
+      /^0018_.*revoke_user_event_bookmark_delete\.sql$/.test(file),
+    );
+    assert.ok(
+      bookmarkDeleteMigrationIndex > deleteIdentityMigrationIndex,
+      "Die nachträgliche Sperre direkter Favoritenlöschungen wurde nicht gefunden.",
+    );
 
     const workDir = await mkdtemp(
       path.join(os.tmpdir(), "cupcal-supabase-cli-migrations-"),
@@ -346,6 +353,42 @@ test(
         `),
         "t",
         "Migration 0015 muss bestehende Favoriten in der Replica Identity nachrüsten.",
+      );
+
+      psql(`
+        GRANT DELETE ON TABLE public.user_event_bookmarks TO authenticated;
+      `);
+      assert.equal(
+        psql(`
+          SELECT has_table_privilege(
+            'authenticated',
+            'public.user_event_bookmarks',
+            'DELETE'
+          );
+        `),
+        "t",
+        "Der Upgrade-Test muss einen bestehenden DELETE-Zugriff simulieren.",
+      );
+
+      await Promise.all(
+        migrationFiles
+          .slice(deleteIdentityMigrationIndex + 1, bookmarkDeleteMigrationIndex + 1)
+          .map((file) =>
+            copyFile(path.join(migrationsDir, file), path.join(migrationTarget, file)),
+          ),
+      );
+      runSupabase(workDir, "migration", "up", "--local");
+
+      assert.equal(
+        psql(`
+          SELECT NOT has_table_privilege(
+            'authenticated',
+            'public.user_event_bookmarks',
+            'DELETE'
+          );
+        `),
+        "t",
+        "Die neue Migration muss den bestehenden direkten DELETE-Zugriff entziehen.",
       );
 
       psql(`
