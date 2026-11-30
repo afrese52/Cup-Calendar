@@ -16,6 +16,7 @@ import { parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
 import {
   buildMhtEventUpsertRows,
   EventMetadataMigrationRequiredError,
+  MhtImportDuplicateEventError,
   MhtImportTransactionError,
   commitMhtImport,
   getMhtEventChanges,
@@ -2755,6 +2756,29 @@ test("writes approved rows with conflict handling and never performs deletion", 
 
   assert.deepEqual(call.options, { onConflict: "id", defaultToNull: false });
   assert.equal(call.rows.length, 1);
+});
+
+test("rejects duplicate event ids before calling the Supabase upsert", async () => {
+  let upsertCalls = 0;
+  const admin = {
+    from() {
+      return {
+        async upsert() {
+          upsertCalls += 1;
+          return { error: null };
+        },
+      };
+    },
+  };
+
+  await assert.rejects(
+    upsertMhtEvents([
+      event(),
+      event({ title: "Zweite Karte mit derselben Kennung" }),
+    ], admin),
+    MhtImportDuplicateEventError,
+  );
+  assert.equal(upsertCalls, 0, "Doppelte Kennungen dürfen den Datenbank-Upsert nicht erreichen.");
 });
 
 test("hides database error details from the caller", async () => {

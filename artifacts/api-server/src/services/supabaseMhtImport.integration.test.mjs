@@ -7,7 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import test from "node:test";
-import { commitMhtImport, upsertMhtEvents } from "./supabase.ts";
+import {
+  commitMhtImport,
+  MhtImportDuplicateEventError,
+  upsertMhtEvents,
+} from "./supabase.ts";
 
 const { Client, Pool } = pg;
 const projectDir = path.resolve(
@@ -397,6 +401,61 @@ test("wiederholter MHT-Import aktualisiert den Termin und erhält Favorit und Ad
       inserted_count: 1,
       skipped_cards: [],
     }], "Der Datenbankaufruf muss Termin und Historie gemeinsam schreiben.");
+
+    const duplicateSourceHint = "duplicate-event-keys";
+    const duplicateHistoryCountBefore = await pool.query(
+      "SELECT count(*)::integer AS count FROM public.admin_import_history",
+    );
+    const duplicateExistingRowBefore = await pool.query(
+      `SELECT id, title, start_time::text AS start_time
+       FROM public.fortnite_events
+       WHERE id = $1`,
+      [atomicEvent.id],
+    );
+    const duplicateNewId = "epic:cup:duplicate-import-must-not-write";
+    await assert.rejects(
+      commitMhtImport([
+        { ...atomicEvent, title: "Erster doppelter Termin" },
+        { ...atomicEvent, title: "Zweiter doppelter Termin" },
+        { ...atomicEvent, id: duplicateNewId, title: "Darf nicht teilweise eingefügt werden" },
+      ], {
+        ...history,
+        sourceHint: duplicateSourceHint,
+      }, atomicAdmin),
+      (error) => error instanceof MhtImportDuplicateEventError
+        && /dieselbe Event-\/Rundenkennung mehrfach/.test(error.message),
+      "Doppelte Event-/Rundenkennungen müssen vor dem PostgreSQL-Aufruf klar abgelehnt werden.",
+    );
+    assert.equal(
+      atomicAdmin.lastError,
+      undefined,
+      "Die doppelte Kennung muss vor dem Aufruf der atomaren Datenbankfunktion erkannt werden.",
+    );
+    const duplicateEventsAfter = await pool.query(
+      `SELECT id, title, start_time::text AS start_time
+       FROM public.fortnite_events
+       WHERE id = ANY($1::text[])
+       ORDER BY id`,
+      [[atomicEvent.id, duplicateNewId]],
+    );
+    assert.deepEqual(
+      duplicateEventsAfter.rows,
+      duplicateExistingRowBefore.rows,
+      "Eine doppelte Kennung darf weder bestehende Termine ändern noch andere Termine teilweise einfügen.",
+    );
+    const duplicateHistoryCountAfter = await pool.query(
+      "SELECT count(*)::integer AS count FROM public.admin_import_history",
+    );
+    assert.equal(
+      duplicateHistoryCountAfter.rows[0].count,
+      duplicateHistoryCountBefore.rows[0].count,
+      "Eine abgelehnte Datei darf keinen Historieneintrag hinterlassen.",
+    );
+    const duplicateHistory = await pool.query(
+      "SELECT id FROM public.admin_import_history WHERE source_hint = $1",
+      [duplicateSourceHint],
+    );
+    assert.deepEqual(duplicateHistory.rows, []);
 
     const mixedExistingEvents = [
       {
