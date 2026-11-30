@@ -395,6 +395,41 @@ test('entfernt nur bestätigte Turniere aus der Warteschlange', async () => {
   assert.equal(finalConfirmation.pendingCount, 0);
 });
 
+test('stellt mehrere aktuelle Änderungen nach erneutem Laden des Speichers wieder her', async () => {
+  await setBookmarksFavorite('konto-a', ['turnier-neu'], true);
+  const firstFavorite = (await prepareBookmarksForSync('konto-a'))['turnier-neu'];
+  await setBookmarksFavorite('konto-a', ['turnier-neu'], false);
+  await setBookmarksFavorite('konto-a', ['turnier-neu'], true);
+
+  await setBookmarksFavorite('konto-a', ['turnier-entfernt'], true);
+  await setBookmarksFavorite('konto-a', ['turnier-entfernt'], false);
+  await setBookmarksFavorite('konto-a', ['turnier-weiterhin'], true);
+
+  const beforeRestart = JSON.parse(localStorage.getItem('cupcal.bookmarks.v2'));
+  assert.ok(
+    Date.parse(beforeRestart.accounts['konto-a'].pending['turnier-neu'].updatedAt) >
+      Date.parse(firstFavorite.updatedAt),
+  );
+
+  const reloadedStore = await import('./localBookmarkStore.ts?multiple-pending-after-restart');
+  const restoredPending = await reloadedStore.prepareBookmarksForSync('konto-a');
+
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(restoredPending).map(([eventId, change]) => [eventId, change.isFavorite]),
+    ),
+    {
+      'turnier-neu': true,
+      'turnier-entfernt': false,
+      'turnier-weiterhin': true,
+    },
+  );
+  assert.deepEqual(await reloadedStore.loadBookmarksForUser('konto-a'), [
+    'turnier-neu',
+    'turnier-weiterhin',
+  ]);
+});
+
 test('hält Favoriten und ausstehende Änderungen pro Konto getrennt', async () => {
   await setBookmarksFavorite('konto-a', ['nur-a'], true);
   await setBookmarksFavorite('konto-b', ['nur-b'], true);

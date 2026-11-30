@@ -1995,6 +1995,78 @@ test('räumt Favoriten-Listener und Intervall nach Abmeldung auf', async () => {
   expect(appStateSpy).toHaveBeenCalledWith('change', expect.any(Function));
 });
 
+test('sendet gespeicherte neueste Favoritenänderungen direkt nach einem Neustart', async () => {
+  AppState.currentState = 'active';
+  const pending = new Map([
+    ['turnier-neu', { isFavorite: true, updatedAt: '2026-01-02T00:00:00.000Z' }],
+    ['turnier-entfernt', { isFavorite: false, updatedAt: '2026-01-03T00:00:00.000Z' }],
+    ['turnier-weiterhin', { isFavorite: true, updatedAt: '2026-01-04T00:00:00.000Z' }],
+  ]);
+  const remote = new Map<string, boolean>([
+    ['turnier-neu', false],
+    ['turnier-entfernt', true],
+    ['turnier-weiterhin', false],
+  ]);
+
+  bookmarkStore.loadBookmarksForUser.mockImplementation(async (userId: string | null) =>
+    userId === 'konto-a' ? ['turnier-neu', 'turnier-weiterhin'] : [],
+  );
+  bookmarkStore.prepareBookmarksForSync.mockImplementation(async () =>
+    Object.fromEntries([...pending.entries()].map(([eventId, change]) => [eventId, { ...change }])),
+  );
+  bookmarkStore.reconcileBookmarks.mockImplementation(async (
+    _userId: string,
+    remoteBookmarks: RemoteBookmark[],
+  ) => {
+    const remoteById = new Map(remoteBookmarks.map((bookmark) => [bookmark.event_id, bookmark]));
+    for (const [eventId, change] of pending) {
+      if (remoteById.get(eventId)?.is_favorite === change.isFavorite) pending.delete(eventId);
+    }
+    const eventIds = new Set(
+      remoteBookmarks.filter((bookmark) => bookmark.is_favorite).map((bookmark) => bookmark.event_id),
+    );
+    for (const [eventId, change] of pending) {
+      if (change.isFavorite) eventIds.add(eventId);
+      else eventIds.delete(eventId);
+    }
+    return { eventIds: [...eventIds], pendingCount: pending.size };
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    [...remote.entries()].map(([event_id, is_favorite], revision) => ({
+      event_id,
+      is_favorite,
+      updated_at: '2026-01-04T00:00:00.000Z',
+      revision,
+    })),
+  );
+  mockedSupabase.saveRemoteBookmark.mockImplementation(async (
+    eventId: string,
+    change: { isFavorite: boolean },
+  ) => {
+    remote.set(eventId, change.isFavorite);
+  });
+
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  expect(mockedSupabase.saveRemoteBookmark.mock.calls.map(([eventId, change]) => [
+    eventId,
+    change.isFavorite,
+  ])).toEqual([
+    ['turnier-neu', true],
+    ['turnier-entfernt', false],
+    ['turnier-weiterhin', true],
+  ]);
+  expect([...remote.entries()]).toEqual([
+    ['turnier-neu', true],
+    ['turnier-entfernt', false],
+    ['turnier-weiterhin', true],
+  ]);
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu,turnier-weiterhin');
+  expect(pending.size).toBe(0);
+});
+
 test('synchronisiert die neueste lokale Änderung nach Abschluss eines laufenden Schreibens', async () => {
   const firstWrite = deferred<void>();
   let remoteFavorite = false;
