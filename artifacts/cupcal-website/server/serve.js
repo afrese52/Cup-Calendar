@@ -10,6 +10,7 @@ const gzipAsync = promisify(gzip);
 const publicRoot = resolve(fileURLToPath(new URL('../dist/public/', import.meta.url)));
 const MINIMUM_COMPRESS_BYTES = 512;
 const NOT_ACCEPTABLE_BODY = 'Not Acceptable';
+const NOT_FOUND_BODY = 'Not Found';
 const COMPRESSION_WARNING_THRESHOLD = 5;
 const COMPRESSION_WARNING_WINDOW_MS = 60_000;
 const bodyCache = new Map();
@@ -148,6 +149,14 @@ function cacheControlFor(pathname, isHtml) {
   return 'public, max-age=3600';
 }
 
+function sendNotFound(response, method) {
+  response.writeHead(404, {
+    'content-type': 'text/plain; charset=utf-8',
+    'content-length': Buffer.byteLength(NOT_FOUND_BODY),
+  });
+  response.end(method === 'HEAD' ? undefined : NOT_FOUND_BODY);
+}
+
 export function createStaticServer({
   root = publicRoot,
   basePath = process.env.BASE_PATH || '/',
@@ -270,8 +279,7 @@ export function createStaticServer({
 
       if (!original) {
         if (extname(pathname) || pathname.startsWith('/assets/')) {
-          response.writeHead(404);
-          response.end('Not Found');
+          sendNotFound(response, request.method);
           return;
         }
 
@@ -280,8 +288,7 @@ export function createStaticServer({
         try {
           original = await readFile(filePath);
         } catch {
-          response.writeHead(404);
-          response.end('Not Found');
+          sendNotFound(response, request.method);
           return;
         }
       }
