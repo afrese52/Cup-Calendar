@@ -462,6 +462,18 @@ test('zählt zusammengesetzte Emojis bei der Registrierung nach Codepoints', asy
       codePoints: 6,
       accepted: true,
     },
+    {
+      name: 'Herz-Emoji mit Präsentationszeichen unter der Grenze',
+      password: '❤️❤️',
+      codePoints: 4,
+      accepted: false,
+    },
+    {
+      name: 'Herz-Emoji mit Präsentationszeichen genau an der Grenze',
+      password: '❤️'.repeat(3),
+      codePoints: 6,
+      accepted: true,
+    },
   ];
 
   for (const { name, password, codePoints, accepted } of cases) {

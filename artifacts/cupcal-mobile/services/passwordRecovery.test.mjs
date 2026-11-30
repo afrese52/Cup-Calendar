@@ -783,6 +783,18 @@ test('zählt zusammengesetzte Emojis bei der Passwortwiederherstellung nach Code
       codePoints: PASSWORD_MIN_LENGTH,
       accepted: true,
     },
+    {
+      name: 'Herz-Emoji mit Präsentationszeichen unter der Grenze',
+      password: '❤️❤️',
+      codePoints: 4,
+      accepted: false,
+    },
+    {
+      name: 'Herz-Emoji mit Präsentationszeichen genau an der Grenze',
+      password: '❤️'.repeat(3),
+      codePoints: PASSWORD_MIN_LENGTH,
+      accepted: true,
+    },
   ];
 
   for (const { name, password, codePoints, accepted } of cases) {
