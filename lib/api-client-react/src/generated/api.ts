@@ -28,6 +28,7 @@ import type {
   AccountDeletionConfirmation,
   AccountDeletionRequest,
   AdminImportAccess,
+  AdminTournamentTypeCorrectionHistoryResponse,
   AdminTournamentTypeEventSearchResponse,
   EventListResponse,
   GetEventsParams,
@@ -669,6 +670,107 @@ export const useUpdateTournamentTypeCorrection = <TError = ErrorType<void>,
       > => {
       return useMutation(getUpdateTournamentTypeCorrectionMutationOptions(options), queryClient);
     }
+
+export const getGetAdminTournamentTypeCorrectionHistoryUrl = () => {
+
+
+
+
+  return `/api/v1/admin/events/tournament-type/history`
+}
+
+/**
+ * @summary List recent tournament type corrections
+ */
+export const getAdminTournamentTypeCorrectionHistory = async ( options?: Parameters<typeof customFetch>[1]): Promise<AdminTournamentTypeCorrectionHistoryResponse> => {
+
+  return customFetch<AdminTournamentTypeCorrectionHistoryResponse>(getGetAdminTournamentTypeCorrectionHistoryUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminTournamentTypeCorrectionHistoryQueryKey = () => {
+    return [
+    `/api/v1/admin/events/tournament-type/history`
+    ] as const;
+    }
+
+
+export const getGetAdminTournamentTypeCorrectionHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminTournamentTypeCorrectionHistoryQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>> = ({ signal }) => getAdminTournamentTypeCorrectionHistory({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminTournamentTypeCorrectionHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>>
+export type GetAdminTournamentTypeCorrectionHistoryQueryError = ErrorType<void>
+
+
+export function useGetAdminTournamentTypeCorrectionHistory<TData = Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminTournamentTypeCorrectionHistory<TData = Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminTournamentTypeCorrectionHistory<TData = Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List recent tournament type corrections
+ */
+
+export function useGetAdminTournamentTypeCorrectionHistory<TData = Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminTournamentTypeCorrectionHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminTournamentTypeCorrectionHistoryQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getPreviewMhtImportUrl = (params?: PreviewMhtImportParams,) => {
   const normalizedParams = new URLSearchParams();

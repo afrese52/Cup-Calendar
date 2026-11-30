@@ -9,10 +9,12 @@ const mockReadFile = jest.fn<(...args: any[]) => Promise<string>>();
 const mockPreviewImport = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportSchedule = jest.fn<(...args: any[]) => Promise<any>>();
 const mockImportHistory = jest.fn<() => any>();
+const mockCorrectionHistory = jest.fn<(...args: any[]) => any>();
 const mockSearchStoredEvents = jest.fn<(...args: any[]) => any>();
 const mockPreviewTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
 const mockSaveTournamentTypeCorrection = jest.fn<(...args: any[]) => Promise<any>>();
 const mockInvalidateQueries = jest.fn<(...args: any[]) => Promise<void>>();
+let mockAdminImportAccess: any;
 let mockNativeFileSize: number | null = null;
 const originalPlatformOS = Platform.OS;
 const defaultWindowDimensions = Dimensions.get('window');
@@ -42,6 +44,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@workspace/api-client-react', () => ({
   getGetEventsQueryKey: () => ['events'],
+  getGetAdminTournamentTypeCorrectionHistoryQueryKey: () => ['admin-tournament-type-correction-history'],
   getSearchAdminTournamentTypeEventsQueryKey: (params: unknown) => ['admin-tournament-type-search', params],
   TournamentType: {
     FNCS: 'FNCS',
@@ -49,11 +52,8 @@ jest.mock('@workspace/api-client-react', () => ({
     Ranked_Cup: 'Ranked Cup',
     Community: 'Community',
   },
-  useGetAdminImportAccess: () => ({
-    data: { authorized: true },
-    isLoading: false,
-    isError: false,
-  }),
+  useGetAdminImportAccess: () => mockAdminImportAccess,
+  useGetAdminTournamentTypeCorrectionHistory: (...args: any[]) => mockCorrectionHistory(...args),
   useSearchAdminTournamentTypeEvents: (...args: any[]) => mockSearchStoredEvents(...args),
   usePreviewTournamentTypeCorrection: () => ({
     mutateAsync: mockPreviewTournamentTypeCorrection,
@@ -187,6 +187,11 @@ async function prepareImportForConfirmation() {
 
 beforeEach(() => {
   setPlatformOS('android');
+  mockAdminImportAccess = {
+    data: { authorized: true, reason: null },
+    isLoading: false,
+    isError: false,
+  };
   mockNativeFileSize = null;
   mockGetDocumentAsync.mockReset();
   mockReadFile.mockReset().mockResolvedValue('MIME-Version: 1.0\n');
@@ -203,6 +208,11 @@ beforeEach(() => {
   mockSaveTournamentTypeCorrection.mockReset();
   mockInvalidateQueries.mockReset().mockResolvedValue(undefined);
   mockImportHistory.mockReset().mockReturnValue({
+    data: { entries: [] },
+    isLoading: false,
+    isError: false,
+  });
+  mockCorrectionHistory.mockReset().mockReturnValue({
     data: { entries: [] },
     isLoading: false,
     isError: false,
@@ -278,8 +288,79 @@ test('findet einen Termin, zeigt die Turnierartvorschau und aktualisiert die Ter
   });
   expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['events'] });
   expect(mockInvalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['admin-tournament-type-correction-history'],
+  });
+  expect(mockInvalidateQueries).toHaveBeenCalledWith({
     queryKey: ['admin-tournament-type-search', { q: 'Community Solo Cup' }],
   });
+});
+
+test('zeigt Korrektur, Admin und Zeitpunkt in der Adminhistorie', async () => {
+  mockCorrectionHistory.mockReturnValue({
+    data: {
+      entries: [{
+        id: 17,
+        eventId: 'epic:community-solo-cup:round-1',
+        eventTitle: 'Community Solo Cup',
+        previousTournamentType: 'FNCS',
+        tournamentType: 'Community',
+        adminUserId: '10000000-0000-0000-0000-000000000001',
+        adminEmail: 'admin@cupcal.test',
+        correctedAt: '2026-11-30T12:00:00.000Z',
+      }],
+    },
+    isLoading: false,
+    isError: false,
+  });
+
+  const screen = await openImportScreen();
+
+  expect(screen.getByTestId('correction-history-entry-17')).toBeTruthy();
+  expect(screen.getByTestId('correction-history-title-17').props.children).toBe('Community Solo Cup');
+  expect(screen.getByText('Bisher: FNCS')).toBeTruthy();
+  expect(screen.getByText('Neu: Community')).toBeTruthy();
+  expect(screen.getByText('Admin: admin@cupcal.test')).toBeTruthy();
+  expect(screen.getByTestId('correction-history-time-17').props.accessibilityLabel).toContain('Geändert am');
+  expect(mockCorrectionHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+    query: expect.objectContaining({ enabled: true, retry: false }),
+    request: { headers: { Authorization: 'Bearer test-token' } },
+  }));
+});
+
+test('zeigt einen verständlichen Ladezustand der Korrekturhistorie', async () => {
+  mockCorrectionHistory.mockReturnValue({
+    data: undefined,
+    isLoading: true,
+    isError: false,
+  });
+  const screen = await openImportScreen();
+  expect(screen.getByTestId('correction-history-loading')).toBeTruthy();
+  expect(screen.getByText('Korrekturhistorie wird geladen …')).toBeTruthy();
+});
+
+test('zeigt einen verständlichen Fehlerzustand der Korrekturhistorie', async () => {
+  mockCorrectionHistory.mockReturnValue({
+    data: undefined,
+    isLoading: false,
+    isError: true,
+  });
+  const screen = await openImportScreen();
+  expect(screen.getByTestId('correction-history-error')).toBeTruthy();
+  expect(screen.getByText(/Änderungsprotokoll konnte nicht geladen werden/)).toBeTruthy();
+});
+
+test('zeigt die Korrekturhistorie nicht für nicht berechtigte Konten', async () => {
+  mockAdminImportAccess = {
+    data: { authorized: false, reason: 'not_admin' },
+    isLoading: false,
+    isError: false,
+  };
+
+  const screen = await render(<AdminImportScreen />);
+
+  expect(await screen.findByText('Kein Importzugriff')).toBeTruthy();
+  expect(screen.queryByTestId('admin-tournament-type-correction-history')).toBeNull();
+  expect(mockCorrectionHistory).not.toHaveBeenCalled();
 });
 
 test('erklärt eine veraltete Vorschau und lässt den aktuellen Wert erneut prüfen', async () => {

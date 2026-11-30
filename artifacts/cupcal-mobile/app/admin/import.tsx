@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { TournamentTypeCorrectionPanel } from '@/components/TournamentTypeCorrectionPanel';
+import { TournamentTypeCorrectionHistory } from '@/components/TournamentTypeCorrectionHistory';
 import { useColors } from '@/hooks/useColors';
 import { watchAuthSession } from '@/services/accountAuth';
 import { supabase } from '@/services/supabase';
@@ -1058,6 +1059,7 @@ export default function AdminImportScreen() {
                 </Text>
               )}
             </View>
+            <TournamentTypeCorrectionHistory accessToken={accessToken} />
           </>
         )}
       </KeyboardAwareScrollViewCompat>

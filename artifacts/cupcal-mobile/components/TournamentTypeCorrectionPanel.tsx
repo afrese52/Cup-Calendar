@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  getGetAdminTournamentTypeCorrectionHistoryQueryKey,
   getGetEventsQueryKey,
   getSearchAdminTournamentTypeEventsQueryKey,
   TournamentType,
@@ -133,6 +134,9 @@ export function TournamentTypeCorrectionPanel({
       setCorrectionPreview(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetEventsQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: getGetAdminTournamentTypeCorrectionHistoryQueryKey(),
+        }),
         queryClient.invalidateQueries({
           queryKey: getSearchAdminTournamentTypeEventsQueryKey({ q: submittedSearch }),
         }),

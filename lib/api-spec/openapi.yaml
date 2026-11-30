@@ -183,6 +183,26 @@ paths:
           description: Event changed since preview
         "503":
           description: Correction could not be saved
+  /v1/admin/events/tournament-type/history:
+    get:
+      operationId: getAdminTournamentTypeCorrectionHistory
+      tags: [admin-import]
+      summary: List recent tournament type corrections
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Recent manual tournament type corrections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminTournamentTypeCorrectionHistoryResponse"
+        "401":
+          description: Authentication required
+        "403":
+          description: Import access is not granted
+        "503":
+          description: Correction history is temporarily unavailable
   /v1/admin/events/import/preview:
     post:
       operationId: previewMhtImport
@@ -530,6 +550,37 @@ components:
         tournamentType:
           $ref: "#/components/schemas/TournamentType"
       required: [eventId, previousTournamentType, tournamentType]
+    AdminTournamentTypeCorrectionHistoryEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        eventId: { type: string }
+        eventTitle: { type: string }
+        previousTournamentType:
+          $ref: "#/components/schemas/TournamentType"
+        tournamentType:
+          $ref: "#/components/schemas/TournamentType"
+        adminUserId: { type: string, format: uuid }
+        adminEmail: { type: string, format: email }
+        correctedAt: { type: string, format: date-time }
+      required:
+        - id
+        - eventId
+        - eventTitle
+        - previousTournamentType
+        - tournamentType
+        - adminUserId
+        - adminEmail
+        - correctedAt
+    AdminTournamentTypeCorrectionHistoryResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/AdminTournamentTypeCorrectionHistoryEntry"
+      required: [entries]
     AccountDeletionRequest:
       type: object
       properties:

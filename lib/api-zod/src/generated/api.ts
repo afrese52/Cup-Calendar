@@ -125,6 +125,27 @@ export const UpdateTournamentTypeCorrectionResponse = zod.object({
 
 
 /**
+ * @summary List recent tournament type corrections
+ */
+export const getAdminTournamentTypeCorrectionHistoryResponseEntriesMax = 50;
+
+
+
+export const GetAdminTournamentTypeCorrectionHistoryResponse = zod.object({
+  "entries": zod.array(zod.object({
+  "id": zod.number().int(),
+  "eventId": zod.string(),
+  "eventTitle": zod.string(),
+  "previousTournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
+  "tournamentType": zod.enum(['FNCS', 'Cash Cup', 'Ranked Cup', 'Community']),
+  "adminUserId": zod.string().uuid(),
+  "adminEmail": zod.string().email(),
+  "correctedAt": zod.coerce.date()
+})).max(getAdminTournamentTypeCorrectionHistoryResponseEntriesMax)
+})
+
+
+/**
  * @summary Preview a saved Fortnite schedule before importing
  */
 export const PreviewMhtImportQueryParams = zod.object({

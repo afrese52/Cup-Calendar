@@ -10,6 +10,8 @@ export * from './accountDeletionConfirmation';
 export * from './accountDeletionRequest';
 export * from './adminImportAccess';
 export * from './adminImportAccessReason';
+export * from './adminTournamentTypeCorrectionHistoryEntry';
+export * from './adminTournamentTypeCorrectionHistoryResponse';
 export * from './adminTournamentTypeEventSearchResponse';
 export * from './adminTournamentTypeEventSearchResult';
 export * from './eventListResponse';
