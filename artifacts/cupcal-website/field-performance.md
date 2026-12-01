@@ -17,11 +17,13 @@ bei einer Abfrage mit `PHONE` und einer Abfrage mit `DESKTOP` gleich.
 | Datenumfang | Für die Seite nicht ausreichend; PSI zeigt keine Zahl der erfassten Besuche oder Stichproben |
 | INP-Feldwert | **Nicht verfügbar** |
 
-Die fehlende CrUX-Abdeckung ist kein INP-Wert von null und erlaubt keine
-Aussage über die tatsächliche Interaktionslatenz. Ein Lighthouse-Laborwert darf
-daher nicht als INP ausgegeben werden. Google erklärt, dass CrUX eine
-ausreichende Zahl unterschiedlicher, repräsentativer und anonymisierter
-Nutzungsbeispiele benötigt.
+Die letzte eindeutig geladene CrUX-Meldung stammt vom 21. November 2026.
+Der spätere Abrufversuch am 1. Dezember lieferte wegen des ausgeschöpften
+PSI-Kontingents und der weiter ladenden Weboberfläche keine neue Aussage zur
+CrUX-Abdeckung. Das ist kein INP-Wert von null und erlaubt keine Aussage über
+die tatsächliche Interaktionslatenz. Ein Lighthouse-Laborwert darf daher nicht
+als INP ausgegeben werden. Google erklärt, dass CrUX eine ausreichende Zahl
+unterschiedlicher, repräsentativer und anonymisierter Nutzungsbeispiele benötigt.
 
 ## Abfragehinweise
 
@@ -39,6 +41,28 @@ Quellen:
 - [PageSpeed Insights-Bericht für CupCal](https://pagespeed.web.dev/analysis?url=https%3A%2F%2Fcupcal.af-software.app%2F)
 - [Google: Warum CrUX-Felddaten nicht verfügbar sein können](https://developers.google.com/speed/docs/insights/v5/about#why-is-the-real-user-crux-data-not-available-for-a-url-or-origin)
 - [Google: CrUX-Datenquellen und Zeiträume](https://developer.chrome.com/docs/crux/methodology/tools)
+
+## Erneuter Prüfversuch am 1. Dezember 2026
+
+Die Startseite und der PSI-Bericht wurden am 30. November und am
+1. Dezember erneut auf aktuelle CrUX-Felddaten geprüft. Ein neues
+Feldergebnis ließ sich dabei nicht verifizieren:
+
+| Merkmal | Ergebnis |
+| --- | --- |
+| Geprüfte Seite | `https://cupcal.af-software.app/` |
+| Domain-/Origin-Ergebnis | Nicht abrufbar; im PSI-Bericht wurde kein Ergebnis geladen |
+| Prüfdatum | 1. Dezember 2026 (erneute Versuche am 30. November und 1. Dezember) |
+| Rollierender Zeitraum | Nicht feststellbar, weil kein CrUX-Ergebnis zurückkam |
+| Angefragte Geräteansichten | PSI API: `mobile` und `desktop`; daraus folgt kein bestätigter CrUX-Datenumfang |
+| Datenumfang und Stichprobe | Nicht feststellbar |
+| Feld-INP | Kein neuer Wert abrufbar |
+| Abfragehindernis | Beide PSI-API-Anfragen endeten erneut mit HTTP 429 (`RESOURCE_EXHAUSTED`); die öffentliche PSI-Seite zeigte am 1. Dezember weiterhin Ladeanzeigen |
+
+Dieser Prüfversuch ist **keine Messung** und bestätigt weder fehlende noch
+ausreichende CrUX-Daten. Der letzte tatsächlich verifizierte Feldstatus stammt
+vom 21. November 2026. Die vorhandenen Lighthouse-Laborwerte weiter unten
+bleiben getrennt und sind kein Ersatz für Feld-INP.
 
 ## Mobiler Labortest aller Website-Seiten
 
@@ -94,10 +118,13 @@ Teil der LCP- und CLS-Ergebnisse und sollte unabhängig untersucht werden.
 ### Einschränkung externer Messdienste
 
 Am 22. November 2026 antwortete die PageSpeed-Insights-API für alle vier
-URLs mit HTTP 429 wegen des ausgeschöpften Tageskontingents. Deshalb stehen
-für diese Prüfung keine aktuellen Lighthouse-/PSI-Berichte bereit. Für die
-Startseite meldet CrUX weiterhin keine ausreichenden Felddaten. Die oben
-aufgeführten Labormessungen wurden lokal ausgeführt und sind davon unabhängig.
+URLs mit HTTP 429 wegen des ausgeschöpften Tageskontingents. Auch die erneuten
+PSI-Abfragen am 30. November und 1. Dezember wurden mit HTTP 429 abgewiesen.
+Die letzte tatsächlich geladene CrUX-Meldung für die Startseite stammt vom
+21. November 2026 und besagte, dass keine ausreichenden Felddaten vorliegen.
+Die späteren fehlgeschlagenen Abrufe bestätigen diesen Datenstatus nicht. Die
+oben aufgeführten Labormessungen wurden lokal ausgeführt und sind davon
+unabhängig.
 
 Der Messlauf ist mit `pnpm --filter @workspace/cupcal-website run
 test:mobile-performance` wiederholbar; die CLS-Prüfung läuft mit
