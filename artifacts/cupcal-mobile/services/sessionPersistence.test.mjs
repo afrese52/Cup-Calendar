@@ -994,3 +994,144 @@ test('hält die Abmeldung wirksam, wenn die ausstehende Bestätigung danach erfo
     await client.auth.dispose();
   }
 });
+
+test('verwirft laufende und wartende Bestätigungen nach der Abmeldung', async () => {
+  const storage = createPersistentStorage();
+  const projectRef = 'queued-confirmation-after-sign-out';
+  const flowIdA = '99999999-9999-4999-8999-999999999991';
+  const flowIdB = '99999999-9999-4999-8999-999999999992';
+  const storageKey = `sb-${projectRef}-auth-token`;
+  for (const flowId of [flowIdA, flowIdB]) {
+    await storage.setItem(
+      `sb-${projectRef}-auth-token-flow-${flowId}-code-verifier`,
+      JSON.stringify(`confirmation-verifier-${flowId}/signup`),
+    );
+  }
+
+  let markFirstRequestStarted;
+  const firstRequestStarted = new Promise((resolve) => {
+    markFirstRequestStarted = resolve;
+  });
+  let resolveFirstResponse;
+  const firstConfirmationResponse = new Promise((resolve) => {
+    resolveFirstResponse = resolve;
+  });
+  const tokenRequests = [];
+  const userByCode = {
+    'first-confirmation-code': {
+      id: '00000000-0000-4000-8000-000000000051',
+      email: 'first-confirmation@example.invalid',
+      accessToken: 'first-confirmation-access-token',
+      refreshToken: 'first-confirmation-refresh-token',
+    },
+    'queued-confirmation-code': {
+      id: '00000000-0000-4000-8000-000000000052',
+      email: 'queued-confirmation@example.invalid',
+      accessToken: 'queued-confirmation-access-token',
+      refreshToken: 'queued-confirmation-refresh-token',
+    },
+  };
+  const confirmationResponseFor = (user) => new Response(JSON.stringify({
+    access_token: user.accessToken,
+    refresh_token: user.refreshToken,
+    token_type: 'bearer',
+    expires_in: 3600,
+    user: {
+      id: user.id,
+      email: user.email,
+      aud: 'authenticated',
+      role: 'authenticated',
+      app_metadata: {},
+      user_metadata: {},
+      created_at: new Date(0).toISOString(),
+    },
+  }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const delayedFetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/token')) {
+      const request = JSON.parse(String(init?.body));
+      tokenRequests.push(request);
+      if (request.auth_code === 'first-confirmation-code') {
+        markFirstRequestStarted();
+        return firstConfirmationResponse;
+      }
+      const user = userByCode[request.auth_code];
+      if (!user) throw new Error(`Unbekannter Bestätigungscode: ${request.auth_code}`);
+      return confirmationResponseFor(user);
+    }
+    if (url.pathname.endsWith('/logout')) {
+      return new Response(null, { status: 204 });
+    }
+    return fakeUserFetch(input, init);
+  };
+  const client = createCupCalSupabaseClient(
+    `https://${projectRef}.supabase.co`,
+    'test-publishable-key',
+    storage,
+    delayedFetch,
+  );
+
+  try {
+    const { error: initialSessionError } = await client.auth.setSession({
+      access_token: accessToken,
+      refresh_token: 'pre-confirmation-refresh-token',
+    });
+    assert.equal(initialSessionError, null);
+
+    const firstConfirmation = confirmEmailCode(
+      client.auth,
+      'first-confirmation-code',
+      flowIdA,
+    );
+    const queuedConfirmation = confirmEmailCode(
+      client.auth,
+      'queued-confirmation-code',
+      flowIdB,
+    );
+    await firstRequestStarted;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.deepEqual(
+      tokenRequests.map(({ auth_code }) => auth_code),
+      ['first-confirmation-code'],
+      'der zweite Code muss warten, solange der erste Austausch läuft',
+    );
+
+    const signOutResult = await signOutAccount(
+      client.auth,
+      accessToken,
+    );
+    assert.equal(signOutResult.ok, true);
+    assert.equal((await client.auth.getSession()).data.session, null);
+
+    resolveFirstResponse(confirmationResponseFor(userByCode['first-confirmation-code']));
+    const [firstResult, queuedResult] = await Promise.allSettled([
+      firstConfirmation,
+      queuedConfirmation,
+    ]);
+
+    assert.equal(firstResult.status, 'rejected');
+    assert.equal(queuedResult.status, 'rejected');
+    assert.match(firstResult.reason.message, /durch die Abmeldung abgebrochen/);
+    assert.match(queuedResult.reason.message, /durch die Abmeldung abgebrochen/);
+    assert.deepEqual(
+      tokenRequests.map(({ auth_code }) => auth_code),
+      ['first-confirmation-code'],
+      'der wartende Code darf nach der Abmeldung nicht ausgetauscht werden',
+    );
+
+    const finalSession = await client.auth.getSession();
+    assert.equal(finalSession.error, null);
+    assert.equal(finalSession.data.session, null);
+    assert.equal(
+      await storage.getItem(storageKey),
+      null,
+      'keine der beiden Bestätigungen darf nach der Abmeldung eine Sitzung speichern',
+    );
+  } finally {
+    await client.auth.dispose();
+  }
+});
