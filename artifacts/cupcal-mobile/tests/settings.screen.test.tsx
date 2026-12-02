@@ -1207,6 +1207,139 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'kündigt die wiederhergestellte Registrierungsbestätigung auf %s einmal mit gespeicherter Adresse an',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+      __values: Map<string, string>;
+      default: { getItem: jest.Mock };
+    };
+    let finishPendingEmailLoad!: (value: string | null) => void;
+    storageMock.default.getItem.mockImplementation((...args: unknown[]) => {
+      const key = String(args[0] ?? '');
+      if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+        return new Promise((resolve) => {
+          finishPendingEmailLoad = resolve;
+        });
+      }
+      return Promise.resolve(storageMock.__values.get(key) ?? null);
+    });
+
+    try {
+      const view = await render(<SettingsScreen />);
+      await waitFor(() => expect(finishPendingEmailLoad).toBeDefined());
+      announceForAccessibility.mockClear();
+
+      await act(async () => finishPendingEmailLoad('saved@example.invalid'));
+
+      const successMessage = await view.findByTestId('auth-success-message');
+      const expectedAnnouncement =
+        'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach. '
+        + 'Der Bestätigungslink wird an saved@example.invalid gesendet.';
+      expect(successMessage.props).toMatchObject({
+        accessible: true,
+        accessibilityRole: 'text',
+        accessibilityLabel: expectedAnnouncement,
+        accessibilityLiveRegion: platform === 'ios' ? 'none' : 'polite',
+      });
+      expect(view.getAllByTestId('auth-success-message')).toHaveLength(1);
+      expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+        'Der Bestätigungslink wird an ',
+        'saved@example.invalid',
+        ' gesendet.',
+      ]);
+
+      await fireEvent.changeText(
+        view.getByTestId('auth-email-input'),
+        'currently-entered@example.invalid',
+      );
+      expect(view.getByTestId('auth-success-message').props.accessibilityLabel)
+        .toBe(expectedAnnouncement);
+      expect(view.queryByText(
+        'Der Bestätigungslink wird an currently-entered@example.invalid gesendet.',
+      )).toBeNull();
+
+      if (platform === 'ios') {
+        await waitFor(() => {
+          expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+          expect(announceForAccessibility).toHaveBeenCalledWith(expectedAnnouncement);
+        });
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      }
+    } finally {
+      storageMock.default.getItem.mockImplementation(async (...args: unknown[]) => {
+        const key = String(args[0] ?? '');
+        return storageMock.__values.get(key) ?? null;
+      });
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'verwirft eine ältere gespeicherte Registrierungsadresse nach einer neueren Registrierung auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+      __values: Map<string, string>;
+      default: { getItem: jest.Mock };
+    };
+    let finishPendingEmailLoad!: (value: string | null) => void;
+    storageMock.default.getItem.mockImplementation((...args: unknown[]) => {
+      const key = String(args[0] ?? '');
+      if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+        return new Promise((resolve) => {
+          finishPendingEmailLoad = resolve;
+        });
+      }
+      return Promise.resolve(storageMock.__values.get(key) ?? null);
+    });
+
+    try {
+      const view = await openSettings();
+      await waitFor(() => expect(finishPendingEmailLoad).toBeDefined());
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'new@example.invalid');
+      await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const currentSuccessMessage = await view.findByTestId('auth-success-message');
+      const expectedAnnouncement =
+        'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach. '
+        + 'Der Bestätigungslink wird an new@example.invalid gesendet.';
+      expect(currentSuccessMessage.props.accessibilityLabel).toBe(expectedAnnouncement);
+      announceForAccessibility.mockClear();
+
+      await act(async () => finishPendingEmailLoad('old@example.invalid'));
+
+      expect(view.getByTestId('auth-success-message').props.accessibilityLabel)
+        .toBe(expectedAnnouncement);
+      expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+        'Der Bestätigungslink wird an ',
+        'new@example.invalid',
+        ' gesendet.',
+      ]);
+      expect(view.getAllByTestId('auth-success-message')).toHaveLength(1);
+      expect(view.queryByText('Der Bestätigungslink wird an old@example.invalid gesendet.'))
+        .toBeNull();
+      expect(announceForAccessibility).not.toHaveBeenCalledWith(
+        expect.stringContaining('old@example.invalid'),
+      );
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+    } finally {
+      storageMock.default.getItem.mockImplementation(async (...args: unknown[]) => {
+        const key = String(args[0] ?? '');
+        return storageMock.__values.get(key) ?? null;
+      });
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('verschiebt den Screenreader-Fokus während einer laufenden Registrierung nicht', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
@@ -1928,6 +2061,11 @@ test.each(['ios', 'android'] as const)(
       const view = await openSettings();
       await fireEvent.press(view.getByTestId('forgot-password-button'));
       await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalled());
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      }
       sendAccessibilityFocus.mockClear();
       announceForAccessibility.mockClear();
 
@@ -3766,6 +3904,7 @@ test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart ni
       email_confirmed_at: '2026-11-14T12:00:00.000Z',
     },
   };
+  announceForAccessibility.mockClear();
   await act(async () => {
     mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession);
     finishPendingEmailLoad('old@example.invalid');
@@ -3784,6 +3923,9 @@ test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart ni
   expect(view.queryByText(
     'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
   )).toBeNull();
+  expect(announceForAccessibility).not.toHaveBeenCalledWith(
+    expect.stringContaining('old@example.invalid'),
+  );
 });
 
 test.each([
@@ -5130,7 +5272,7 @@ test('stellt die Bestätigungsadresse nach einem App-Neustart wieder her und ent
     view.unmount();
   });
 
-  const restartedView = await openSettings();
+  const restartedView = await render(<SettingsScreen />);
   expect(await restartedView.findByTestId('registration-resend-confirmation-button')).toBeTruthy();
   await fireEvent.changeText(
     restartedView.getByTestId('auth-email-input'),

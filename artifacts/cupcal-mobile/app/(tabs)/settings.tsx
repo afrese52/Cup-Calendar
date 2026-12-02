@@ -53,6 +53,8 @@ import { useCupCal } from '@/state/AppContext';
 const DISCLAIMER =
   'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.';
 const AUTH_MODE_FOCUS_DELAY_MS = 50;
+const PENDING_REGISTRATION_CONFIRMATION_MESSAGE =
+  'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.';
 
 type AuthMode = 'sign-in' | 'sign-up' | 'forgot-password';
 type AuthAction = 'submit' | 'resend-confirmation' | 'sign-out' | 'delete-account';
@@ -125,6 +127,8 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState('');
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
+  const announcedRegistrationConfirmationEmailRef = useRef<string | null>(null);
+  const pendingRegistrationConfirmationLoadRevisionRef = useRef(0);
   const showPendingRegistrationConfirmation =
     registrationConfirmationEmail !== null && !session && authMode !== 'forgot-password';
   const [password, setPassword] = useState('');
@@ -411,17 +415,19 @@ export default function SettingsScreen() {
     }
 
     const sessionSwitchRevision = sessionSwitchRevisionRef.current;
+    const registrationConfirmationLoadRevision =
+      pendingRegistrationConfirmationLoadRevisionRef.current;
     void loadPendingAccountConfirmationEmail().then((pendingEmail) => {
       if (
         !active
         || sessionSwitchRevisionRef.current !== sessionSwitchRevision
+        || pendingRegistrationConfirmationLoadRevisionRef.current
+          !== registrationConfirmationLoadRevision
         || sessionRef.current
         || !pendingEmail
       ) return;
       setRegistrationConfirmationEmail(pendingEmail);
-      setAuthMessage(
-        'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
-      );
+      setAuthMessage(PENDING_REGISTRATION_CONFIRMATION_MESSAGE);
     }).catch(() => {
       if (
         !active
@@ -435,6 +441,30 @@ export default function SettingsScreen() {
       active = false;
     };
   }, [isCheckingSession, session]);
+
+  useEffect(() => {
+    if (registrationConfirmationEmail === null) {
+      announcedRegistrationConfirmationEmailRef.current = null;
+      return;
+    }
+    if (
+      Platform.OS !== 'ios'
+      || !isSettingsFocused
+      || !showPendingRegistrationConfirmation
+      || authMessage !== PENDING_REGISTRATION_CONFIRMATION_MESSAGE
+      || announcedRegistrationConfirmationEmailRef.current === registrationConfirmationEmail
+    ) return;
+
+    announcedRegistrationConfirmationEmailRef.current = registrationConfirmationEmail;
+    AccessibilityInfo.announceForAccessibility(
+      `${PENDING_REGISTRATION_CONFIRMATION_MESSAGE} Der Bestätigungslink wird an ${registrationConfirmationEmail} gesendet.`,
+    );
+  }, [
+    authMessage,
+    isSettingsFocused,
+    registrationConfirmationEmail,
+    showPendingRegistrationConfirmation,
+  ]);
 
   useEffect(() => {
     if (
@@ -520,9 +550,13 @@ export default function SettingsScreen() {
       ) return;
       if (preserveConfirmedRegistrationSession()) return;
       if (result.ok) {
+        if (submittedMode === 'sign-up') {
+          pendingRegistrationConfirmationLoadRevisionRef.current += 1;
+        }
         if (result.emailConfirmationRequired) {
           setRegistrationConfirmationEmail(normalizedEmail);
           if (submittedMode === 'sign-up' && Platform.OS === 'ios') {
+            announcedRegistrationConfirmationEmailRef.current = normalizedEmail;
             AccessibilityInfo.announceForAccessibility(
               `${result.message} Der Bestätigungslink wird an ${normalizedEmail} gesendet.`,
             );
@@ -1186,7 +1220,8 @@ export default function SettingsScreen() {
                   <Text style={[styles.modeToggleText, { color: colors.primary }]}>Passwort vergessen?</Text>
                 </Pressable>
               ) : null}
-              {authMode === 'sign-in' ? (
+              {authMode === 'sign-in'
+                && (!showPendingRegistrationConfirmation || authMessage === null) ? (
                 <>
                   {confirmationResendEmail ? (
                     <Text
