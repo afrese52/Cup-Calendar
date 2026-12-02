@@ -37,6 +37,13 @@ Für jede Seite öffnen:
    (320 und 360 CSS-Pixel) wiederholen. Auf schmalen Ansichten darf sich die
    Themen-Navigation auf mehrere Zeilen verteilen, ohne Links abzuschneiden.
 
+Im mobilen Layout-Test werden die drei Themenlinks, der Breadcrumb-Link und
+der Startseitenlink im Fußbereich bei 568×320 und 667×375 Pixeln zusätzlich
+auf mindestens 44×44 CSS-Pixel große Touch-Ziele geprüft. Ein zu kleines oder
+fehlendes Ziel meldet Linkname, gemessene Größe und Bereich im Testfehler.
+Prüfergebnis am 02.12.2026: Alle fünf Ziele auf jeder Themenseite erreichten
+bei beiden Querformaten mindestens 44×44 CSS-Pixel.
+
 ## Screenreader
 
 Mit NVDA und Firefox oder TalkBack und Chrome jede der drei Seiten öffnen:

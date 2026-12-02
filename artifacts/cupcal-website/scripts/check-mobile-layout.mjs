@@ -573,6 +573,31 @@ async function inspectPage(send, route, {
       };
       const nav = document.querySelector('nav[aria-label="CupCal-Themen"]');
       const breadcrumb = document.querySelector('nav[aria-label="Brotkrumennavigation"]');
+      const touchTargetLinks = [
+        ...Array.from(nav?.querySelectorAll('a[href]') ?? []).map((element) => ({
+          kind: 'Themennavigation',
+          element,
+        })),
+        ...Array.from(breadcrumb?.querySelectorAll('a[href]') ?? []).map((element) => ({
+          kind: 'Breadcrumb',
+          element,
+        })),
+        ...Array.from(document.querySelectorAll('.footer .topic-footer-home[href]')).map((element) => ({
+          kind: 'Fußzeile',
+          element,
+        })),
+      ];
+      const touchTargets = touchTargetLinks.map(({ kind, element }) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          kind,
+          href: element.getAttribute('href'),
+          label: element.getAttribute('aria-label') || element.textContent.trim(),
+          visible: visible(element),
+          width: Math.round(rect.width * 100) / 100,
+          height: Math.round(rect.height * 100) / 100,
+        };
+      });
       const currentPageLink = nav?.querySelector('a[aria-current="page"]');
       const breadcrumbCurrentPage = breadcrumb?.querySelector('[aria-current="page"]');
       const heading = document.querySelector('.topic-hero h1');
@@ -785,6 +810,7 @@ async function inspectPage(send, route, {
         navigationCurrentPage: currentPageLink?.textContent.trim() ?? '',
         breadcrumbVisible: visible(breadcrumb),
         breadcrumbCurrentPage: breadcrumbCurrentPage?.textContent.trim() ?? '',
+        touchTargets,
         headingText: heading?.textContent.trim() ?? '',
         headingVisible: visible(heading),
         headingInsideViewport,
@@ -1079,6 +1105,22 @@ function assertPageLayout(page, viewport, result) {
     }
     if (result.cards.some((card) => !card.visible || !card.hasLink || !card.text || !card.contentFits)) {
       issues.push('Mindestens eine Themenkarte ist unsichtbar oder nicht verlinkt');
+    }
+    if (
+      viewport.width > viewport.height &&
+      [568, 667].includes(viewport.width)
+    ) {
+      if (result.touchTargets.length !== 5) {
+        issues.push(`Erwartet wurden fünf Touch-Ziele für Navigation, Breadcrumb und Fußzeile, gemessen wurden ${result.touchTargets.length}`);
+      }
+      for (const target of result.touchTargets) {
+        if (!target.visible || !target.href || !target.label || target.width < 44 || target.height < 44) {
+          issues.push(
+            `Touch-Ziel „${target.label || target.kind}“ (${target.width}×${target.height} px) ` +
+              `ist kleiner als 44×44 px oder nicht sichtbar/verlinkt`,
+          );
+        }
+      }
     }
   }
   if (result.offscreenMainElements.length > 0) issues.push('Inhaltsbereiche ragen aus dem Bildschirm heraus');
@@ -1591,6 +1633,16 @@ async function run() {
         console.log(
           `${page.path} · ${viewport.label}: Inhalte, Logos und Bedienelemente sichtbar; kein Seitenüberlauf.`,
         );
+        if (
+          page.path !== '/' &&
+          viewport.width > viewport.height &&
+          [568, 667].includes(viewport.width)
+        ) {
+          const measuredTargets = result.touchTargets
+            .map((target) => `${target.kind} „${target.label}“ ${target.width}×${target.height}`)
+            .join(', ');
+          console.log(`${page.path} · ${viewport.label}: Touch-Ziele geprüft: ${measuredTargets}.`);
+        }
       }
       await configureViewport(devTools.send, { width: 1280, height: 900, mobile: false });
       await devTools.navigate(new URL(page.path, baseUrl).href);
