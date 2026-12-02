@@ -113,7 +113,7 @@ export default function ConfirmEmailScreen() {
 
       if (!isDeletion && !callback.code && !(callback.accessToken && callback.refreshToken)) {
         setStatus('error');
-        setMessage('Der Bestätigungslink enthält keinen gültigen Code. Bitte fordere einen neuen an.');
+        setMessage('Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.');
         return;
       }
 

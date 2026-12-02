@@ -750,9 +750,62 @@ test('zeigt ohne Bestätigungscode eine klare Fehlermeldung', async () => {
   const view = await render(<ConfirmEmailScreen />);
 
   expect(await view.findByText(
-    'Der Bestätigungslink enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
   )).toBeTruthy();
   expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
+test('setzt eine Sitzung aus Zugriffstoken und Refresh-Token genau einmal', async () => {
+  const confirmationUrl =
+    'cupcal-android://auth/confirm#access_token=access-token-value&refresh_token=refresh-token-value&type=signup';
+  mockInitialUrl.current = confirmationUrl;
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.setSession).toHaveBeenCalledWith({
+      access_token: 'access-token-value',
+      refresh_token: 'refresh-token-value',
+    });
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mockUrlListener.current?.({ url: confirmationUrl });
+    await Promise.resolve();
+  });
+
+  expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+  expect(view.getByText('Bestätigt')).toBeTruthy();
+});
+
+test('lehnt einen Token-Link ohne Refresh-Token verständlich ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm#access_token=access-token-value';
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
+test('lehnt einen Token-Link ohne Zugriffstoken verständlich ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm#refresh_token=refresh-token-value';
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
 });
 
 test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async () => {
