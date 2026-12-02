@@ -342,6 +342,8 @@ async function inspectKeyboardTopicLink(send) {
         visible,
         insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
           rect.top >= -1 && rect.bottom <= innerHeight + 1,
+        intersectsViewport: rect.right >= -1 && rect.left <= innerWidth + 1 &&
+          rect.bottom >= -1 && rect.top <= innerHeight + 1,
         contentFits: element.scrollWidth <= element.clientWidth + 1 &&
           element.scrollHeight <= element.clientHeight + 1,
         focusRingVisible: element.matches(':focus-visible') &&
@@ -417,6 +419,8 @@ async function inspectKeyboardTopicPageTarget(send) {
           Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
         insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
           rect.top >= -1 && rect.bottom <= innerHeight + 1,
+        intersectsViewport: rect.right >= -1 && rect.left <= innerWidth + 1 &&
+          rect.bottom >= -1 && rect.top <= innerHeight + 1,
         contentFits: element.scrollWidth <= element.clientWidth + 1 &&
           element.scrollHeight <= element.clientHeight + 1,
         focusRingVisible: element.matches(':focus-visible') &&
@@ -695,6 +699,7 @@ async function inspectPage(send, route, {
         }
         target.scrollIntoView({ block: 'center', inline: 'nearest' });
         target.focus();
+        const targetRect = target.getBoundingClientRect();
         focused.push({
           label,
           present: true,
@@ -702,6 +707,8 @@ async function inspectPage(send, route, {
           active: document.activeElement === target,
           visible: visible(target),
           insideViewport: fitViewport(target),
+          intersectsViewport: targetRect.right >= -1 && targetRect.left <= viewportWidth + 1 &&
+            targetRect.bottom >= -1 && targetRect.top <= innerHeight + 1,
         });
       }
       heading?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -1052,7 +1059,7 @@ function assertPageLayout(page, viewport, result) {
       issues.push('Mindestens ein Themenlink lässt sich nicht sichtbar fokussieren');
     }
     if (result.keyboardTopicNavigationChecked) {
-      if (!result.headingInitiallyInsideViewport) {
+      if (!viewport.allowVerticalScrolling && !result.headingInitiallyInsideViewport) {
         issues.push('Themenüberschrift liegt beim ersten Laden nicht im sichtbaren Viewport');
       }
       const expectedPaths = seoTopicPages.map((topic) => topic.path);
@@ -1085,7 +1092,8 @@ function assertPageLayout(page, viewport, result) {
           candidate.kind === expectedTarget.kind && candidate.href === expectedTarget.href
         );
         if (
-          !target || !target.accessibleName || !target.visible || !target.insideViewport ||
+          !target || !target.accessibleName || !target.visible ||
+          !(viewport.allowVerticalScrolling ? target.intersectsViewport : target.insideViewport) ||
           !target.contentFits || !target.focusRingVisible
         ) {
           issues.push(`Das Tastaturziel ${expectedTarget.kind} ${expectedTarget.href} ist nicht sichtbar oder lesbar`);
@@ -1097,10 +1105,17 @@ function assertPageLayout(page, viewport, result) {
     if (result.navigationCurrentPage !== result.breadcrumbCurrentPage) {
       issues.push('Navigation und Breadcrumb markieren unterschiedliche Seiten');
     }
-    if (!result.headingVisible || !result.headingText || !result.headingInsideViewport) {
+    if (
+      !result.headingVisible || !result.headingText ||
+      (!viewport.allowVerticalScrolling && !result.headingInsideViewport)
+    ) {
       issues.push('Hauptüberschrift ist nicht sichtbar oder passt nicht in den Bildschirm');
     }
-    if (!result.relatedHeadingVisible || !result.relatedHeadingInsideViewport || result.cardCount !== 2) {
+    if (
+      !result.relatedHeadingVisible ||
+      (!viewport.allowVerticalScrolling && !result.relatedHeadingInsideViewport) ||
+      result.cardCount !== 2
+    ) {
       issues.push('Themenkarten oder deren Überschrift fehlen oder sind abgeschnitten');
     }
     if (result.cards.some((card) => !card.visible || !card.hasLink || !card.text || !card.contentFits)) {
@@ -1128,7 +1143,8 @@ function assertPageLayout(page, viewport, result) {
   if (result.clippingText.length > 0) issues.push('Text wird am Bildschirmrand oder durch einen Container abgeschnitten');
   if (result.clippedElements.length > 0) issues.push('Inhalte werden durch einen Container abgeschnitten');
   if (!result.homepage && result.focused.some((target) =>
-    !target.present || !target.hasLink || !target.active || !target.visible || !target.insideViewport
+    !target.present || !target.hasLink || !target.active || !target.visible ||
+    !(viewport.allowVerticalScrolling ? target.intersectsViewport : target.insideViewport)
   )) {
     issues.push('Breadcrumb, Startseiten- oder Kartenlink ist nicht sichtbar fokussierbar');
   }
@@ -1157,11 +1173,13 @@ function assertVisibilityGuardsRejectBadTargets(page, viewport, result) {
     ),
   });
 
-  assertRejected(
-    { ...result, headingInitiallyInsideViewport: false },
-    'Themenüberschrift liegt beim ersten Laden nicht im sichtbaren Viewport',
-    'Eine außerhalb des Viewports liegende Themenseiten-Überschrift muss den Check fehlschlagen lassen.',
-  );
+  if (!viewport.allowVerticalScrolling) {
+    assertRejected(
+      { ...result, headingInitiallyInsideViewport: false },
+      'Themenüberschrift liegt beim ersten Laden nicht im sichtbaren Viewport',
+      'Eine außerhalb des Viewports liegende Themenseiten-Überschrift muss den Check fehlschlagen lassen.',
+    );
+  }
   assertRejected(
     withBadNavigationLink('visible'),
     'bei Tastaturnavigation nicht vollständig sichtbar',
@@ -1666,6 +1684,38 @@ async function run() {
       console.log(
         `/ · ${viewport.label}: Kopf-, Haupt- und Fußbereich ohne Überlauf oder abgeschnittene Links.`,
       );
+    }
+    for (const page of seoTopicPages) {
+      for (const viewport of [
+        {
+          label: '200 % Textgröße · 568×320 Querformat',
+          width: 568,
+          height: 320,
+          mobile: true,
+          allowVerticalScrolling: true,
+        },
+        {
+          label: '200 % Textgröße · 667×375 Querformat',
+          width: 667,
+          height: 375,
+          mobile: true,
+          allowVerticalScrolling: true,
+        },
+      ]) {
+        await configureViewport(devTools.send, viewport);
+        await devTools.navigate(new URL(page.path, baseUrl).href);
+        await waitForPage(devTools.send);
+        await applyTextScale(devTools.send, 2);
+        const result = await inspectPage(devTools.send, page.path, {
+          checkKeyboardTopicNavigation: true,
+        });
+        assertPageLayout(page, viewport, result);
+        assertVisibilityGuardsRejectBadTargets(page, viewport, result);
+        console.log(
+          `${page.path} · ${viewport.label}: Text, Navigation, Breadcrumb, Karten, Fußzeile ` +
+            `und Tab-Fokus ohne Überlauf oder Abschneiden.`,
+        );
+      }
     }
     if (blockWebFonts) {
       const blockedRequests = devTools.getBlockedWebFontFailures();

@@ -122,10 +122,15 @@ sowie die geprüften Querformate ohne horizontalen Überlauf oder abgeschnittene
 Aktionen. Auf allen drei Themenseiten waren die drei Navigationslinks bei 320
 und 360 CSS-Pixeln per Tab-Taste erreichbar und sichtbar fokussierbar.
 
-Zusätzlich simuliert der Chromium-Test auf der Startseite eine Textvergrößerung
-auf 200 Prozent bei 640 und 360 CSS-Pixeln. Kopfzeile, Hauptinhalt, Fußbereich
-und Links werden dabei erneut auf Überlauf, abgeschnittene Texte und sichtbaren
-Tastaturfokus geprüft.
+Zusätzlich simuliert der Chromium-Test eine Textvergrößerung auf 200 Prozent:
+auf der Startseite bei 640 und 360 CSS-Pixeln sowie auf allen drei Themenseiten
+bei 568×320 und 667×375 im Querformat. Dort werden Text, Navigation, Breadcrumb,
+Weiterlesekarten, Fußzeile und Links auf Überlauf und abgeschnittene Inhalte
+geprüft. Tab-Tastaturereignisse müssen außerdem alle Navigations- und
+Seitenlinks mit sichtbarem Fokus erreichen.
+
+Prüfergebnis: Alle sechs Kombinationen aus Themenseite und Querformat-Viewport
+bestanden den 200-Prozent-Texttest einschließlich der Tastaturfokussierung.
 
 Für die manuelle Wiederholung im Browser ein 1280 Pixel breites Fenster
 nacheinander auf 200 und 400 Prozent Zoom stellen und `/`,
