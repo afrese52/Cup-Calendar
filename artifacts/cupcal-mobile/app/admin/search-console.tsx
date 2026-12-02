@@ -5,6 +5,8 @@ import {
 } from '@workspace/api-client-react';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
+import { getName, registerLocale } from 'i18n-iso-countries';
+import germanCountryNames from 'i18n-iso-countries/langs/de.json';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +15,13 @@ import { buildSearchConsoleCsv, type SearchConsoleCsvPeriods } from '@/services/
 import { shareSearchConsoleCsv } from '@/services/share-search-console-csv';
 
 const DEFAULT_URL = 'https://cupcal.af-software.app/';
+
+registerLocale(germanCountryNames);
+
+function formatCountryName(countryCode: string) {
+  const normalizedCode = countryCode.trim().toUpperCase();
+  return getName(normalizedCode, 'de') ?? countryCode;
+}
 
 function formatDate(value: string | null) {
   if (!value) return 'Noch kein Crawl-Zeitpunkt verfügbar';
@@ -492,7 +501,7 @@ export default function SearchConsoleScreen() {
               LÄNDER IM ZEITRAUM
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
-              Google meldet Länder als ISO-Ländercodes.
+              Ländernamen basieren auf den von Google gelieferten ISO-Ländercodes.
             </Text>
             {result.countries.length === 0 ? (
               <Text style={[styles.emptyQueries, { color: colors.mutedForeground }]}>
@@ -502,7 +511,9 @@ export default function SearchConsoleScreen() {
               <View style={styles.queryList}>
                 {result.countries.map((country) => (
                   <View key={country.country} style={[styles.queryRow, { borderColor: colors.border }]}>
-                    <Text style={[styles.queryText, { color: colors.foreground }]}>{country.country}</Text>
+                    <Text style={[styles.queryText, { color: colors.foreground }]}>
+                      {formatCountryName(country.country)}
+                    </Text>
                     <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
                       {country.clicks} Klicks · {country.impressions} Impressionen · CTR {(country.ctr * 100).toFixed(1)} % · Pos. {country.position?.toFixed(1) ?? '–'}
                     </Text>
