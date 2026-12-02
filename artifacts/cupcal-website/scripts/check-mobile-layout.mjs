@@ -310,9 +310,48 @@ async function inspectKeyboardTopicLink(send) {
   return response.result.value;
 }
 
-async function inspectPage(send, route, { checkKeyboardTopicLinks = false } = {}) {
+async function inspectKeyboardTopicNavigationLink(send) {
+  const response = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const element = document.activeElement;
+      const nav = element?.closest('nav[aria-label="CupCal-Themen"]');
+      if (!nav || !element.matches('a[href]')) return null;
+      const rect = element.getBoundingClientRect();
+      const navRect = nav.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const visible = style.display !== 'none' && style.visibility !== 'hidden' &&
+        Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0;
+      return {
+        href: element.getAttribute('href'),
+        accessibleName: (element.getAttribute('aria-label') || element.innerText || element.textContent || '')
+          .replace(/\\s+/g, ' ').trim(),
+        hasLink: element.tagName === 'A' && Boolean(element.getAttribute('href')),
+        visible,
+        insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
+          rect.top >= -1 && rect.bottom <= innerHeight + 1,
+        insideNavigation: rect.left >= navRect.left - 1 && rect.right <= navRect.right + 1 &&
+          rect.top >= navRect.top - 1 && rect.bottom <= navRect.bottom + 1,
+        contentFits: element.scrollWidth <= element.clientWidth + 1 &&
+          element.scrollHeight <= element.clientHeight + 1,
+        focusRingVisible: element.matches(':focus-visible') &&
+          style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 3,
+      };
+    })()`,
+    returnByValue: true,
+  });
+  if (!response.result) {
+    throw new Error('Der Tastaturfokus in der Themennavigation konnte nicht ausgewertet werden.');
+  }
+  return response.result.value;
+}
+
+async function inspectPage(send, route, {
+  checkKeyboardTopicLinks = false,
+  checkKeyboardTopicNavigation = false,
+} = {}) {
   let skipLinkFocus;
   let keyboardTopicLinks;
+  let keyboardTopicNavigation;
   if (route === '/') {
     await pressTab(send);
     if (checkKeyboardTopicLinks) {
@@ -346,6 +385,20 @@ async function inspectPage(send, route, { checkKeyboardTopicLinks = false } = {}
         seenLinks.add(key);
         keyboardTopicLinks.push(link);
       }
+    }
+  }
+  if (route !== '/' && checkKeyboardTopicNavigation) {
+    await send('Runtime.evaluate', {
+      expression: "document.documentElement.style.scrollBehavior = 'auto'",
+    });
+    keyboardTopicNavigation = [];
+    const seenHrefs = new Set();
+    for (let index = 0; index < 24 && keyboardTopicNavigation.length < 3; index += 1) {
+      await pressTab(send);
+      const link = await inspectKeyboardTopicNavigationLink(send);
+      if (!link || seenHrefs.has(link.href)) continue;
+      seenHrefs.add(link.href);
+      keyboardTopicNavigation.push(link);
     }
   }
   const response = await send('Runtime.evaluate', {
@@ -645,6 +698,10 @@ async function inspectPage(send, route, { checkKeyboardTopicLinks = false } = {}
     result.keyboardTopicLinks = keyboardTopicLinks;
     result.keyboardTopicLinksChecked = true;
   }
+  if (keyboardTopicNavigation) {
+    result.keyboardTopicNavigation = keyboardTopicNavigation;
+    result.keyboardTopicNavigationChecked = true;
+  }
   return result;
 }
 
@@ -819,6 +876,22 @@ function assertPageLayout(page, viewport, result) {
     }
     if (result.navigationLinks.some((link) => !link.visible || !link.active || !link.insideNavigation)) {
       issues.push('Mindestens ein Themenlink lässt sich nicht sichtbar fokussieren');
+    }
+    if (result.keyboardTopicNavigationChecked) {
+      const expectedPaths = seoTopicPages.map((topic) => topic.path);
+      if (result.keyboardTopicNavigation.length !== expectedPaths.length) {
+        issues.push('Nicht alle Links der Themennavigation werden mit der Tab-Taste erreicht');
+      }
+      for (const expectedPath of expectedPaths) {
+        const link = result.keyboardTopicNavigation.find((target) => target.href === expectedPath);
+        if (
+          !link || !link.hasLink || !link.accessibleName || !link.visible ||
+          !link.insideViewport || !link.insideNavigation || !link.contentFits ||
+          !link.focusRingVisible
+        ) {
+          issues.push(`Themenlink ${expectedPath} ist bei Tastaturnavigation nicht vollständig sichtbar`);
+        }
+      }
     }
     if (!result.navigationCurrentPage) issues.push('Aktuelle Seite ist in der Navigation nicht markiert');
     if (!result.breadcrumbVisible || !result.breadcrumbCurrentPage) issues.push('Breadcrumb oder aktuelle Seite fehlt');
@@ -1266,6 +1339,8 @@ async function run() {
         await waitForPage(devTools.send);
         const result = await inspectPage(devTools.send, page.path, {
           checkKeyboardTopicLinks: page.path === '/' && viewport.width <= 360 && viewport.height >= 800,
+          checkKeyboardTopicNavigation: page.path !== '/' &&
+            viewport.width <= 360 && viewport.height >= 800,
         });
         assertPageLayout(page, viewport, result);
         console.log(
