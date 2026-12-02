@@ -450,6 +450,7 @@ test('ignoriert die Start-URL, wenn der Bestätigungsbildschirm vorher geschloss
 
 test('verwirft wartende App-Link-Ereignisse, wenn der Bildschirm vor der Start-URL schließt', async () => {
   const initialUrl = deferred<string | null>();
+  const stateUpdates = trackStateUpdatesAfterUnmount();
   mockInitialUrlPromise.current = initialUrl.promise;
   supabase.auth.exchangeCodeForSession.mockImplementation(async () => {
     mockPersistedSession = { user: { id: 'late-event-account' } };
@@ -465,31 +466,38 @@ test('verwirft wartende App-Link-Ereignisse, wenn der Bildschirm vor der Start-U
       error: null,
     };
   });
-  const view = await render(<ConfirmEmailScreen />);
 
-  expect(mockUrlListener.current).not.toBeNull();
-  await act(async () => {
-    mockUrlListener.current?.({
-      url: 'cupcal-android://auth/confirm?code=late-event-code&flow_id=late-event-flow',
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+
+    expect(mockUrlListener.current).not.toBeNull();
+    await act(async () => {
+      mockUrlListener.current?.({
+        url: 'cupcal-android://auth/confirm?code=late-event-code&flow_id=late-event-flow',
+      });
+      await Promise.resolve();
     });
-    await Promise.resolve();
-  });
-  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
-  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
 
-  await act(async () => view.unmount());
-  await act(async () => {
-    initialUrl.resolve(null);
-    await initialUrl.promise;
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    await act(async () => {
+      initialUrl.resolve(null);
+      await initialUrl.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
-  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
-  expect(supabase.auth.setSession).not.toHaveBeenCalled();
-  expect(supabase.auth.signOut).not.toHaveBeenCalled();
-  expect(mockPersistedSession).toBeNull();
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+    expect(mockPersistedSession).toBeNull();
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
 });
 
 test('ignoriert einen verspäteten Link nach dem Schließen trotz bereits registriertem Listener', async () => {
