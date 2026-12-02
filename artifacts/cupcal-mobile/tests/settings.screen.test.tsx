@@ -647,26 +647,38 @@ test.each([
       status: 400,
     }),
   ],
-])('zeigt %s mit derselben allgemeinen Meldung ohne Serverdetails', async (_reason, authError) => {
+])('hält nach %s den Kontostatus abgemeldet und zeigt keine Serverdetails', async (_reason, authError) => {
   auth.signInWithPassword.mockResolvedValue({ error: authError });
   const view = await openSettings();
   await enterCredentials(view);
+  const emitAuthStateChange = jest.spyOn(mockSupabase, '__emitAuthStateChange');
+  expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
 
-  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  try {
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  const expectedMessage =
-    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.';
-  const errorMessage = await view.findByTestId('auth-error-message');
-  expect(errorMessage.props.children).toBe(expectedMessage);
-  const renderedScreen = JSON.stringify(view.toJSON());
-  for (const privateDetail of [
-    authError.message,
-    authError.code,
-    'HTTP 400',
-    '400',
-    'private-probe@example.invalid',
-  ]) {
-    expect(renderedScreen).not.toContain(privateDetail);
+    const expectedMessage =
+      'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.';
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(expectedMessage);
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.queryByText('Angemeldet')).toBeNull();
+    expect(view.queryByTestId('sign-out-button')).toBeNull();
+    expect(emitAuthStateChange).not.toHaveBeenCalled();
+
+    const renderedScreen = JSON.stringify(view.toJSON());
+    for (const privateDetail of [
+      authError.message,
+      authError.code,
+      'HTTP 400',
+      '400',
+      'private-probe@example.invalid',
+    ]) {
+      expect(renderedScreen).not.toContain(privateDetail);
+    }
+  } finally {
+    emitAuthStateChange.mockRestore();
   }
 });
 
