@@ -26,8 +26,8 @@ class TestIntersectionObserver {
     if (autoIntersect) this.trigger(target);
   }
 
-  trigger(target) {
-    this.callback([{ isIntersecting: true, intersectionRatio: 1, target }]);
+  trigger(target, { isIntersecting = true, intersectionRatio = 1 } = {}) {
+    this.callback([{ isIntersecting, intersectionRatio, target }]);
   }
 
   unobserve() {}
@@ -253,6 +253,38 @@ test('Wiederholte Bereichsansichten zählen nur einmal und bleiben ohne CTA-Zuor
     ],
   );
 
+  autoIntersect = true;
+});
+
+test('Nicht sichtbare und weniger als halb sichtbare Bereiche werden nicht gezählt', async () => {
+  autoIntersect = false;
+  await renderApp('/');
+
+  const notIntersectingSection = dom.window.document.querySelector(
+    '[data-analytics-section="features"]',
+  );
+  const belowThresholdSection = dom.window.document.querySelector(
+    '[data-analytics-section="faq"]',
+  );
+  assert.ok(notIntersectingSection, 'Der Funktionsbereich muss vorhanden sein');
+  assert.ok(belowThresholdSection, 'Der FAQ-Bereich muss vorhanden sein');
+
+  await act(async () => {
+    activeObserver.trigger(notIntersectingSection, {
+      isIntersecting: false,
+      intersectionRatio: 0,
+    });
+    activeObserver.trigger(belowThresholdSection, {
+      isIntersecting: true,
+      intersectionRatio: 0.49,
+    });
+  });
+
+  assert.deepEqual(
+    trackedEvents.filter(([name]) => name === 'content_section_view'),
+    [],
+    'Unsichtbare Bereiche und Werte unter dem 50-Prozent-Schwellenwert dürfen keine Ansichten erzeugen',
+  );
   autoIntersect = true;
 });
 
