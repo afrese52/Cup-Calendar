@@ -183,7 +183,7 @@ test('zeigt den Hinweis, wenn Google-Zugangsdaten noch nicht eingerichtet sind',
   );
 });
 
-test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async () => {
+test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-Fallback', async () => {
   mockFetch
     .mockResolvedValueOnce(Response.json({
       configured: true,
@@ -211,6 +211,8 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
         performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
         countries: [
           { country: 'DEU', clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
+          { country: 'USA', clicks: 2, impressions: 15, ctr: 0.133, position: 5.2 },
+          { country: 'ZZZ', clicks: 1, impressions: 5, ctr: 0.2, position: 12 },
         ],
         devices: [
           { device: 'MOBILE', clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 },
@@ -267,7 +269,10 @@ test('lädt Indexstatus und Suchleistung mit der CupCal-Admin-Sitzung', async ()
   expect(await view.findByText(/Canonical-Werte zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
   expect(view.getByText(/Historie beginnt mit der ersten Abfrage/)).toBeTruthy();
   expect(await view.findByText('12 Klicks · 340 Impressionen')).toBeTruthy();
-  expect(await view.findByText('DEU')).toBeTruthy();
+  expect(await view.findByText('Deutschland')).toBeTruthy();
+  expect(view.queryByText('DEU')).toBeNull();
+  expect(await view.findByText('Vereinigte Staaten von Amerika')).toBeTruthy();
+  expect(await view.findByText('ZZZ')).toBeTruthy();
   expect(await view.findByText('Mobilgerät')).toBeTruthy();
   expect(await view.findByText('cupcal kalender')).toBeTruthy();
   expect(await view.findByText('Aktuell: 8 Klicks · 100 Impressionen')).toBeTruthy();

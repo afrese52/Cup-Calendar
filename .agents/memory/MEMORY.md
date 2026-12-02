@@ -1,6 +1,7 @@
 - [Google-Play-Zugriff](google-play-access.md) — Blockierter Connector-OAuth kann unabhängig vom funktionierenden direkten Play-Console-Browserzugriff sein.
 - [Expo-Vorschau-Timing](expo-preview-timing.md) — Screenshots direkt nach einem Expo-Neustart können vor dem ersten Web-Bundle leer sein.
 - [EAS- und Replit-GitHub-Zugriff](eas-github-replit-access.md) — EAS-Zugriff auf ein Repository ersetzt nicht die Replit-GitHub-Verbindung fürs Projekt.
+- [GitHub-Agent-API-Zugriff](github-agent-api-status.md) — Aktive GitHub-Synchronisierung belegt nicht, dass Actions- und Environment-Abfragen für den Agenten verfügbar sind.
 - [EAS-Android-Signaturrechte](eas-android-signing-permissions.md) — Für neue Remote-Keystores braucht der EAS-Zugriff CREATE-Rechte oder zuvor angelegte Signaturdaten.
 - [EAS-Android-JDK-Version](eas-android-jdk-version.md) — Gradle 9.4.1 scheitert mit JVM 11; die EAS-Android-Umgebung braucht Java 17 oder neuer.
 - [Expo-Go-Dateiauswahl](expo-go-file-picker.md) — Android braucht den DocumentPicker-Anzeigenamen; Legacy-Reader unterstützen nicht alle Dokumentanbieter-URIs.

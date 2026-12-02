@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 const suite = process.argv[2] === '--suite' ? process.argv[3] : 'all';
-if (!['all', 'recovery', 'signup'].includes(suite) || process.argv.length > (suite === 'all' ? 2 : 4)) {
+if (!['all', 'boundaries', 'recovery', 'signup'].includes(suite) || process.argv.length > (suite === 'all' ? 2 : 4)) {
   console.error('Ungültiger Aufruf. Verwende den dokumentierten pnpm-Live-Testbefehl.');
   process.exit(2);
 }
@@ -28,7 +28,12 @@ const required = [
     : [
         ['CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL', process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim()],
         ['CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD', process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD],
-        ['CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK', process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK?.trim()],
+        ...(suite === 'all' || suite === 'recovery'
+          ? [[
+              'CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK',
+              process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK?.trim(),
+            ]]
+          : []),
       ]),
 ];
 const missing = required.filter(([, value]) => !value).map(([name]) => name);
@@ -44,7 +49,7 @@ if (isPrivilegedSupabaseKey(publicKey)) {
 
 try {
   new URL(supabaseUrl);
-  if (suite !== 'signup') {
+  if (suite === 'all' || suite === 'recovery') {
     new URL(process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK.trim());
   }
 } catch {
@@ -56,6 +61,11 @@ const testPatterns = suite === 'recovery'
   ? ['Passwortgrenze in einer echten Supabase-Wiederherstellungssitzung']
   : suite === 'signup'
     ? ['Passwortgrenze bei einer echten Registrierung mit Wegwerfkonten']
+    : suite === 'boundaries'
+      ? [
+        'Unicode-Mindestlänge mit Supabase',
+        'Unterscheidung von NFC- und NFD-Passwörtern',
+      ]
     : [
       'Unicode-Mindestlänge mit Supabase',
       'Unterscheidung von NFC- und NFD-Passwörtern',
@@ -78,8 +88,12 @@ const childEnvironment = {
   ...(suite === 'signup' ? {} : {
     CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL: process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL.trim(),
     CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD: process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD,
-    CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK:
-      process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK.trim(),
+    ...(suite === 'all' || suite === 'recovery'
+      ? {
+          CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK:
+            process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK.trim(),
+        }
+      : {}),
   }),
   ...(suite === 'signup'
     ? {
@@ -94,7 +108,9 @@ const childEnvironment = {
       }
     : {
         CUPCAL_RUN_SUPABASE_PASSWORD_LIVE_TEST: '1',
-        CUPCAL_RUN_SUPABASE_PASSWORD_RECOVERY_LIVE_TEST: '1',
+        ...(suite === 'all' || suite === 'recovery'
+          ? { CUPCAL_RUN_SUPABASE_PASSWORD_RECOVERY_LIVE_TEST: '1' }
+          : {}),
       }),
 };
 for (const [name, value] of Object.entries(childEnvironment)) {
@@ -126,7 +142,13 @@ const restorations = [...output.matchAll(/CUPCAL_RESTORE_STATUS: (restored|uncha
 const signupCleanupStatuses = [
   ...output.matchAll(/CUPCAL_SIGNUP_CLEANUP_STATUS: (deleted|not-created|unknown)/g),
 ].map(([, status]) => status);
-const expectedRestorations = suite === 'all' ? 3 : suite === 'recovery' ? 1 : 0;
+const expectedRestorations = suite === 'all'
+  ? 3
+  : suite === 'boundaries'
+    ? 2
+    : suite === 'recovery'
+      ? 1
+      : 0;
 const restoredCount = restorations.filter((status) => status === 'restored').length;
 const unchangedCount = restorations.filter((status) => status === 'unchanged').length;
 const failedRestoreCount = restorations.filter((status) => status === 'failed').length;
@@ -156,6 +178,7 @@ if (child.error || child.status !== 0) {
   )) ||
   failedRestoreCount > 0 ||
   (suite === 'all' && (restoredCount !== 3 || unchangedCount !== 0)) ||
+  (suite === 'boundaries' && (restoredCount !== 2 || unchangedCount !== 0)) ||
   (suite === 'recovery' && restoredCount !== 1)
 ) {
   console.error(

@@ -462,6 +462,36 @@ bereits vorhandenen Sitzung.
 | --- | --- | --- | --- |
 | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht erforderlich laut Nutzerrückmeldung; nicht geprüft | Nicht auf echter Hardware geprüft | Nicht erfasst |
 
+### Geschützter GitHub-Actions-Passwortgrenzentest
+
+Der geschützte GitHub-Actions-Lauf in
+`.github/workflows/supabase-password-boundaries.yml` führt ausschließlich die
+beiden Passwortgrenzentests für Unicode-Mindestlänge und NFC-/NFD-Unterscheidung
+aus. Dafür verwendet er die Supabase-URL, den öffentlichen Publishable-/Anon-Key
+und die beiden unten genannten Wegwerf-Konto-Secrets. Er benötigt weder einen
+Recovery-Link noch einen Service-Role-Key. Der vollständige lokale Lauf weiter
+unten umfasst zusätzlich die Recovery-Prüfung und braucht dafür weiterhin einen
+frischen Recovery-Link.
+
+Richte im GitHub-Repository unter **Settings → Environments** die Umgebung
+`cupcal-supabase-password-test` ein. Hinterlege dort diese Repository-Variablen:
+
+- `SUPABASE_URL` — Supabase-Projektbasis
+- `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — ausschließlich der öffentliche Key
+
+Als Environment-Secrets sind ausschließlich die Daten des bestätigten
+Wegwerf-Kontos einzutragen:
+
+- `CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL`
+- `CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD`
+
+Das Konto muss in `user_metadata` mit
+`cupcal_disposable_password_test: true` markiert sein und darf nicht regulär
+verwendet werden. Keine Service-Role-, Secret- oder regulären Konto-Zugangsdaten
+hinterlegen. Der Workflow prüft nur den Standardbranch; er startet bei passenden
+Änderungen oder montags um 04:17 UTC. Ein manueller Workflow-Start ist derzeit
+nicht eingerichtet.
+
 ### Manuelle Supabase-Passwort- und Recovery-Live-Prüfung
 
 Der normale Testlauf überspringt die Live-Prüfungen. Für einen isolierten Lauf
