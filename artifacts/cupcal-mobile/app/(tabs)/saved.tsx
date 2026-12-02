@@ -27,6 +27,7 @@ export default function SavedScreen() {
     canRetryLocalBookmarkLoad,
     isRetryingLocalBookmarkLoad,
     bookmarkStorageError,
+    calendarStorageError,
   } = useCupCal();
   const [savedOnly, setSavedOnly] = useState(false);
   const agendaEvents = useMemo(
@@ -68,6 +69,15 @@ export default function SavedScreen() {
                 ? `${agendaEvents.length} vorgemerkte Termine`
                 : `${agendaEvents.length} ${agendaEvents.length === 1 ? 'verfügbarer Termin' : 'verfügbare Termine'}`}
             </Text>
+            {calendarStorageError ? (
+              <Text
+                accessibilityRole="alert"
+                testID="agenda-calendar-storage-error"
+                style={[styles.error, { color: colors.warning, marginTop: 8 }]}
+              >
+                {calendarStorageError}
+              </Text>
+            ) : null}
             <View style={[styles.segment, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Pressable
                 accessibilityRole="button"

@@ -33,13 +33,20 @@ jest.mock('@workspace/api-client-react', () => {
     ],
   };
   let serverUnavailable = false;
+  let currentEventsResponse = eventsResponse;
   return {
     useGetEvents: () => ({
-      data: serverUnavailable ? undefined : eventsResponse,
+      data: serverUnavailable ? undefined : currentEventsResponse,
       isError: serverUnavailable,
     }),
     __setServerUnavailable: () => { serverUnavailable = true; },
-    __resetServerAvailability: () => { serverUnavailable = false; },
+    __setEventsData: (data: Array<{ id: string; title: string; endTime: string }>) => {
+      currentEventsResponse = { data };
+    },
+    __resetServerAvailability: () => {
+      serverUnavailable = false;
+      currentEventsResponse = eventsResponse;
+    },
   };
 });
 
@@ -264,6 +271,7 @@ const localEventStore = jest.requireMock('@/services/localEventStore') as {
   saveEventsToCache: jest.Mock<(...args: any[]) => any>;
 };
 const mockedEventsApi = jest.requireMock('@workspace/api-client-react') as {
+  __setEventsData: (data: Array<{ id: string; title: string; endTime: string }>) => void;
   __setServerUnavailable: () => void;
   __resetServerAvailability: () => void;
 };
@@ -448,6 +456,48 @@ test('hält Kalender-Cache- und Favoritenspeicherfehler getrennt', async () => {
   });
   expect(view.getByTestId('calendar-storage-error').props.children)
     .toBe('Termine konnten nicht offline gespeichert werden.');
+});
+
+test('zeigt einen aktuellen Cache-Fehler und entfernt ihn erst nach erfolgreichem Speichern', async () => {
+  const cacheWrite = deferred<void>();
+  localEventStore.saveEventsToCache
+    .mockImplementationOnce(() => cacheWrite.promise)
+    .mockResolvedValue(undefined);
+
+  const view = await render(
+    <AppProvider>
+      <CalendarFilterState />
+      <BookmarkState />
+    </AppProvider>,
+  );
+  await waitFor(() => {
+    expect(localEventStore.saveEventsToCache).toHaveBeenCalledTimes(1);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(localEventStore.saveEventsToCache).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    cacheWrite.reject(new Error('calendar cache unavailable'));
+    await cacheWrite.promise.catch(() => undefined);
+  });
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-storage-error').props.children)
+      .toBe('Termine konnten nicht offline gespeichert werden.');
+  });
+  expect(localEventStore.saveEventsToCache).toHaveBeenCalledTimes(1);
+
+  mockedEventsApi.__setEventsData([{
+    id: 'aktualisierter-termin',
+    title: 'Aktualisierter Termin',
+    endTime: '2099-01-01T00:00:00.000Z',
+  }]);
+  await fireEvent.press(view.getByTestId('select-calendar-category'));
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-storage-error').props.children).toBe('');
+  });
+  expect(localEventStore.saveEventsToCache).toHaveBeenCalledTimes(2);
 });
 
 beforeEach(() => {
