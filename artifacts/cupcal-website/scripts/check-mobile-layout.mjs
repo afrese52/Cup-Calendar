@@ -275,6 +275,15 @@ async function pressTab(send) {
   });
 }
 
+async function waitForFocusUpdate(send) {
+  // DevTools can acknowledge keyup before the browser paints focus-driven scrolling.
+  await send('Runtime.evaluate', {
+    expression: 'new Promise((resolve) => requestAnimationFrame(() => resolve(true)))',
+    awaitPromise: true,
+    returnByValue: true,
+  });
+}
+
 async function inspectKeyboardTopicLink(send) {
   const response = await send('Runtime.evaluate', {
     expression: `(() => {
@@ -345,6 +354,46 @@ async function inspectKeyboardTopicNavigationLink(send) {
   return response.result.value;
 }
 
+async function inspectKeyboardTopicPageTarget(send) {
+  const response = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const element = document.activeElement;
+      if (!element?.matches('a[href]')) return null;
+      const kind = element.matches('.topic-shell .topbar .nav-cta')
+        ? 'home-cta'
+        : element.matches('nav[aria-label="Brotkrumennavigation"] a[href]')
+          ? 'breadcrumb'
+          : element.matches('.topic-related .topic-card')
+            ? 'related'
+            : element.matches('.footer .topic-footer-home')
+              ? 'footer-home'
+              : null;
+      if (!kind) return null;
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        kind,
+        href: element.getAttribute('href'),
+        accessibleName: (element.getAttribute('aria-label') || element.innerText || element.textContent || '')
+          .replace(/\\s+/g, ' ').trim(),
+        visible: style.display !== 'none' && style.visibility !== 'hidden' &&
+          Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
+        insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
+          rect.top >= -1 && rect.bottom <= innerHeight + 1,
+        contentFits: element.scrollWidth <= element.clientWidth + 1 &&
+          element.scrollHeight <= element.clientHeight + 1,
+        focusRingVisible: element.matches(':focus-visible') &&
+          style.outlineStyle === 'solid' && Number.parseFloat(style.outlineWidth) >= 3,
+      };
+    })()`,
+    returnByValue: true,
+  });
+  if (!response.result) {
+    throw new Error('Das Tastaturziel der Themenseite konnte nicht ausgewertet werden.');
+  }
+  return response.result.value;
+}
+
 async function inspectPage(send, route, {
   checkKeyboardTopicLinks = false,
   checkKeyboardTopicNavigation = false,
@@ -352,12 +401,17 @@ async function inspectPage(send, route, {
   let skipLinkFocus;
   let keyboardTopicLinks;
   let keyboardTopicNavigation;
+  let keyboardTopicPageTargets;
+  let headingInitiallyInsideViewport;
   if (route === '/') {
-    await pressTab(send);
     if (checkKeyboardTopicLinks) {
       await send('Runtime.evaluate', {
         expression: "document.documentElement.style.scrollBehavior = 'auto'",
       });
+    }
+    await pressTab(send);
+    if (checkKeyboardTopicLinks) await waitForFocusUpdate(send);
+    if (checkKeyboardTopicLinks) {
       const skipResponse = await send('Runtime.evaluate', {
         expression: `(() => {
           const link = document.querySelector('.skip-link');
@@ -388,17 +442,48 @@ async function inspectPage(send, route, {
     }
   }
   if (route !== '/' && checkKeyboardTopicNavigation) {
+    // Capture the initial layout before any Tab key can scroll the page.
+    const headingResponse = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const heading = document.querySelector('.topic-hero h1');
+        if (!heading) return false;
+        const rect = heading.getBoundingClientRect();
+        const style = getComputedStyle(heading);
+        return style.display !== 'none' && style.visibility !== 'hidden' &&
+          Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0 &&
+          rect.left >= -1 && rect.right <= innerWidth + 1 &&
+          rect.top >= -1 && rect.bottom <= innerHeight + 1;
+      })()`,
+      returnByValue: true,
+    });
+    headingInitiallyInsideViewport = Boolean(headingResponse.result?.value);
     await send('Runtime.evaluate', {
       expression: "document.documentElement.style.scrollBehavior = 'auto'",
     });
     keyboardTopicNavigation = [];
+    keyboardTopicPageTargets = [];
     const seenHrefs = new Set();
-    for (let index = 0; index < 24 && keyboardTopicNavigation.length < 3; index += 1) {
+    const seenPageTargets = new Set();
+    for (
+      let index = 0;
+      index < 48 && (keyboardTopicNavigation.length < 3 || keyboardTopicPageTargets.length < 5);
+      index += 1
+    ) {
       await pressTab(send);
-      const link = await inspectKeyboardTopicNavigationLink(send);
-      if (!link || seenHrefs.has(link.href)) continue;
-      seenHrefs.add(link.href);
-      keyboardTopicNavigation.push(link);
+      await waitForFocusUpdate(send);
+      const navLink = await inspectKeyboardTopicNavigationLink(send);
+      if (navLink && !seenHrefs.has(navLink.href)) {
+        seenHrefs.add(navLink.href);
+        keyboardTopicNavigation.push(navLink);
+      }
+      const pageTarget = await inspectKeyboardTopicPageTarget(send);
+      if (pageTarget) {
+        const key = `${pageTarget.kind}:${pageTarget.href}`;
+        if (!seenPageTargets.has(key)) {
+          seenPageTargets.add(key);
+          keyboardTopicPageTargets.push(pageTarget);
+        }
+      }
     }
   }
   const response = await send('Runtime.evaluate', {
@@ -701,6 +786,8 @@ async function inspectPage(send, route, {
   if (keyboardTopicNavigation) {
     result.keyboardTopicNavigation = keyboardTopicNavigation;
     result.keyboardTopicNavigationChecked = true;
+    result.keyboardTopicPageTargets = keyboardTopicPageTargets;
+    result.headingInitiallyInsideViewport = headingInitiallyInsideViewport;
   }
   return result;
 }
@@ -878,6 +965,9 @@ function assertPageLayout(page, viewport, result) {
       issues.push('Mindestens ein Themenlink lässt sich nicht sichtbar fokussieren');
     }
     if (result.keyboardTopicNavigationChecked) {
+      if (!result.headingInitiallyInsideViewport) {
+        issues.push('Themenüberschrift liegt beim ersten Laden nicht im sichtbaren Viewport');
+      }
       const expectedPaths = seoTopicPages.map((topic) => topic.path);
       if (result.keyboardTopicNavigation.length !== expectedPaths.length) {
         issues.push('Nicht alle Links der Themennavigation werden mit der Tab-Taste erreicht');
@@ -890,6 +980,28 @@ function assertPageLayout(page, viewport, result) {
           !link.focusRingVisible
         ) {
           issues.push(`Themenlink ${expectedPath} ist bei Tastaturnavigation nicht vollständig sichtbar`);
+        }
+      }
+      const expectedPageTargets = [
+        { kind: 'home-cta', href: '/' },
+        { kind: 'breadcrumb', href: '/' },
+        ...seoTopicPages
+          .filter((topic) => topic.path !== page.path)
+          .map((topic) => ({ kind: 'related', href: topic.path })),
+        { kind: 'footer-home', href: '/' },
+      ];
+      if (result.keyboardTopicPageTargets.length !== expectedPageTargets.length) {
+        issues.push('Nicht alle Aktions-, Brotkrumen- und Weiterlesen-Links werden mit der Tab-Taste erreicht');
+      }
+      for (const expectedTarget of expectedPageTargets) {
+        const target = result.keyboardTopicPageTargets.find((candidate) =>
+          candidate.kind === expectedTarget.kind && candidate.href === expectedTarget.href
+        );
+        if (
+          !target || !target.accessibleName || !target.visible || !target.insideViewport ||
+          !target.contentFits || !target.focusRingVisible
+        ) {
+          issues.push(`Das Tastaturziel ${expectedTarget.kind} ${expectedTarget.href} ist nicht sichtbar oder lesbar`);
         }
       }
     }
@@ -921,6 +1033,46 @@ function assertPageLayout(page, viewport, result) {
     issues,
     [],
     `${page.path} bei ${viewport.label}: ${issues.join('; ')}\n${JSON.stringify(result, null, 2)}`,
+  );
+}
+
+function assertVisibilityGuardsRejectBadTargets(page, viewport, result) {
+  if (!result.keyboardTopicNavigationChecked) return;
+
+  // Negative controls ensure hidden, off-screen, or clipped targets still fail.
+  const assertRejected = (badResult, expectedMessage, description) => {
+    assert.throws(
+      () => assertPageLayout(page, viewport, badResult),
+      (error) => error.message.includes(expectedMessage),
+      description,
+    );
+  };
+  const withBadNavigationLink = (property) => ({
+    ...result,
+    keyboardTopicNavigation: result.keyboardTopicNavigation.map((link, index) =>
+      index === 0 ? { ...link, [property]: false } : link
+    ),
+  });
+
+  assertRejected(
+    { ...result, headingInitiallyInsideViewport: false },
+    'Themenüberschrift liegt beim ersten Laden nicht im sichtbaren Viewport',
+    'Eine außerhalb des Viewports liegende Themenseiten-Überschrift muss den Check fehlschlagen lassen.',
+  );
+  assertRejected(
+    withBadNavigationLink('visible'),
+    'bei Tastaturnavigation nicht vollständig sichtbar',
+    'Ein unsichtbarer, fokussierter Themenlink muss den Check fehlschlagen lassen.',
+  );
+  assertRejected(
+    withBadNavigationLink('insideViewport'),
+    'bei Tastaturnavigation nicht vollständig sichtbar',
+    'Ein außerhalb des Viewports fokussierter Themenlink muss den Check fehlschlagen lassen.',
+  );
+  assertRejected(
+    withBadNavigationLink('contentFits'),
+    'bei Tastaturnavigation nicht vollständig sichtbar',
+    'Ein abgeschnittener, fokussierter Themenlink muss den Check fehlschlagen lassen.',
   );
 }
 
@@ -1343,6 +1495,9 @@ async function run() {
             viewport.width <= 360 && viewport.height >= 800,
         });
         assertPageLayout(page, viewport, result);
+        if (result.keyboardTopicNavigationChecked) {
+          assertVisibilityGuardsRejectBadTargets(page, viewport, result);
+        }
         console.log(
           `${page.path} · ${viewport.label}: Inhalte, Logos und Bedienelemente sichtbar; kein Seitenüberlauf.`,
         );
