@@ -3440,47 +3440,74 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
   });
 });
 
-test('sendet bei synchronen Mehrfachklicks vor dem nächsten Render nur eine Bestätigung', async () => {
+test('sendet bei synchronen Mehrfachklicks nur eine Bestätigung und erlaubt den Versuch nach der Wartezeit', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
-  let finishConfirmation!: () => void;
+  const pendingConfirmations: Array<() => void> = [];
   mockedSupabase.requestEmailConfirmation.mockImplementation(
     () => new Promise<void>((resolve) => {
-      finishConfirmation = resolve;
+      pendingConfirmations.push(resolve);
     }),
   );
   const view = await openSettings();
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
   const resendButton = view.getByTestId('resend-confirmation-button');
+  jest.useFakeTimers();
   const target = {};
-  await act(async () => {
-    const click = resendButton.props.onClick as (event: {
-      currentTarget: object;
-      target: object;
-    }) => void;
-    click({ currentTarget: target, target });
-    click({ currentTarget: target, target });
-    click({ currentTarget: target, target });
-  });
 
-  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+  try {
+    await act(async () => {
+      const click = resendButton.props.onClick as (event: {
+        currentTarget: object;
+        target: object;
+      }) => void;
+      click({ currentTarget: target, target });
+      click({ currentTarget: target, target });
+      click({ currentTarget: target, target });
+    });
 
-  await waitFor(() => {
-    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState).toEqual({
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+    expect(pendingConfirmations).toHaveLength(1);
+    expect(resendButton.props.accessibilityState).toEqual({
       disabled: true,
       busy: true,
     });
-    expect(view.getByTestId('resend-confirmation-button').props.accessibilityLabel).toBe(
-      'Bestätigungslink wird gesendet',
+    expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink wird gesendet');
+
+    await act(async () => pendingConfirmations[0]!());
+    expect(view.getByTestId('auth-success-message')).toBeTruthy();
+    expect(resendButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+    expect(resendButton.props.accessibilityLabel).toMatch(
+      /^Bestätigungslink erneut senden\. Gesperrt\. Noch \d+ Sekunden Wartezeit\.$/,
     );
-  });
-  await act(async () => finishConfirmation());
-  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
-  expect(view.getByTestId('resend-confirmation-button').props.accessibilityState).toMatchObject({
-    disabled: true,
-    busy: false,
-  });
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+    });
+    expect(resendButton.props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+    expect(pendingConfirmations).toHaveLength(2);
+
+    await act(async () => pendingConfirmations[1]!());
+    expect(view.getByTestId('auth-success-message')).toBeTruthy();
+    expect(resendButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+  } finally {
+    await act(async () => view.unmount());
+    jest.useRealTimers();
+  }
 });
 
 test('sendet aus der Registrierungsbestätigung bei synchronen Mehrfachklicks nur einen Link', async () => {
