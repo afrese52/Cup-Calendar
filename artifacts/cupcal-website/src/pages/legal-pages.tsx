@@ -178,12 +178,16 @@ export function LegalPageView({ page }: { page: LegalPageMetadata }) {
           oder Analyse-SDK.
         </p>
         <p>
-          Die Website misst zusätzlich die Interaction to Next Paint (INP) als zusammengefasste
-          Reaktionszeit der langsamsten relevanten Interaktion eines Seitenaufrufs. Wenn Replit-Analytics
-          aktiviert ist und die vorhandene Analytics-Schnittstelle bereitsteht, wird beim Verlassen der
-          Seite ein Ereignis mit dem auf Millisekunden gerundeten INP-Wert und seiner Leistungskategorie
-          übertragen. Das Ereignis enthält keine Kennung der Messung, keine Klickziele und keine
-          eingegebenen Inhalte. Ohne Analytics-Schnittstelle werden keine CupCal-Ereignisse gesendet.
+          Die Website erfasst zusätzlich die Core Web Vitals Largest Contentful Paint (LCP),
+          Cumulative Layout Shift (CLS) und Interaction to Next Paint (INP). Die Werte werden während
+          des Besuchs nur im Arbeitsspeicher gesammelt. Wenn Replit-Analytics in den
+          Veröffentlichungseinstellungen aktiviert ist und die vorhandene Analytics-Schnittstelle
+          bereitsteht, überträgt CupCal beim Verlassen der Seite je einen verfügbaren Messwert mit
+          Leistungskategorie und der groben Seitenart „Startseite“ oder „Themenseite“. LCP und INP
+          werden auf Millisekunden, CLS auf drei Nachkommastellen gerundet. Die CupCal-Ereignisse
+          enthalten weder die konkrete URL noch eine Kennung der Messung, Klickziele,
+          Seitenelemente oder eingegebene Inhalte. Ohne Analytics-Schnittstelle werden keine
+          CupCal-Ereignisse gesendet.
         </p>
       </section>
       <section className="legal-section" aria-labelledby="privacy-providers">

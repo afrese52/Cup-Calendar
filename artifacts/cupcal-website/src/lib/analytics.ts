@@ -1,11 +1,29 @@
-import { onINP, type INPMetric } from 'web-vitals';
+import {
+  onCLS,
+  onINP,
+  onLCP,
+  type CLSMetric,
+  type INPMetric,
+  type LCPMetric,
+} from 'web-vitals';
+import { normalizeWebsitePath, seoTopicPages } from '../content/seo-pages';
 
 type AnalyticsData = Record<string, string | number | boolean>;
 
 const AVAILABILITY_CTA_PLACEMENT_KEY = 'cupcal:availability-cta-placement';
 const TOPIC_ENTRY_ATTRIBUTION_KEY = 'cupcal:topic-entry-attribution';
 const TOPIC_ENTRY_ATTRIBUTION_MAX_AGE_MS = 5 * 60 * 1000;
-let inpTrackingStarted = false;
+let webVitalsTrackingStarted = false;
+
+export type FieldPerformancePageType = 'home' | 'topic';
+
+type WebVitalsRegistrars = {
+  onLCP: typeof onLCP;
+  onCLS: typeof onCLS;
+  onINP: typeof onINP;
+};
+
+const webVitalsRegistrars: WebVitalsRegistrars = { onLCP, onCLS, onINP };
 
 declare global {
   interface Window {
@@ -107,14 +125,55 @@ export function getAvailabilityCtaPlacement(): string | undefined {
   }
 }
 
-export function startINPTracking(registerINP: typeof onINP = onINP): void {
-  if (typeof window === 'undefined' || inpTrackingStarted) return;
-  inpTrackingStarted = true;
+export function getFieldPerformancePageType(pathname: string): FieldPerformancePageType | undefined {
+  const normalizedPath = normalizeWebsitePath(pathname);
+  const configuredBasePath = import.meta.env.BASE_URL;
+  const normalizedBasePath = configuredBasePath.startsWith('/')
+    ? normalizeWebsitePath(configuredBasePath)
+    : '/';
+  const appPath = normalizedBasePath !== '/' && normalizedPath.startsWith(normalizedBasePath)
+    ? normalizeWebsitePath(normalizedPath.slice(normalizedBasePath.length - 1))
+    : normalizedPath;
 
+  if (appPath === '/') return 'home';
+  return seoTopicPages.some((page) => normalizeWebsitePath(page.path) === appPath)
+    ? 'topic'
+    : undefined;
+}
+
+export function startWebVitalsTracking(
+  registerers: WebVitalsRegistrars = webVitalsRegistrars,
+  pathname?: string,
+): void {
+  if (typeof window === 'undefined' || webVitalsTrackingStarted) return;
+  const pageType = getFieldPerformancePageType(pathname ?? window.location.pathname);
+  if (!pageType) return;
+  webVitalsTrackingStarted = true;
+
+  let latestLCP: { value_ms: number; rating: LCPMetric['rating'] } | undefined;
+  let latestCLS: { value: number; rating: CLSMetric['rating'] } | undefined;
   let latestINP: { value_ms: number; rating: INPMetric['rating'] } | undefined;
   let reportedForActivation = false;
 
-  registerINP((metric) => {
+  registerers.onLCP((metric) => {
+    if (!Number.isFinite(metric.value) || metric.value <= 0) return;
+
+    latestLCP = {
+      value_ms: Math.round(metric.value),
+      rating: metric.rating,
+    };
+  });
+
+  registerers.onCLS((metric) => {
+    if (!Number.isFinite(metric.value) || metric.value < 0) return;
+
+    latestCLS = {
+      value: Math.round((metric.value + Number.EPSILON) * 1000) / 1000,
+      rating: metric.rating,
+    };
+  });
+
+  registerers.onINP((metric) => {
     if (!Number.isFinite(metric.value) || metric.value <= 0) return;
 
     latestINP = {
@@ -124,13 +183,17 @@ export function startINPTracking(registerINP: typeof onINP = onINP): void {
   });
 
   window.addEventListener('pagehide', () => {
-    if (reportedForActivation || !latestINP) return;
+    if (reportedForActivation || (!latestLCP && !latestCLS && !latestINP)) return;
     reportedForActivation = true;
-    trackEvent('web_vital_inp', latestINP);
+    if (latestLCP) trackEvent('web_vital_lcp', { ...latestLCP, page_type: pageType });
+    if (latestCLS) trackEvent('web_vital_cls', { ...latestCLS, page_type: pageType });
+    if (latestINP) trackEvent('web_vital_inp', { ...latestINP, page_type: pageType });
   });
 
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
+    latestLCP = undefined;
+    latestCLS = undefined;
     latestINP = undefined;
     reportedForActivation = false;
   });
