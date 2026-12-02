@@ -64,6 +64,31 @@ ausreichende CrUX-Daten. Der letzte tatsächlich verifizierte Feldstatus stammt
 vom 21. November 2026. Die vorhandenen Lighthouse-Laborwerte weiter unten
 bleiben getrennt und sind kein Ersatz für Feld-INP.
 
+## PSI-Nachprüfung am 2. Dezember 2026
+
+Ein PSI-Bericht vom 2. Dezember 2026, 08:05 Uhr, zeigte in der mobilen Ansicht
+erneut die Meldung, dass der Chrome User Experience Report für diese Seite
+keine ausreichenden realen Nutzungsdaten enthält („No Data“). Eine spätere
+Berichtsansicht blieb beim Laden; der Befund ließ sich dort nicht erneut
+vollständig anzeigen.
+
+| Merkmal | Ergebnis |
+| --- | --- |
+| Geprüfte Seite | `https://cupcal.af-software.app/` |
+| PSI-Prüfdatum | 2. Dezember 2026, Bericht um ca. 08:05 Uhr |
+| Geräteklasse mit angezeigtem Feldbefund | Mobil (PHONE): keine ausreichenden CrUX-Daten, kein INP-Wert |
+| Desktop | Angefragt, aber die Felddatenanzeige blieb beim Laden; kein verifizierbarer Wert |
+| Domain-/Origin-Daten | Nicht abrufbar; die API lieferte kein Ergebnisobjekt |
+| Rollierender Zeitraum | PSI beschreibt CrUX als rollierenden 28-Tage-Zeitraum; bei „No Data“ wurden keine konkreten Start- und Enddaten angezeigt |
+| Datenumfang | Für die mobile Seiten-URL nicht ausreichend; keine Stichproben- oder Besuchszahl angezeigt. Desktop und Origin bleiben ungeklärt |
+| API-Antwort | Mobile und Desktop jeweils HTTP 429 wegen ausgeschöpftem Tageskontingent; kein Felddaten- oder INP-Wert aus diesen Antworten |
+
+Damit ist nur der mobile Seitenbefund für diesen Bericht bestätigt. Die
+fehlende CrUX-Abdeckung ist kein INP-Wert von null und sagt nichts über die
+tatsächliche Interaktionslatenz aus. Desktop- und Origin-Daten konnten in
+dieser Nachprüfung nicht bestätigt werden. Die Lighthouse-Laborwerte im
+folgenden Abschnitt bleiben klar davon getrennt.
+
 ## Mobiler Labortest aller Website-Seiten
 
 Prüfung vom 22. November 2026 mit dem lokalen Produktionsbuild: Chromium im
