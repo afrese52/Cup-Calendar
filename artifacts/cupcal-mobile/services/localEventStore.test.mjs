@@ -5,6 +5,80 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createLocalEventStore } from './localEventStoreCore.ts';
+import { createWebEventStore } from './localEventStore.ts';
+
+const WEB_CACHE_KEY = 'cupcal.events.v1';
+
+function createWebStorage(initialValue) {
+  const values = new Map();
+  if (initialValue !== undefined) values.set(WEB_CACHE_KEY, JSON.stringify(initialValue));
+
+  return {
+    values,
+    async getItem(key) {
+      return values.get(key) ?? null;
+    },
+    async setItem(key, value) {
+      values.set(key, value);
+    },
+    async removeItem(key) {
+      values.delete(key);
+    },
+  };
+}
+
+function makeWebEvent(id, endTime) {
+  const startTime = new Date(Date.parse(endTime) - 60 * 60 * 1000).toISOString();
+  return {
+    id,
+    title: `Termin ${id}`,
+    description: 'Offline-Testtermin',
+    region: 'EU',
+    gameMode: 'Battle Royale',
+    gameRuleset: null,
+    tournamentSeries: null,
+    teamFormat: 'Solo',
+    tournamentType: 'Cash Cup',
+    category: 'Turnier',
+    startTime,
+    endTime,
+    featured: false,
+  };
+}
+
+test('Web-Cache lädt nach einem Neustart keine abgelaufenen Termine', async () => {
+  const now = Date.parse('2026-12-02T12:00:00.000Z');
+  const expiredEvent = makeWebEvent('expired-event', new Date(now - 1).toISOString());
+  const currentEvent = makeWebEvent('current-event', new Date(now + 60_000).toISOString());
+  const storage = createWebStorage({
+    savedAt: now - 1_000,
+    events: [expiredEvent, currentEvent],
+  });
+  const { loadCachedEvents } = createWebEventStore(storage, () => now);
+
+  assert.deepEqual(await loadCachedEvents(), [currentEvent]);
+});
+
+test('Web-Cache speichert keine abgelaufenen bestehenden oder neuen Termine', async () => {
+  const now = Date.parse('2026-12-02T12:00:00.000Z');
+  const expiredExisting = makeWebEvent('expired-existing', new Date(now - 1).toISOString());
+  const currentExisting = makeWebEvent('current-existing', new Date(now + 60_000).toISOString());
+  const expiredIncoming = makeWebEvent('expired-incoming', new Date(now - 2).toISOString());
+  const currentIncoming = makeWebEvent('current-incoming', new Date(now + 120_000).toISOString());
+  const storage = createWebStorage({
+    savedAt: now - 1_000,
+    events: [expiredExisting, currentExisting],
+  });
+  const { saveEventsToCache } = createWebEventStore(storage, () => now);
+
+  await saveEventsToCache([expiredIncoming, currentIncoming]);
+
+  const savedCache = JSON.parse(storage.values.get(WEB_CACHE_KEY));
+  assert.deepEqual(
+    savedCache.events.map((event) => event.id).sort(),
+    ['current-existing', 'current-incoming'],
+  );
+});
 
 function createSQLiteAdapter(database, { afterRunAsync } = {}) {
   const bindings = (params) => params === undefined
