@@ -159,6 +159,64 @@ test('Brand-Link und Hauptnavigation melden Ereignis, Ziel und Platzierung', asy
   }
 });
 
+test('Trackerfehler unterbricht Brand- und Themenlinks nicht', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  await renderApp('/');
+
+  const links = [
+    { testId: 'link-home', href: '/' },
+    { testId: `link-topic-${seoTopicPages[0].slug}`, href: seoTopicPages[0].path },
+  ];
+  const originalUmami = dom.window.umami;
+  const uncaughtErrors = [];
+  let trackerCalls = 0;
+  const onWindowError = (event) => {
+    uncaughtErrors.push(event.error ?? event.message);
+    event.preventDefault();
+  };
+  dom.window.addEventListener('error', onWindowError);
+  dom.window.umami = {
+    track() {
+      trackerCalls += 1;
+      throw new Error('Analytics ist nicht erreichbar');
+    },
+  };
+
+  try {
+    for (const { testId, href } of links) {
+      const link = dom.window.document.querySelector(`[data-testid="${testId}"]`);
+      assert.ok(link, `${testId} muss vorhanden sein`);
+      assert.equal(link.getAttribute('href'), href);
+
+      let clickReachedDocument = false;
+      let navigationWasPreventedBeforeTestCleanup;
+      dom.window.document.addEventListener('click', (event) => {
+        if (event.target !== link) return;
+        clickReachedDocument = true;
+        navigationWasPreventedBeforeTestCleanup = event.defaultPrevented;
+        event.preventDefault();
+      }, { once: true });
+
+      await assert.doesNotReject(
+        async () => act(async () => link.click()),
+        `${testId} muss trotz Trackerfehler klickbar bleiben`,
+      );
+      assert.equal(clickReachedDocument, true, `${testId} muss den normalen Klickablauf erreichen`);
+      assert.equal(
+        navigationWasPreventedBeforeTestCleanup,
+        false,
+        `Der Tracker darf die Navigation von ${testId} nicht abbrechen`,
+      );
+    }
+  } finally {
+    dom.window.umami = originalUmami;
+    dom.window.removeEventListener('error', onWindowError);
+  }
+
+  assert.equal(trackerCalls, links.length, 'Jeder Linkklick muss den fehlerhaften Tracker einmal aufrufen');
+  assert.deepEqual(uncaughtErrors, [], 'Trackerfehler dürfen keine ungefangenen Browserfehler erzeugen');
+});
+
 test('Store-Öffnungen melden Plattform und Platzierung getrennt vom Statusklick', async () => {
   const { trackStoreOpenClick } = await vite.ssrLoadModule('/src/lib/analytics.ts');
 
