@@ -7,6 +7,10 @@ import { createServer } from 'vite';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const builtHtmlPath = path.join(projectRoot, 'dist/public/index.html');
+const prerenderTemplatePath = path.join(projectRoot, 'dist/seo-prerender-template.html');
+const outputRoot = process.env.CUPCAL_PRERENDER_OUTPUT_DIR
+  ? path.resolve(process.env.CUPCAL_PRERENDER_OUTPUT_DIR)
+  : path.join(projectRoot, 'dist/public');
 const sourceSitemapPath = path.join(projectRoot, 'public/sitemap.xml');
 const rootMarker = '<div id="root"></div>';
 
@@ -184,6 +188,8 @@ try {
     {
       confirmedStoreLinks,
       createSoftwareApplicationSchema,
+      createStoreSearchMetadata,
+      getOfficialStoreUrl,
       homePageDescription,
       SEO_DESCRIPTION_MAX_LENGTH,
       SEO_DESCRIPTION_MIN_LENGTH,
@@ -199,6 +205,16 @@ try {
     vite.ssrLoadModule('/src/content/legal-pages.ts'),
     vite.ssrLoadModule('/src/pages/legal-pages.tsx'),
   ]);
+  const requestedStoreLinks = process.env.CUPCAL_PRERENDER_STORE_LINKS;
+  if (requestedStoreLinks) {
+    const parsedStoreLinks = JSON.parse(requestedStoreLinks);
+    confirmedStoreLinks.android = getOfficialStoreUrl(parsedStoreLinks.android ?? null, 'android');
+    confirmedStoreLinks.ios = getOfficialStoreUrl(parsedStoreLinks.ios ?? null, 'ios');
+  }
+  const storeSearchMetadata = createStoreSearchMetadata(confirmedStoreLinks);
+  const renderedHomePageDescription = requestedStoreLinks
+    ? storeSearchMetadata.homePageDescription
+    : homePageDescription;
   const sitemap = await fs.readFile(sourceSitemapPath, 'utf8');
   const sourceCss = await fs.readFile(path.join(projectRoot, 'src/index.css'), 'utf8');
   if (!sourceCss.includes(':focus-visible') || !sourceCss.includes('.skip-link:focus-visible')) {
@@ -218,10 +234,20 @@ try {
     }
   }
 
-  const shellHtml = await fs.readFile(builtHtmlPath, 'utf8');
+  let shellHtml = await fs.readFile(builtHtmlPath, 'utf8');
+  if (!shellHtml.includes(rootMarker)) {
+    try {
+      shellHtml = await fs.readFile(prerenderTemplatePath, 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   if (!shellHtml.includes(rootMarker)) {
     throw new Error('Der Root-Platzhalter für das Vorab-Rendering fehlt im Build.');
   }
+  await fs.mkdir(path.dirname(prerenderTemplatePath), { recursive: true });
+  await fs.writeFile(prerenderTemplatePath, shellHtml);
+  await fs.mkdir(outputRoot, { recursive: true });
 
   function renderPage(pathname, expectedHeading, page, isLegalPage = false) {
     const renderedApp = renderToString(
@@ -278,17 +304,22 @@ try {
 
   const home = renderPage('/', 'Dein ', null);
   await fs.writeFile(
-    builtHtmlPath,
+    path.join(outputRoot, 'index.html'),
     withHomeMetadata(
       home.html,
       extractDocumentTitle(home.html),
-      homePageDescription,
-      createSoftwareApplicationSchema(confirmedStoreLinks, homePageDescription, SITE_ORIGIN),
+      renderedHomePageDescription,
+      createSoftwareApplicationSchema(confirmedStoreLinks, renderedHomePageDescription, SITE_ORIGIN),
     ),
   );
   console.log(`Startseite vorab gerendert: ${home.renderedLength} Zeichen.`);
 
-  for (const page of seoTopicPages) {
+  const renderedSeoTopicPages = requestedStoreLinks
+    ? seoTopicPages.map((page) => page.slug === 'turnierkalender-app'
+      ? { ...page, description: storeSearchMetadata.calendarAppDescription }
+      : page)
+    : seoTopicPages;
+  for (const page of renderedSeoTopicPages) {
     if (page.title.length < 45 || page.title.length > 65) {
       throw new Error(`Der Seitentitel für ${page.path} ist zu kurz oder zu lang.`);
     }
@@ -305,8 +336,7 @@ try {
     }
     const { html, renderedLength } = renderPage(page.path, page.h1, page);
     const outputPath = path.join(
-      projectRoot,
-      'dist/public',
+      outputRoot,
       page.slug,
       'index.html',
     );
@@ -319,8 +349,7 @@ try {
     const { html: renderedHtml, renderedLength } = renderPage(page.path, page.h1, null, true);
     const html = withLegalMetadata(renderedHtml, page);
     const outputPath = path.join(
-      projectRoot,
-      'dist/public',
+      outputRoot,
       page.slug,
       'index.html',
     );
@@ -337,8 +366,7 @@ try {
   );
   const confirmationHtml = withLegalMetadata(confirmation.html, deletionConfirmationPage);
   const confirmationOutputPath = path.join(
-    projectRoot,
-    'dist/public',
+    outputRoot,
     'konto-loeschen',
     'bestaetigen',
     'index.html',
