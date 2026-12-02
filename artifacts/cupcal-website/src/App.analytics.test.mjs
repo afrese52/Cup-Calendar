@@ -234,6 +234,89 @@ test('Store-Öffnungen melden Plattform und Platzierung getrennt vom Statusklick
   }
 });
 
+test('Bestätigte Store-Links nennen Plattform, Store und neuen Tab verständlich', async () => {
+  const { confirmedStoreLinks, seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const originalLinks = { ...confirmedStoreLinks };
+  const androidUrl = 'https://play.google.com/store/apps/details?id=de.cup.calendar';
+  const iosUrl = 'https://apps.apple.com/app/cupcal/id1234567890';
+
+  try {
+    confirmedStoreLinks.android = androidUrl;
+    confirmedStoreLinks.ios = null;
+    await renderApp('/');
+
+    for (const testId of ['button-download-status', 'button-availability', 'link-google-play']) {
+      const link = dom.window.document.querySelector(`[data-testid="${testId}"]`);
+      assert.ok(link, `${testId} muss bei bestätigtem Android-Link vorhanden sein`);
+      assert.equal(link.getAttribute('href'), androidUrl);
+      assert.equal(link.getAttribute('target'), '_blank');
+      assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+      assert.match(
+        link.getAttribute('aria-label') ?? '',
+        /Android.*Google Play.*öffnet in neuem Tab/,
+        `${testId} muss Android, Google Play und den neuen Tab ansagen`,
+      );
+    }
+
+    await renderApp(seoTopicPages.find((page) => page.slug === 'turnierkalender-app').path);
+    const topicAndroidLink = dom.window.document.querySelector('[data-testid="link-topic-google-play"]');
+    assert.ok(topicAndroidLink, 'Die Kalender-App-Themenseite muss den bestätigten Android-Link zeigen');
+    assert.equal(topicAndroidLink.getAttribute('href'), androidUrl);
+    assert.equal(topicAndroidLink.getAttribute('target'), '_blank');
+    assert.equal(topicAndroidLink.getAttribute('rel'), 'noopener noreferrer');
+    assert.match(topicAndroidLink.getAttribute('aria-label') ?? '', /Android.*Google Play.*öffnet in neuem Tab/);
+    assert.equal(
+      dom.window.document.querySelector('[data-testid="link-topic-app-store"]'),
+      null,
+      'Ohne bestätigten iOS-Link darf es keinen App-Store-Downloadlink geben',
+    );
+
+    confirmedStoreLinks.ios = iosUrl;
+    await renderApp(seoTopicPages.find((page) => page.slug === 'turnierkalender-app').path);
+    const topicIosLink = dom.window.document.querySelector('[data-testid="link-topic-app-store"]');
+    assert.ok(topicIosLink, 'Ein bestätigter iOS-Link muss auf der Themenseite erscheinen');
+    assert.match(topicIosLink.getAttribute('aria-label') ?? '', /iOS.*Apple App Store.*öffnet in neuem Tab/);
+  } finally {
+    confirmedStoreLinks.android = originalLinks.android;
+    confirmedStoreLinks.ios = originalLinks.ios;
+    await renderApp('/');
+  }
+});
+
+test('Nicht bestätigtes iOS erscheint als Verfügbarkeitsstatus, nicht als Download', async () => {
+  const { confirmedStoreLinks, seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const originalLinks = { ...confirmedStoreLinks };
+
+  try {
+    confirmedStoreLinks.android = null;
+    confirmedStoreLinks.ios = null;
+    await renderApp('/');
+
+    const iosStatus = dom.window.document.querySelector('[data-testid="status-ios"]');
+    assert.ok(iosStatus, 'Der iOS-Verfügbarkeitsstatus muss auf der Startseite vorhanden sein');
+    assert.match(iosStatus.textContent, /iOS · noch nicht verfügbar/);
+    assert.equal(iosStatus.querySelector('a'), null, 'Nicht verfügbares iOS darf keinen Downloadlink zeigen');
+    assert.doesNotMatch(iosStatus.textContent, /Download|laden/i);
+    assert.equal(
+      dom.window.document.querySelector('[data-testid="link-app-store"]'),
+      null,
+      'Ohne bestätigten iOS-Link darf es auf der Startseite keinen App-Store-Link geben',
+    );
+
+    const calendarPage = seoTopicPages.find((page) => page.slug === 'turnierkalender-app');
+    await renderApp(calendarPage.path);
+    assert.equal(
+      dom.window.document.querySelector('.topic-store-ctas'),
+      null,
+      'Ohne bestätigte Store-Links darf die Themenseite keine Download-Schaltflächen anzeigen',
+    );
+  } finally {
+    confirmedStoreLinks.android = originalLinks.android;
+    confirmedStoreLinks.ios = originalLinks.ios;
+    await renderApp('/');
+  }
+});
+
 test('Wiederholte Bereichsansichten zählen nur einmal und bleiben ohne CTA-Zuordnung', async () => {
   autoIntersect = false;
   dom.window.sessionStorage.clear();

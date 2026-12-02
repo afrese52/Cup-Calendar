@@ -89,6 +89,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="link-topic-google-play"
+                  aria-label="CupCal für Android bei Google Play herunterladen (öffnet in neuem Tab)"
                   onClick={() => trackStoreOpenClick('android', 'calendar_app_topic')}
                 >
                   <Download aria-hidden="true" /> Android bei Google Play herunterladen <ArrowRight aria-hidden="true" />
@@ -101,6 +102,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="link-topic-app-store"
+                  aria-label="CupCal für iOS im Apple App Store laden (öffnet in neuem Tab)"
                   onClick={() => trackStoreOpenClick('ios', 'calendar_app_topic')}
                 >
                   <Download aria-hidden="true" /> CupCal im App Store laden <ArrowRight aria-hidden="true" />

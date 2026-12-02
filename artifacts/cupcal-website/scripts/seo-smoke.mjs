@@ -448,6 +448,7 @@ async function runSmokeTest() {
     const observedDescriptions = new Set();
     const observedCanonicals = new Set();
     const storeLinkTargets = [];
+    const structuredDataTargets = [];
     let calendarAppAnchors = [];
     let homepageAnchors = [];
     const pageAnchorsByPath = new Map();
@@ -535,6 +536,10 @@ async function runSmokeTest() {
       assert.equal(headings.length, 1, `${sitemapPageUrl.pathname} muss genau eine H1 enthalten.`);
 
       const schemaNodes = extractStructuredData(html, sitemapPageUrl.pathname);
+      structuredDataTargets.push({
+        pagePath: sitemapPageUrl.pathname,
+        data: schemaNodes,
+      });
       const availabilitySources = [
         {
           label: `${sitemapPageUrl.pathname}: Seiteninhalt`,
@@ -843,6 +848,7 @@ async function runSmokeTest() {
     assertStoreLinksConfirmed(storeLinkTargets, {
       baseUrl,
       confirmedStoreLinks: Object.values(confirmedStoreLinks),
+      structuredData: structuredDataTargets,
     });
 
     const notFoundResponse = await fetchSeoResource(`${baseUrl}/__cupcal-seo-smoke-test-not-found__/`);
