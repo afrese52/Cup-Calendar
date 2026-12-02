@@ -678,17 +678,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const importLegacyBookmarks = useCallback(async () => {
     const activeUserId = currentUserId.current;
+    const sessionVersion = currentSessionVersion.current;
     if (!activeUserId || legacyBookmarkImport?.userId !== activeUserId) return;
+    const isCurrentSession = () =>
+      currentUserId.current === activeUserId &&
+      currentSessionVersion.current === sessionVersion;
     setBookmarkStorageError(null);
     try {
       const importedIds = await importAnonymousBookmarksForUser(activeUserId);
-      if (currentUserId.current !== activeUserId) return;
+      if (!isCurrentSession()) return;
       currentBookmarkIds.current = importedIds;
       setBookmarkedIds(importedIds);
       setLegacyBookmarkImport(null);
       await syncBookmarks(activeUserId);
     } catch {
-      setBookmarkStorageError('Alte Favoriten konnten nicht übernommen werden.');
+      if (isCurrentSession()) {
+        setBookmarkStorageError('Alte Favoriten konnten nicht übernommen werden.');
+      }
     }
   }, [legacyBookmarkImport, syncBookmarks]);
 

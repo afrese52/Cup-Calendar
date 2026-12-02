@@ -143,6 +143,8 @@ function BookmarkState() {
     bookmarkSyncStatus,
     bookmarkSyncError,
     bookmarkRealtimeUnavailable,
+      legacyBookmarkImportCount,
+      importLegacyBookmarks,
     calendarStorageError,
     bookmarkStorageError,
     canRetryLocalBookmarkLoad,
@@ -159,6 +161,7 @@ function BookmarkState() {
       <Text testID="bookmark-sync-status">{bookmarkSyncStatus}</Text>
       <Text testID="bookmark-sync-error">{bookmarkSyncError ?? ''}</Text>
       <Text testID="bookmark-realtime-unavailable">{String(bookmarkRealtimeUnavailable)}</Text>
+      <Text testID="legacy-bookmark-import-count">{String(legacyBookmarkImportCount)}</Text>
       <Text testID="calendar-storage-error">{calendarStorageError ?? ''}</Text>
       <Text testID="storage-error">{bookmarkStorageError ?? ''}</Text>
       <Text testID="can-retry-local-bookmark-load">{String(canRetryLocalBookmarkLoad)}</Text>
@@ -174,6 +177,9 @@ function BookmarkState() {
       </Pressable>
       <Pressable testID="retry-bookmark-sync" onPress={() => retryBookmarkSync()}>
         <Text>Synchronisierung wiederholen</Text>
+      </Pressable>
+      <Pressable testID="import-legacy-bookmarks" onPress={() => importLegacyBookmarks()}>
+        <Text>Gastfavoriten übernehmen</Text>
       </Pressable>
       <Pressable testID="retry-local-bookmark-load" onPress={() => retryLocalBookmarkLoad()}>
         <Text>Favoriten erneut laden</Text>
@@ -246,6 +252,8 @@ function CachedCalendarEvents() {
 }
 
 const bookmarkStore = jest.requireMock('@/services/localBookmarkStore') as {
+  getAnonymousBookmarksForImport: jest.Mock<(...args: any[]) => any>;
+  importAnonymousBookmarksForUser: jest.Mock<(...args: any[]) => any>;
   loadBookmarksForUser: jest.Mock<(...args: any[]) => any>;
   prepareBookmarksForSync: jest.Mock<(...args: any[]) => any>;
   reconcileBookmarks: jest.Mock<(...args: any[]) => any>;
@@ -412,6 +420,8 @@ beforeEach(() => {
   calendarFilterPreference.loadCalendarFilterPreference.mockReset().mockResolvedValue(null);
   calendarFilterPreference.saveCalendarFilterPreference.mockReset().mockResolvedValue(undefined);
   bookmarkStore.loadBookmarksForUser.mockReset().mockResolvedValue([]);
+  bookmarkStore.getAnonymousBookmarksForImport.mockReset().mockResolvedValue([]);
+  bookmarkStore.importAnonymousBookmarksForUser.mockReset().mockResolvedValue([]);
   bookmarkStore.reconcileBookmarks.mockReset().mockImplementation(
     async (_userId: string, remote: RemoteBookmark[]) => ({
       eventIds: remote.filter((bookmark) => bookmark.is_favorite).map((bookmark) => bookmark.event_id),
@@ -576,6 +586,79 @@ test('blendet verbliebene Kontofavoriten beim Neustart ohne Sitzung aus', async 
   expect(mockedSupabase.fetchRemoteBookmarks).not.toHaveBeenCalled();
   expect(announce).not.toHaveBeenCalled();
 });
+
+test.each(['Erfolg', 'Fehler'] as const)(
+  'verwirft eine verspätete Gastfavoriten-Übernahme (%s) nach erneutem Login desselben Kontos',
+  async (settlement) => {
+    const oldSessionImport = deferred<string[]>();
+    let accountALoadCount = 0;
+    bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) => {
+      if (userId !== 'konto-a') return Promise.resolve([]);
+      accountALoadCount += 1;
+      return Promise.resolve(accountALoadCount === 1 ? ['favorit-vorher'] : ['favorit-neu']);
+    });
+    bookmarkStore.getAnonymousBookmarksForImport.mockResolvedValue(['gast-favorit']);
+    bookmarkStore.importAnonymousBookmarksForUser.mockReturnValue(oldSessionImport.promise);
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const view = await renderProvider();
+
+    await emitUser('konto-a');
+    await waitFor(() => {
+      expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-vorher');
+      expect(view.getByTestId('legacy-bookmark-import-count').props.children).toBe('1');
+    });
+
+    await act(async () => {
+      void fireEvent.press(view.getByTestId('import-legacy-bookmarks'));
+    });
+    expect(bookmarkStore.importAnonymousBookmarksForUser).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      mockedSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+    });
+    await waitFor(() => {
+      expect(view.getByTestId('auth-state').props.children).toBe('false');
+      expect(view.getByTestId('legacy-bookmark-import-count').props.children).toBe('0');
+    });
+
+    await emitUser('konto-a');
+    await waitFor(() => {
+      expect(accountALoadCount).toBe(2);
+      expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-neu');
+      expect(view.getByTestId('legacy-bookmark-import-count').props.children).toBe('1');
+    });
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('local');
+    const anonymousCheckCount = bookmarkStore.getAnonymousBookmarksForImport.mock.calls.length;
+    const prepareCount = bookmarkStore.prepareBookmarksForSync.mock.calls.length;
+    const remoteFetchCount = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+    const reconciliationCount = bookmarkStore.reconcileBookmarks.mock.calls.length;
+    announce.mockClear();
+
+    await act(async () => {
+      if (settlement === 'Erfolg') {
+        oldSessionImport.resolve(['favorit-alt', 'gast-favorit']);
+        await oldSessionImport.promise;
+      } else {
+        oldSessionImport.reject(new Error('late old-session import failure'));
+        await oldSessionImport.promise.catch(() => undefined);
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.getByTestId('auth-state').props.children).toBe('true');
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-neu');
+    expect(view.getByTestId('legacy-bookmark-import-count').props.children).toBe('1');
+    expect(view.getByTestId('storage-error').props.children).toBe('');
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('local');
+    expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
+    expect(bookmarkStore.getAnonymousBookmarksForImport).toHaveBeenCalledTimes(anonymousCheckCount);
+    expect(bookmarkStore.prepareBookmarksForSync).toHaveBeenCalledTimes(prepareCount);
+    expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(remoteFetchCount);
+    expect(bookmarkStore.reconcileBookmarks).toHaveBeenCalledTimes(reconciliationCount);
+    expect(announce).not.toHaveBeenCalled();
+  },
+);
 
 test('sagt externe Merkliste-Änderungen einmal an, ohne den Accessibility-Fokus zu verschieben', async () => {
   AppState.currentState = 'active';
