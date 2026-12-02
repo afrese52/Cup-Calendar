@@ -115,6 +115,11 @@ sowie die geprüften Querformate ohne horizontalen Überlauf oder abgeschnittene
 Aktionen. Auf allen drei Themenseiten waren die drei Navigationslinks bei 320
 und 360 CSS-Pixeln per Tab-Taste erreichbar und sichtbar fokussierbar.
 
+Zusätzlich simuliert der Chromium-Test auf der Startseite eine Textvergrößerung
+auf 200 Prozent bei 640 und 360 CSS-Pixeln. Kopfzeile, Hauptinhalt, Fußbereich
+und Links werden dabei erneut auf Überlauf, abgeschnittene Texte und sichtbaren
+Tastaturfokus geprüft.
+
 Für die manuelle Wiederholung im Browser ein 1280 Pixel breites Fenster
 nacheinander auf 200 und 400 Prozent Zoom stellen und `/`,
 `/turnierkalender-app/`, `/turniertermine-organisieren/` und

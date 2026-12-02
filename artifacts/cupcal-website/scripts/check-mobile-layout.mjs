@@ -260,6 +260,43 @@ async function waitForPage(send) {
   await delay(150);
 }
 
+async function applyTextScale(send, factor) {
+  assert.ok(Number.isFinite(factor) && factor > 1, 'Die Textskalierung muss größer als 100 Prozent sein.');
+  const response = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const factor = ${JSON.stringify(factor)};
+      const sizes = new Map();
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const element = node.parentElement;
+        if (!node.textContent.trim() || !element || element.closest('script, style, noscript')) continue;
+        const fontSize = Number.parseFloat(getComputedStyle(element).fontSize);
+        if (Number.isFinite(fontSize) && fontSize > 0 && !sizes.has(element)) {
+          sizes.set(element, fontSize);
+        }
+      }
+      for (const [element, fontSize] of sizes) {
+        element.style.setProperty('font-size', \`\${fontSize * factor}px\`, 'important');
+      }
+      return { scaledElements: sizes.size, factor };
+    })()`,
+    returnByValue: true,
+  });
+  if (!response.result?.value) {
+    throw new Error(
+      response.exceptionDetails?.exception?.description ??
+        response.exceptionDetails?.text ??
+        'Chromium konnte die vergrößerte Textdarstellung nicht aktivieren.',
+    );
+  }
+  assert.ok(
+    response.result.value.scaledElements > 0,
+    'Die Textvergrößerung hat keine sichtbaren Textelemente erfasst.',
+  );
+  return response.result.value;
+}
+
 async function pressTab(send) {
   await send('Input.dispatchKeyEvent', {
     type: 'keyDown',
@@ -1562,6 +1599,21 @@ async function run() {
       assertForcedColors(page, forcedColorsResult);
       await devTools.send('Emulation.setEmulatedMedia', { features: [] });
       console.log(`${page.path} · Windows-Kontrastmodus: Links, Beschriftungen und Fokus sichtbar.`);
+    }
+    const homepage = { path: '/', title: 'Startseite' };
+    for (const viewport of [
+      { label: '200 % Textgröße · 640×900', width: 640, height: 900, mobile: true },
+      { label: '200 % Textgröße · 360×800', width: 360, height: 800, mobile: true },
+    ]) {
+      await configureViewport(devTools.send, viewport);
+      await devTools.navigate(new URL(homepage.path, baseUrl).href);
+      await waitForPage(devTools.send);
+      await applyTextScale(devTools.send, 2);
+      const result = await inspectPage(devTools.send, homepage.path);
+      assertPageLayout(homepage, viewport, result);
+      console.log(
+        `/ · ${viewport.label}: Kopf-, Haupt- und Fußbereich ohne Überlauf oder abgeschnittene Links.`,
+      );
     }
     if (blockWebFonts) {
       const blockedRequests = devTools.getBlockedWebFontFailures();
