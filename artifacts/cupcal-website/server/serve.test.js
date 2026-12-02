@@ -540,6 +540,92 @@ test('reports the fallback rate among eligible responses in the same time window
   }
 });
 
+test('drops old successful responses and fallbacks together from the rolling rate', async () => {
+  const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
+  const metricsRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-expired-metrics-'));
+  await writeFile(join(metricsRoot, 'index.html'), original);
+  const compressionFailureEvents = [];
+  let currentTime = 0;
+  let compressionAttempts = 0;
+  const metricsServer = createStaticServer({
+    root: metricsRoot,
+    now: () => currentTime,
+    reportCompressionFailure: (event) =>
+      compressionFailureEvents.push(event),
+    getCompressedRepresentation: async (_filePath, _encoding, body) => {
+      compressionAttempts += 1;
+      if (compressionAttempts === 2 || compressionAttempts === 4) {
+        throw new Error('simulated compression failure');
+      }
+      return gzipSync(body);
+    },
+  });
+  await new Promise((resolve, reject) => {
+    metricsServer.once('error', reject);
+    metricsServer.listen(0, '127.0.0.1', resolve);
+  });
+  const metricsOrigin = `http://127.0.0.1:${metricsServer.address().port}`;
+
+  try {
+    const initialSuccess = await getResponse(
+      '/?attempt=initial-success',
+      { 'accept-encoding': 'gzip' },
+      metricsOrigin,
+    );
+    assert.equal(initialSuccess.status, 200);
+    assert.equal(initialSuccess.headers['content-encoding'], 'gzip');
+
+    const initialFallback = await getResponse(
+      '/?attempt=initial-fallback',
+      { 'accept-encoding': 'gzip' },
+      metricsOrigin,
+    );
+    assert.equal(initialFallback.status, 200);
+    assert.equal(initialFallback.headers['content-encoding'], undefined);
+    assert.deepEqual(compressionFailureEvents[0], {
+      event: 'cupcal.static_compression.failure',
+      version: 1,
+      encoding: 'gzip',
+      failureCount: 1,
+      windowFailureCount: 1,
+      eligibleResponseCount: 2,
+      fallbackRatePercent: 50,
+      windowSeconds: 60,
+    });
+
+    currentTime = 60_000;
+    const currentSuccess = await getResponse(
+      '/?attempt=current-success',
+      { 'accept-encoding': 'gzip' },
+      metricsOrigin,
+    );
+    assert.equal(currentSuccess.status, 200);
+    assert.equal(currentSuccess.headers['content-encoding'], 'gzip');
+
+    const currentFallback = await getResponse(
+      '/?attempt=current-fallback',
+      { 'accept-encoding': 'gzip' },
+      metricsOrigin,
+    );
+    assert.equal(currentFallback.status, 200);
+    assert.equal(currentFallback.headers['content-encoding'], undefined);
+    assert.deepEqual(compressionFailureEvents[1], {
+      event: 'cupcal.static_compression.failure',
+      version: 1,
+      encoding: 'gzip',
+      failureCount: 2,
+      windowFailureCount: 1,
+      eligibleResponseCount: 2,
+      fallbackRatePercent: 50,
+      windowSeconds: 60,
+    });
+    assert.equal(compressionFailureEvents.length, 2);
+  } finally {
+    await new Promise((resolve) => metricsServer.close(resolve));
+    await rm(metricsRoot, { recursive: true, force: true });
+  }
+});
+
 test('warns once when compression failures reach the threshold without exposing request data', async () => {
   const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
   const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-monitor-'));
