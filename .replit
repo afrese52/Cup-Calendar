@@ -25,7 +25,6 @@ timeoutMs = 120000
 CUPCAL_IMPORT_ADMIN_EMAILS = "afrese@gmail.com,afrese52@gmail.com"
 
 [userenv.production]
-CUPCAL_EMIT_COMPRESSION_WARNING_TEST_ON_START = "1"
 
 [nix]
 channel = "stable-25_05"
