@@ -409,42 +409,77 @@ test('Direkte und nicht passende Themenseitenbesuche erhalten keine Einstiegszuo
   assert.equal(dom.window.sessionStorage.length, 0, 'Eine nicht passende alte Zuordnung muss verworfen werden');
 });
 
-test('INP sendet pro Seitenaktivierung nur Wert und Kategorie über Umami', async () => {
-  const { startINPTracking } = await vite.ssrLoadModule('/src/lib/analytics.ts');
+test('Web-Vitals senden pro Seitenaktivierung nur Messwerte ohne Besucherdetails', async () => {
+  const { startWebVitalsTracking } = await vite.ssrLoadModule('/src/lib/analytics.ts');
+  let reportLCP;
+  let reportCLS;
   let reportINP;
   let registrations = 0;
-  const registerINP = (callback) => {
-    registrations += 1;
-    reportINP = callback;
+  const registerers = {
+    onLCP: (callback) => {
+      registrations += 1;
+      reportLCP = callback;
+    },
+    onCLS: (callback) => {
+      registrations += 1;
+      reportCLS = callback;
+    },
+    onINP: (callback) => {
+      registrations += 1;
+      reportINP = callback;
+    },
   };
 
-  startINPTracking(registerINP);
-  startINPTracking(() => {
-    registrations += 1;
-  });
-  assert.equal(registrations, 1, 'Der INP-Beobachter darf nur einmal eingerichtet werden');
+  startWebVitalsTracking(registerers, '/');
+  startWebVitalsTracking(registerers, '/turnierkalender-app/');
+  assert.equal(registrations, 3, 'Jeder Web-Vitals-Beobachter darf nur einmal eingerichtet werden');
 
   trackedEvents.length = 0;
+  reportLCP({
+    name: 'LCP',
+    value: 1234.4,
+    rating: 'good',
+    id: 'private-lcp-id',
+    entries: [{ element: 'h1#private-content' }],
+  });
+  reportLCP({
+    name: 'LCP',
+    value: 1899.7,
+    rating: 'needs-improvement',
+    id: 'private-lcp-id',
+    entries: [{ element: 'h1#private-content' }],
+  });
+  reportCLS({
+    name: 'CLS',
+    value: 0.0365,
+    rating: 'good',
+    id: 'private-cls-id',
+    entries: [{ sources: ['#private-content'] }],
+  });
   reportINP({
     name: 'INP',
     value: 83.4,
     rating: 'good',
-    id: 'private-metric-id',
+    id: 'private-inp-id',
     entries: [{ name: 'click', target: 'button#private-content' }],
   });
   reportINP({
     name: 'INP',
     value: 186.7,
     rating: 'needs-improvement',
-    id: 'private-metric-id',
+    id: 'private-inp-id',
     entries: [{ name: 'keydown', target: 'input#private-content' }],
   });
   assert.deepEqual(trackedEvents, [], 'Zwischenstände dürfen nicht einzeln übertragen werden');
 
   dom.window.dispatchEvent(new dom.window.Event('pagehide'));
   assert.deepEqual(trackedEvents, [
-    ['web_vital_inp', { value_ms: 187, rating: 'needs-improvement' }],
+    ['web_vital_lcp', { value_ms: 1900, rating: 'needs-improvement', page_type: 'home' }],
+    ['web_vital_cls', { value: 0.037, rating: 'good', page_type: 'home' }],
+    ['web_vital_inp', { value_ms: 187, rating: 'needs-improvement', page_type: 'home' }],
   ]);
+  dom.window.dispatchEvent(new dom.window.Event('pagehide'));
+  assert.equal(trackedEvents.length, 3, 'Pro Seitenaktivierung darf nur ein Satz Werte übertragen werden');
 
   const restoreEvent = new dom.window.Event('pageshow');
   Object.defineProperty(restoreEvent, 'persisted', { value: true });
@@ -452,14 +487,47 @@ test('INP sendet pro Seitenaktivierung nur Wert und Kategorie über Umami', asyn
 
   const umami = dom.window.umami;
   dom.window.umami = undefined;
+  reportLCP({
+    name: 'LCP',
+    value: 800,
+    rating: 'good',
+    id: 'another-private-lcp-id',
+    entries: [{ element: 'h1#private-content' }],
+  });
+  reportCLS({
+    name: 'CLS',
+    value: 0,
+    rating: 'good',
+    id: 'another-private-cls-id',
+    entries: [],
+  });
   reportINP({
     name: 'INP',
     value: 42,
     rating: 'good',
-    id: 'another-private-metric-id',
+    id: 'another-private-inp-id',
     entries: [{ name: 'click', target: 'button#private-content' }],
   });
   dom.window.dispatchEvent(new dom.window.Event('pagehide'));
   dom.window.umami = umami;
-  assert.equal(trackedEvents.length, 1, 'Ohne Analytics-Schnittstelle darf kein Ereignis übertragen werden');
+  assert.equal(trackedEvents.length, 3, 'Ohne Analytics-Schnittstelle darf kein Ereignis übertragen werden');
+});
+
+test('ordnet Felddaten der Startseite und Themenseiten getrennt zu', async () => {
+  const { getFieldPerformancePageType } = await vite.ssrLoadModule('/src/lib/analytics.ts');
+
+  assert.equal(getFieldPerformancePageType('/'), 'home');
+  assert.equal(getFieldPerformancePageType('/turnierkalender-app/'), 'topic');
+  assert.equal(getFieldPerformancePageType('/datenschutz/'), undefined);
+});
+
+test('Datenschutzerklärung beschreibt Web-Vitals und die begrenzten Ereignisdaten', async () => {
+  await renderApp('/datenschutz/');
+  const privacyText = dom.window.document.body.textContent;
+
+  assert.match(privacyText, /Largest Contentful Paint \(LCP\)/);
+  assert.match(privacyText, /Cumulative Layout Shift \(CLS\)/);
+  assert.match(privacyText, /Interaction to Next Paint \(INP\)/);
+  assert.match(privacyText, /Veröffentlichungseinstellungen aktiviert/);
+  assert.match(privacyText, /weder die konkrete URL noch eine Kennung der Messung/);
 });

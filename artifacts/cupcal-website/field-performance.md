@@ -1,4 +1,4 @@
-# CupCal: INP aus echten Nutzungsdaten
+# CupCal: Feldbefunde und Web-Vitals aus echten Besuchen
 
 ## Prüfergebnis vom 22. November 2026
 
@@ -88,6 +88,34 @@ fehlende CrUX-Abdeckung ist kein INP-Wert von null und sagt nichts über die
 tatsächliche Interaktionslatenz aus. Desktop- und Origin-Daten konnten in
 dieser Nachprüfung nicht bestätigt werden. Die Lighthouse-Laborwerte im
 folgenden Abschnitt bleiben klar davon getrennt.
+
+## Eigene Web-Vitals-Felderfassung
+
+Die Website erfasst LCP, CLS und INP zusätzlich über das vorhandene
+`web-vitals`-Paket. Pro Seitenaktivierung wird beim Verlassen höchstens ein
+letzter Wert je verfügbarer Kennzahl an die vorhandene Replit-Analytics-
+Schnittstelle gesendet:
+
+| Ereignis | Kennzahl | Eigenschaften |
+| --- | --- | --- |
+| `web_vital_lcp` | LCP | `value_ms`, `rating`, `page_type` |
+| `web_vital_cls` | CLS | `value`, `rating`, `page_type` |
+| `web_vital_inp` | INP | `value_ms`, `rating`, `page_type` |
+
+`page_type` trennt die Startseite (`home`) von den Themenseiten (`topic`).
+Konkrete URLs, Messungskennungen, Interaktionselemente und Eingaben werden
+nicht in diese CupCal-Ereignisse aufgenommen. Messwerte bleiben bis zum
+Seitenende im Arbeitsspeicher; ohne vorhandene Analytics-Schnittstelle sendet
+CupCal keine Ereignisse. Die Schnittstelle wird nur verwendet, wenn
+Replit-Analytics in den Veröffentlichungseinstellungen aktiviert ist.
+
+Diese Instrumentierung ist im Quellcode vorhanden, liefert aber noch keine
+bestätigten Live-Messwerte. Dafür muss die Website mit aktivierten
+Replit-Analytics veröffentlicht oder erneut veröffentlicht werden und echte
+Besuche müssen Werte liefern. Diese eigenen, nach Seitenart gruppierten
+Messungen sind von CrUX-Felddaten getrennt; sie ändern nicht die oben
+dokumentierten PSI-Befunde und dürfen nicht als CrUX-Stichprobe ausgegeben
+werden.
 
 ## Mobiler Labortest aller Website-Seiten
 
