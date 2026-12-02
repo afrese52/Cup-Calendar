@@ -2,10 +2,12 @@ import { createRoot, hydrateRoot } from 'react-dom/client';
 
 import App from './App';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { startINPTracking } from '@/lib/analytics';
 
 import './index.css';
 
 const root = document.getElementById('root')!;
+startINPTracking();
 const app = (
   <ErrorBoundary>
     <App />

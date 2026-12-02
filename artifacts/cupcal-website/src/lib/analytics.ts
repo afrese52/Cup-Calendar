@@ -1,8 +1,11 @@
+import { onINP, type INPMetric } from 'web-vitals';
+
 type AnalyticsData = Record<string, string | number | boolean>;
 
 const AVAILABILITY_CTA_PLACEMENT_KEY = 'cupcal:availability-cta-placement';
 const TOPIC_ENTRY_ATTRIBUTION_KEY = 'cupcal:topic-entry-attribution';
 const TOPIC_ENTRY_ATTRIBUTION_MAX_AGE_MS = 5 * 60 * 1000;
+let inpTrackingStarted = false;
 
 declare global {
   interface Window {
@@ -102,4 +105,33 @@ export function getAvailabilityCtaPlacement(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function startINPTracking(registerINP: typeof onINP = onINP): void {
+  if (typeof window === 'undefined' || inpTrackingStarted) return;
+  inpTrackingStarted = true;
+
+  let latestINP: { value_ms: number; rating: INPMetric['rating'] } | undefined;
+  let reportedForActivation = false;
+
+  registerINP((metric) => {
+    if (!Number.isFinite(metric.value) || metric.value <= 0) return;
+
+    latestINP = {
+      value_ms: Math.round(metric.value),
+      rating: metric.rating,
+    };
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (reportedForActivation || !latestINP) return;
+    reportedForActivation = true;
+    trackEvent('web_vital_inp', latestINP);
+  });
+
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    latestINP = undefined;
+    reportedForActivation = false;
+  });
 }
