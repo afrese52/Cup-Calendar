@@ -46,6 +46,62 @@ test('akzeptiert Store-Ziele nur, wenn sie ausdrücklich bestätigt wurden', () 
   );
 });
 
+test('weist nicht bestätigte Store-Adressen in strukturierten Seitendaten zurück', () => {
+  const structuredData = [
+    {
+      pagePath: '/',
+      data: [
+        {
+          '@type': 'SoftwareApplication',
+          offers: [
+            {
+              name: 'Android',
+              url: 'https://play.google.com/store/apps/details?id=app.example.cupcal',
+            },
+            {
+              name: 'iOS',
+              url: 'https://apps.apple.com/app/id1234567890',
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  assert.throws(
+    () =>
+      assertStoreLinksConfirmed([], {
+        baseUrl,
+        confirmedStoreLinks: [],
+        structuredData,
+      }),
+    /Nicht bestätigte Store-Adressen dürfen nicht als Download-Ziel verlinkt sein oder in strukturierten Seitendaten enthalten sein/,
+  );
+});
+
+test('akzeptiert bestätigte Store-Adressen in strukturierten Seitendaten', () => {
+  const confirmedUrls = [
+    'https://play.google.com/store/apps/details?id=app.example.cupcal',
+    'https://apps.apple.com/app/id1234567890',
+  ];
+
+  assert.doesNotThrow(() =>
+    assertStoreLinksConfirmed([], {
+      baseUrl,
+      confirmedStoreLinks: confirmedUrls,
+      structuredData: [
+        {
+          pagePath: '/turnierkalender-app/',
+          data: {
+            '@type': 'SoftwareApplication',
+            offers: confirmedUrls.map((url) => ({ url })),
+          },
+        },
+      ],
+    }),
+  );
+});
+
 test('akzeptiert nur CupCal-Listings über die offiziellen HTTPS-Store-Seiten', () => {
   assert.equal(
     getOfficialStoreUrl('https://play.google.com/store/apps/details?id=de.cup.calendar', 'android'),
