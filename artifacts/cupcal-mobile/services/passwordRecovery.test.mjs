@@ -768,6 +768,63 @@ test('weist den Passwortwechsel ohne gültige Wiederherstellungssitzung ab', asy
   );
 });
 
+test('weist teilweise Sitzungsdaten mit einem dauerhaften getSession-Fehler ab', async () => {
+  const sessionError = Object.assign(new Error('Invalid refresh token'), { status: 400 });
+  let updateCalls = 0;
+  const recovery = createPasswordRecovery(createAuth({
+    getSession: async () => ({
+      data: { session: validSession },
+      error: sessionError,
+    }),
+    updateUser: async () => {
+      updateCalls += 1;
+      return { error: null };
+    },
+  }));
+  recovery.markRecoverySession(true, validSession.user.id);
+
+  await assert.rejects(
+    recovery.saveNewPassword('strong-new-password'),
+    (error) => error === sessionError,
+  );
+
+  assert.equal(updateCalls, 0);
+  assert.equal(recovery.isPending(), false);
+});
+
+test('behält bei einem vorübergehenden getSession-Fehler nur den erneuten Versuch', async () => {
+  const sessionError = Object.assign(new Error('Temporary session lookup failure'), {
+    status: 503,
+  });
+  let sessionCalls = 0;
+  let updateCalls = 0;
+  const recovery = createPasswordRecovery(createAuth({
+    getSession: async () => {
+      sessionCalls += 1;
+      return sessionCalls === 1
+        ? { data: { session: validSession }, error: sessionError }
+        : { data: { session: validSession }, error: null };
+    },
+    updateUser: async () => {
+      updateCalls += 1;
+      return { error: null };
+    },
+  }));
+  recovery.markRecoverySession(true, validSession.user.id);
+
+  await assert.rejects(
+    recovery.saveNewPassword('strong-new-password'),
+    (error) => error === sessionError,
+  );
+  assert.equal(updateCalls, 0);
+  assert.equal(recovery.isPending(), true);
+
+  await recovery.saveNewPassword('strong-new-password');
+  assert.equal(sessionCalls, 2);
+  assert.equal(updateCalls, 1);
+  assert.equal(recovery.isPending(), false);
+});
+
 test('weist fünf Emoji-Codepoints vor der Serveranfrage ab', async () => {
   let updateCalled = false;
   const recovery = createPasswordRecovery(createAuth({
