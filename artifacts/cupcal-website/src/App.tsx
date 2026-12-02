@@ -16,9 +16,6 @@ import { LegalPageView } from './pages/legal-pages';
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
 const appLogo = `${import.meta.env.BASE_URL}cupcal-app-logo.webp`;
 
-const androidStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.android, 'android');
-const iosStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.ios, 'ios');
-
 interface AppProps {
   pathname?: string;
 }
@@ -49,6 +46,8 @@ function App({ pathname }: AppProps = {}) {
   const currentPath = normalizeWebsitePath(
     pathname ?? (typeof window === 'undefined' ? '/' : window.location.pathname),
   );
+  const androidStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.android, 'android');
+  const iosStoreUrl = getOfficialStoreUrl(confirmedStoreLinks.ios, 'ios');
   const topicPage = seoTopicPages.find((page) => page.path === currentPath);
   const legalPage = [...legalPages, deletionConfirmationPage].find((page) => page.path === currentPath);
 
@@ -119,6 +118,7 @@ function App({ pathname }: AppProps = {}) {
         <a
           className="nav-cta"
           href={androidStoreUrl ?? '#verfuegbarkeit'}
+          aria-label={androidStoreUrl ? 'CupCal für Android bei Google Play herunterladen (öffnet in neuem Tab)' : undefined}
           target={androidStoreUrl ? '_blank' : undefined}
           rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
           data-testid="button-download-status"
@@ -152,6 +152,7 @@ function App({ pathname }: AppProps = {}) {
               <a
                 className="button-muted"
                 href={androidStoreUrl ?? '#verfuegbarkeit'}
+                aria-label={androidStoreUrl ? 'CupCal für Android bei Google Play herunterladen (öffnet in neuem Tab)' : undefined}
                 target={androidStoreUrl ? '_blank' : undefined}
                 rel={androidStoreUrl ? 'noopener noreferrer' : undefined}
                 data-testid="button-availability"
@@ -159,7 +160,7 @@ function App({ pathname }: AppProps = {}) {
                   ? trackStoreOpenClick('android', 'hero')
                   : trackAvailabilityCtaClick('hero')}
               >
-                <Download aria-hidden="true" /> {androidStoreUrl ? 'Android herunterladen' : 'Download-Status'}
+                <Download aria-hidden="true" /> {androidStoreUrl ? 'Android herunterladen' : 'Verfügbarkeit prüfen'}
               </a>
             </div>
             <div className="hero-note"><b>Für die Community gemacht.</b> Unabhängiges Fanprojekt.</div>
@@ -370,6 +371,7 @@ function App({ pathname }: AppProps = {}) {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="link-google-play"
+              aria-label="CupCal für Android bei Google Play öffnen (öffnet in neuem Tab)"
               onClick={() => trackStoreOpenClick('android', 'availability_section')}
             >
               Google Play öffnen <ArrowRight aria-hidden="true" />
