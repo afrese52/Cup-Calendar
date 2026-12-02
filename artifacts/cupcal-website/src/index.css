@@ -350,6 +350,21 @@ h1, h2, h3, p { margin-top: 0; }
  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 @media (forced-colors: active) {
+  .home-topbar .nav-links a {
+    color: LinkText;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .home-topbar .nav-cta,
+  .hero-actions a {
+    color: ButtonText;
+    background-color: ButtonFace;
+    border: 1px solid ButtonText;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
   .topic-directory .topic-card,
   .footer .topic-footer-links a {
     color: LinkText;

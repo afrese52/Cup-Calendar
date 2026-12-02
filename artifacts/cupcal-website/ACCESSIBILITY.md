@@ -57,16 +57,18 @@ aber nicht den manuellen Fokus- und Ansagetest.
 
 ## Windows-Kontrastmodus
 
-Die Themennavigation, die Brotkrumennavigation und die Fokusrahmen unterstützen
+Die Startseiten-Navigation, die primären Aktionen, Themenkarten,
+Themennavigation, Brotkrumennavigation und Fokusrahmen unterstützen
 `forced-colors: active`. Im erzwungenen Farbmodus verwenden Links und
 Fokusrahmen Systemfarben. Der aktuelle Themenlink und die aktuelle Seite in der
 Brotkrumennavigation erhalten zusätzlich eine hervorgehobene Fläche und bleiben
 damit nicht allein durch ihre Textfarbe erkennbar.
 
-Die Chromium-Prüfung emuliert den erzwungenen Farbmodus für alle drei
-Themenseiten. Sie kontrolliert sichtbare Links, die Markierung der aktuellen
-Seite und 3-Pixel-Fokusrahmen an Themen- und Brotkrumenlinks. Vom Projektstamm
-ausführen:
+Die Chromium-Prüfung emuliert den erzwungenen Farbmodus für die Startseite und
+alle drei Themenseiten. Sie kontrolliert auf der Startseite Kopfzeilenlinks,
+Hauptnavigation, Aktionen, Themenkarten und deren Fokusrahmen. Auf Themenseiten
+prüft sie die aktuelle Seite in Navigation und Breadcrumb sowie 3-Pixel-
+Fokusrahmen. Vom Projektstamm ausführen:
 
 ```sh
 PORT=19101 BASE_PATH=/ pnpm --filter @workspace/cupcal-website run build
@@ -74,11 +76,11 @@ pnpm --filter @workspace/cupcal-website run test:mobile-layout
 ```
 
 Ergebnis der automatisierten Prüfung am 02.12.2026 in Linux/Chromium:
-Alle drei Themenseiten bestanden die `forced-colors: active`-Emulation.
-Navigation, aktuelle Seite in Navigation und Breadcrumb sowie Fokusrahmen
-waren sichtbar; die Tastaturnavigation wurde zusätzlich geprüft. Es waren keine
-CSS-Korrekturen nötig. Diese Browser-Emulation prüft die CSS-Regeln, ersetzt
-aber keinen Test mit einem echten Windows-Kontrastdesign.
+Startseite und alle drei Themenseiten bestanden die `forced-colors: active`-
+Emulation. Kopfzeilenlinks, Hauptaktionen, Themenkarten, aktuelle Seite in
+Navigation und Breadcrumb sowie Fokusrahmen waren sichtbar und fokussierbar.
+Diese Browser-Emulation prüft die CSS-Regeln, ersetzt aber keinen Test mit
+einem echten Windows-Kontrastdesign.
 
 Der manuelle Test mit aktiviertem Windows-Kontrastdesign und Tastaturbedienung
 wurde am 02.12.2026 für alle drei Themenseiten als erfolgreich gemeldet. Die

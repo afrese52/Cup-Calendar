@@ -813,6 +813,12 @@ async function inspectForcedColors(send) {
     expression: `(() => {
       const nav = document.querySelector('nav[aria-label="CupCal-Themen"]');
       const breadcrumb = document.querySelector('nav[aria-label="Brotkrumennavigation"]');
+      const homeHeader = document.querySelector('.home-topbar');
+      const homeHeaderLinks = Array.from(homeHeader?.querySelectorAll('a[href]') ?? []);
+      const homeNavigationLinks = Array.from(homeHeader?.querySelectorAll('.nav-links a[href]') ?? []);
+      const homeActions = Array.from(document.querySelectorAll(
+        '.home-topbar .nav-cta[href], .hero-actions a[href]',
+      ));
       const navLink = nav?.querySelector('a[href]');
       const currentNav = nav?.querySelector('a[aria-current="page"]');
       const breadcrumbLink = breadcrumb?.querySelector('a[href]');
@@ -847,6 +853,21 @@ async function inspectForcedColors(send) {
           textDecorationLine: style.textDecorationLine,
         };
       };
+      const focusAndDescribe = (element) => {
+        element.focus();
+        const style = getComputedStyle(element);
+        const details = describeTopicLink(element);
+        return {
+          ...details,
+          focusVisible: element.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidth: style.outlineWidth,
+          outlineColor: style.outlineColor,
+        };
+      };
+      const homepageHeaderLinks = homeHeaderLinks.map(focusAndDescribe);
+      const homepageNavigationLinks = homeNavigationLinks.map(focusAndDescribe);
+      const homepageActions = homeActions.map(focusAndDescribe);
       navLink?.focus();
       const navFocusVisible = Boolean(navLink?.matches(':focus-visible'));
       const navFocus = navLink ? styles(navLink) : null;
@@ -867,6 +888,9 @@ async function inspectForcedColors(send) {
       const footerTopicLinkFocus = footerTopicLink ? styles(footerTopicLink) : null;
       return {
         forcedColorsActive: matchMedia('(forced-colors: active)').matches,
+        homepageHeaderLinks,
+        homepageNavigationLinks,
+        homepageActions,
         navVisible: Boolean(nav && nav.getBoundingClientRect().width > 0),
         navLink: navLink ? styles(navLink) : null,
         currentNav: currentNav ? styles(currentNav) : null,
@@ -1088,6 +1112,35 @@ function assertForcedColors(page, result) {
   if (!result.forcedColorsActive) issues.push('forced-colors: active wurde nicht aktiviert');
   if (page.path === '/') {
     const expectedPaths = seoTopicPages.map((topic) => topic.path);
+    if (result.homepageHeaderLinks.length < 2 || result.homepageHeaderLinks.some((link) =>
+      !link.visible || !link.href || !link.label ||
+      !hasFocusOutline(link.focusVisible, link)
+    )) {
+      issues.push('Kopfzeilenlinks der Startseite sind nicht sichtbar oder nicht klar fokussierbar');
+    }
+    if (
+      result.homepageNavigationLinks.length === 0 ||
+      result.homepageNavigationLinks.some((link) =>
+        !link.visible || !link.label || !isOpaque(link.color) ||
+        !link.textDecorationLine.includes('underline') ||
+        !hasFocusOutline(link.focusVisible, link)
+      )
+    ) {
+      issues.push('Hauptnavigation der Startseite ist im Kontrastmodus nicht sichtbar oder fokussierbar');
+    }
+    if (
+      result.homepageActions.length < 3 ||
+      result.homepageActions.some((action) =>
+        !action.visible || !action.href || !action.label ||
+        !isOpaque(action.color) || !isOpaque(action.backgroundColor) ||
+        action.color === action.backgroundColor ||
+        !isOpaque(action.borderColor) || Number.parseFloat(action.borderWidth) < 1 ||
+        !action.textDecorationLine.includes('underline') ||
+        !hasFocusOutline(action.focusVisible, action)
+      )
+    ) {
+      issues.push('Kopfzeilen- oder Hauptaktionen der Startseite sind nicht gut erkennbar oder fokussierbar');
+    }
     if (!result.homepageTopicDirectoryVisible || result.homepageTopicCards.length !== expectedPaths.length) {
       issues.push('Themenbereich der Startseite fehlt oder zeigt nicht alle Karten');
     }
