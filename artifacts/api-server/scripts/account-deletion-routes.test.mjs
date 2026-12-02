@@ -269,6 +269,7 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     assert.ok(parallelLinks.every((link) => Number.isFinite(Date.parse(link.expiresAt))));
 
     const deletionsBeforeForeignConfirmations = deletionRequests.length;
+    const stateBeforeForeignConfirmations = captureMockState();
     const foreignConfirmations = await Promise.all([
       originalFetch(`${baseUrl}/confirm`, {
         method: "POST",
@@ -290,6 +291,11 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       deletionRequests.length,
       deletionsBeforeForeignConfirmations,
       "Abgelehnte fremde Links dürfen keine Kontolöschung auslösen.",
+    );
+    assert.deepEqual(
+      captureMockState(),
+      stateBeforeForeignConfirmations,
+      "Abgelehnte fremde Links müssen beide Konten und alle Favoriten unverändert lassen.",
     );
 
     const replayHeaders = {

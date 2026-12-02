@@ -2,27 +2,104 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JSDOM } from 'jsdom';
+import react from '@vitejs/plugin-react';
 import { createServer } from 'vite';
 
 const websiteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const testSupabaseModuleId = '\0cupcal-account-deletion-test-supabase';
+const testSupabasePlugin = {
+  name: 'cupcal-account-deletion-test-supabase',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (
+      source === '../services/supabase-web'
+      && importer?.endsWith('/src/components/account-deletion-web.tsx')
+    ) {
+      return testSupabaseModuleId;
+    }
+    return null;
+  },
+  load(id) {
+    if (id === testSupabaseModuleId) {
+      return `export function getCupCalWebSupabase() {
+        return globalThis.__cupcalAccountDeletionTestClient;
+      }`;
+    }
+    return null;
+  },
+};
 let vite;
 let accountDeletion;
+let AccountDeletionConfirmation;
 
 before(async () => {
   vite = await createServer({
     configFile: false,
     appType: 'custom',
     root: websiteRoot,
+    plugins: [react(), testSupabasePlugin],
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true },
     logLevel: 'error',
   });
   accountDeletion = await vite.ssrLoadModule('/src/services/account-deletion-web.ts');
+  ({ AccountDeletionConfirmation } = await vite.ssrLoadModule(
+    '/src/components/account-deletion-web.tsx',
+  ));
 });
 
 after(async () => {
   await vite?.close();
 });
+
+async function renderAccountDeletionConfirmation(url, { auth, fetchImpl }) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url,
+  });
+  const globalNames = [
+    'window',
+    'document',
+    'navigator',
+    'HTMLElement',
+    'IS_REACT_ACT_ENVIRONMENT',
+    '__cupcalAccountDeletionTestClient',
+  ];
+  const previousGlobals = new Map(
+    globalNames.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]),
+  );
+  const previousFetch = globalThis.fetch;
+  Object.defineProperties(globalThis, {
+    window: { configurable: true, value: dom.window },
+    document: { configurable: true, value: dom.window.document },
+    navigator: { configurable: true, value: dom.window.navigator },
+    HTMLElement: { configurable: true, value: dom.window.HTMLElement },
+    IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
+    __cupcalAccountDeletionTestClient: { configurable: true, value: { auth } },
+  });
+  globalThis.fetch = fetchImpl;
+  const root = createRoot(dom.window.document.getElementById('root'));
+
+  await act(async () => {
+    root.render(createElement(AccountDeletionConfirmation));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  return {
+    dom,
+    async cleanup() {
+      await act(async () => root.unmount());
+      dom.window.close();
+      globalThis.fetch = previousFetch;
+      for (const [name, descriptor] of previousGlobals) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else delete globalThis[name];
+      }
+    },
+  };
+}
 
 test('Erstellt einen Website-Rücksprung mit markiertem Löschablauf', () => {
   const url = new URL(
@@ -212,4 +289,77 @@ test('Zeigt bei erneut verwendetem Löschlink eine verständliche Fehlermeldung'
     },
   );
   assert.equal(confirmCalls, 0);
+});
+
+test('Zeigt bei fremder Sitzung einen klaren Fehler und legt Linkdaten nicht offen', async () => {
+  const deletionToken = 'sensitive-signed-deletion-token';
+  const calls = [];
+  const auth = {
+    exchangeCodeForSession: async (code) => {
+      calls.push(['exchange', code]);
+      return {
+        data: { session: { access_token: 'foreign-session-token', user: { id: 'account-b' } } },
+        error: null,
+      };
+    },
+    signOut: async () => {
+      calls.push(['signOut']);
+      return { error: null };
+    },
+  };
+  const loggedOutput = [];
+  const originalConsole = {
+    error: console.error,
+    info: console.info,
+    log: console.log,
+    warn: console.warn,
+  };
+  for (const method of Object.keys(originalConsole)) {
+    console[method] = (...values) => loggedOutput.push(values.map(String).join(' '));
+  }
+
+  let rendered;
+  try {
+    rendered = await renderAccountDeletionConfirmation(
+      `https://cupcal.example/konto-loeschen/bestaetigen/?flow=cupcal-account-deletion&deletion_token=${deletionToken}&code=auth-code`,
+      {
+        auth,
+        fetchImpl: async (url, options) => {
+          calls.push(['api', url.pathname, options]);
+          return Response.json(
+            { error: 'Der Bestätigungslink gehört zu einem anderen Konto.' },
+            { status: 403 },
+          );
+        },
+      },
+    );
+  } finally {
+    for (const method of Object.keys(originalConsole)) console[method] = originalConsole[method];
+  }
+
+  try {
+    const alert = rendered.dom.window.document.querySelector('[role="alert"]');
+    const alertMessage = alert?.querySelector('p')?.textContent?.trim();
+    assert.ok(alert);
+    assert.equal(alertMessage, 'Der Bestätigungslink gehört zu einem anderen Konto.');
+    assert.equal(
+      rendered.dom.window.document.querySelector('a')?.textContent,
+      'Neuen Löschlink anfordern',
+    );
+    assert.equal(rendered.dom.window.location.search, '');
+    assert.equal(rendered.dom.window.location.hash, '');
+    assert.equal(rendered.dom.window.location.href.includes(deletionToken), false);
+    assert.equal(alertMessage.includes(deletionToken), false);
+    assert.deepEqual(calls[0], ['exchange', 'auth-code']);
+    assert.equal(calls[1][2].headers.Authorization, 'Bearer foreign-session-token');
+    assert.deepEqual(JSON.parse(calls[1][2].body), { confirmationToken: deletionToken });
+    assert.equal(calls.some(([name]) => name === 'signOut'), false);
+    assert.equal(
+      loggedOutput.some((entry) => entry.includes(deletionToken)),
+      false,
+      'Bestätigungstoken dürfen nicht in Browsermeldungen protokolliert werden.',
+    );
+  } finally {
+    await rendered.cleanup();
+  }
 });
