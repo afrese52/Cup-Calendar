@@ -177,6 +177,14 @@ export function LegalPageView({ page }: { page: LegalPageMetadata }) {
           Schnittstelle sendet der Code keine CupCal-Ereignisse. Die mobile App verwendet kein Werbe-
           oder Analyse-SDK.
         </p>
+        <p>
+          Die Website misst zusätzlich die Interaction to Next Paint (INP) als zusammengefasste
+          Reaktionszeit der langsamsten relevanten Interaktion eines Seitenaufrufs. Wenn Replit-Analytics
+          aktiviert ist und die vorhandene Analytics-Schnittstelle bereitsteht, wird beim Verlassen der
+          Seite ein Ereignis mit dem auf Millisekunden gerundeten INP-Wert und seiner Leistungskategorie
+          übertragen. Das Ereignis enthält keine Kennung der Messung, keine Klickziele und keine
+          eingegebenen Inhalte. Ohne Analytics-Schnittstelle werden keine CupCal-Ereignisse gesendet.
+        </p>
       </section>
       <section className="legal-section" aria-labelledby="privacy-providers">
         <h2 id="privacy-providers">Dienstanbieter</h2>
