@@ -3075,6 +3075,36 @@ test('ermöglicht nach einem fehlgeschlagenen Wiederherstellungsversand einen ne
   });
 });
 
+test.each([
+  ['leere', ''],
+  ['nur aus Leerzeichen bestehende', '   \t  '],
+] as const)(
+  'fordert nach einem fehlgeschlagenen Versand bei einer %s Wiederherstellungsadresse keinen Link an',
+  async (_description, invalidEmail) => {
+    auth.resetPasswordForEmail.mockResolvedValueOnce({
+      error: new Error('Email rate limit exceeded'),
+    });
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('forgot-password-button'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'original@example.invalid');
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), invalidEmail);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const validationMessage = await view.findByTestId('auth-error-message');
+    expect(validationMessage.props.children).toBe('Bitte gib deine E-Mail-Adresse ein.');
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+      disabled: false,
+      busy: false,
+    });
+  },
+);
+
 test('entfernt die alte Versandbestätigung nach Änderung der Wiederherstellungsadresse', async () => {
   auth.resetPasswordForEmail
     .mockResolvedValueOnce({ error: null })
