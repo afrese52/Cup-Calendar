@@ -234,11 +234,12 @@ test('Store-Öffnungen melden Plattform und Platzierung getrennt vom Statusklick
   }
 });
 
-test('Bereichsansichten vor dem Klick bleiben ohne CTA-Zuordnung', async () => {
+test('Wiederholte Bereichsansichten zählen nur einmal und bleiben ohne CTA-Zuordnung', async () => {
   autoIntersect = false;
   dom.window.sessionStorage.clear();
   await renderApp('/vor-dem-klick/');
 
+  await viewAvailabilitySection();
   await viewAvailabilitySection();
   await click('button-download-status');
   await renderApp('/nach-dem-klick/', false);
