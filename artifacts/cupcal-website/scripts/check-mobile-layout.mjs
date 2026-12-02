@@ -555,7 +555,8 @@ async function inspectPage(send, route, {
         }
       }
       const zoomActions = Array.from(document.querySelectorAll(
-        '.topbar a, .hero-actions a, .offline-inner a, .topic-card, .topic-footer-home, .topic-footer-links a',
+        '.topbar a, .hero-actions a, .availability-panel a, .topic-store-ctas a, ' +
+          '.offline-inner a, .topic-card, .topic-footer-home, .topic-footer-links a',
       ))
         .filter(visible)
         .map((element) => {
