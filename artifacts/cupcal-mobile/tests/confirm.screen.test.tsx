@@ -847,6 +847,43 @@ test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async (
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
 });
 
+test('bereinigt lokale Daten nach erfolgreicher Serverlöschung auch bei geschlossenem Bildschirm', async () => {
+  const deletion = deferred<void>();
+  const stateUpdates = trackStateUpdatesAfterUnmount();
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
+  mockDeletionConfirm.mockReturnValue(deletion.promise);
+
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+    await waitFor(() => {
+      expect(mockDeletionConfirm).toHaveBeenCalledWith({
+        data: { confirmationToken: 'signed-proof' },
+      });
+    });
+
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    await act(async () => {
+      deletion.resolve(undefined);
+      await deletion.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(removeBookmarksForDeletedUser).toHaveBeenCalledWith('account-id');
+      expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
+    expect(removeBookmarksForDeletedUser.mock.invocationCallOrder[0]).toBeLessThan(
+      supabase.auth.signOut.mock.invocationCallOrder[0],
+    );
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
+});
+
 test('startet nach dem Schließen während des Codeaustauschs keine Kontolöschung', async () => {
   const exchange = deferred<any>();
   mockInitialUrl.current =
