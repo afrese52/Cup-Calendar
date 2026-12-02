@@ -314,8 +314,21 @@ h1, h2, h3, p { margin-top: 0; }
     gap: 12px 16px; overflow: visible; padding: 4px 1px;
   }
   .topic-shell .nav-links a {
-    display: inline-flex; align-items: center; min-height: 32px;
+    display: inline-flex; align-items: center; min-width: 44px; min-height: 44px;
     white-space: normal; overflow-wrap: anywhere;
+  }
+  .topic-breadcrumb a,
+  .topic-footer-home {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .topic-shell .footer-inner { flex-wrap: wrap; }
+  .topic-shell .topic-footer-home {
+    flex: 0 0 auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
  .hero { padding: 62px 0 58px; }.hero-grid { grid-template-columns: 1fr; gap: 18px; }.hero-copy { max-width: 540px; }.hero-art { min-height: 370px; }
  .hero-icon { width: 230px; }.tag-one { right: 6%; top: 20px; }.tag-two { left: 5%; bottom: 20px; }
