@@ -2543,6 +2543,7 @@ test('hält Wiederherstellungsaktionen bei großer Schrift und geöffneter Tasta
   expect(await compactScreen.findByTestId('auth-success-message')).toBeTruthy();
   await fireEvent.press(backButton);
   expect(compactScreen.getByText('Bei CupCal anmelden')).toBeTruthy();
+  expect(compactScreen.queryByTestId('auth-success-message')).toBeNull();
 });
 
 test.each(['ios', 'android'] as const)(
