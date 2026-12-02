@@ -151,3 +151,65 @@ test('Lehnt falsche Rücksprungkennung ab, ohne den Löschendpunkt aufzurufen', 
   );
   assert.equal(requestCount, 0);
 });
+
+test('Zeigt bei abgelaufenem Löschlink eine verständliche Fehlermeldung', async () => {
+  const calls = [];
+  const auth = {
+    exchangeCodeForSession: async () => ({
+      data: { session: { access_token: 'confirmed-session', user: { id: 'account-id' } } },
+      error: null,
+    }),
+    signOut: async () => {
+      calls.push('signOut');
+      return { error: null };
+    },
+  };
+  const callback = accountDeletion.parseAccountDeletionWebCallback(
+    'https://cupcal.example/konto-loeschen/bestaetigen/?flow=cupcal-account-deletion&deletion_token=expired-token&code=auth-code',
+  );
+
+  await assert.rejects(
+    accountDeletion.confirmAccountDeletionFromWeb(auth, callback, {
+      origin: 'https://cupcal.example',
+      fetchImpl: async () => {
+        calls.push('confirm');
+        return Response.json(
+          { error: 'Der Bestätigungslink ist ungültig oder abgelaufen. Fordere bitte einen neuen an.' },
+          { status: 400 },
+        );
+      },
+    }),
+    {
+      message: 'Der Bestätigungslink ist ungültig oder abgelaufen. Fordere bitte einen neuen an.',
+    },
+  );
+  assert.deepEqual(calls, ['confirm']);
+});
+
+test('Zeigt bei erneut verwendetem Löschlink eine verständliche Fehlermeldung', async () => {
+  let confirmCalls = 0;
+  const auth = {
+    exchangeCodeForSession: async () => ({
+      data: { session: null },
+      error: new Error('invalid_grant'),
+    }),
+    signOut: async () => ({ error: null }),
+  };
+  const callback = accountDeletion.parseAccountDeletionWebCallback(
+    'https://cupcal.example/konto-loeschen/bestaetigen/?flow=cupcal-account-deletion&deletion_token=used-token&code=auth-code',
+  );
+
+  await assert.rejects(
+    accountDeletion.confirmAccountDeletionFromWeb(auth, callback, {
+      origin: 'https://cupcal.example',
+      fetchImpl: async () => {
+        confirmCalls += 1;
+        return new Response(null, { status: 204 });
+      },
+    }),
+    {
+      message: 'Der Bestätigungslink ist abgelaufen oder wurde bereits verwendet.',
+    },
+  );
+  assert.equal(confirmCalls, 0);
+});

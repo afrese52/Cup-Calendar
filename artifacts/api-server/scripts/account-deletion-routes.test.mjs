@@ -56,6 +56,7 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     [secondAuthenticatedUserId, ["favorite-b-one"]],
   ]);
   let failNextDeleteWithNetworkError = false;
+  let rejectDeletedAccountSessions = false;
   const captureMockState = () => ({
     accounts: [...mockAccounts].sort(),
     favorites: [...mockFavoritesByAccount.entries()]
@@ -100,7 +101,9 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       }
       if (url.endsWith("/auth/v1/user")) {
         const userId = accountIdsByAccessToken.get(authorization.replace(/^Bearer\s+/i, ""));
-        if (!userId) return Response.json({ message: "Invalid session" }, { status: 401 });
+        if (!userId || (rejectDeletedAccountSessions && !mockAccounts.has(userId))) {
+          return Response.json({ message: "Invalid session" }, { status: 401 });
+        }
         return Response.json({
           id: userId,
           aud: "authenticated",
@@ -288,6 +291,40 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       deletionsBeforeForeignConfirmations,
       "Abgelehnte fremde Links dürfen keine Kontolöschung auslösen.",
     );
+
+    const replayHeaders = {
+      ...accountBHeaders,
+      "Content-Type": "application/json",
+    };
+    const replayToken = createAccountDeletionToken(secondAuthenticatedUserId, currentSigningKey);
+    rejectDeletedAccountSessions = true;
+    const deletionsBeforeFirstUse = deletionRequests.length;
+    const firstUseResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: replayHeaders,
+      body: JSON.stringify({ confirmationToken: replayToken.token }),
+    });
+    assert.equal(firstUseResponse.status, 204);
+    assert.equal(deletionRequests.length, deletionsBeforeFirstUse + 1);
+    assert.equal(mockAccounts.has(secondAuthenticatedUserId), false);
+
+    const stateAfterFirstUse = captureMockState();
+    const deletionsAfterFirstUse = deletionRequests.length;
+    const replayResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: replayHeaders,
+      body: JSON.stringify({ confirmationToken: replayToken.token }),
+    });
+    assert.equal(replayResponse.status, 401);
+    assert.deepEqual(await replayResponse.json(), {
+      error: "Bitte melde dich zuerst an.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsAfterFirstUse,
+      "Ein nach erfolgreicher Löschung wiederverwendeter Link darf keinen zweiten Supabase-DELETE-Aufruf auslösen.",
+    );
+    assert.deepEqual(captureMockState(), stateAfterFirstUse);
   } finally {
     if (server?.listening) {
       await new Promise((resolve, reject) => {
