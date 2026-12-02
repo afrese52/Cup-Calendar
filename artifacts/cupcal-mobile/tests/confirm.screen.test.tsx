@@ -584,7 +584,7 @@ test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehl
   });
 });
 
-test('verarbeitet nach URL-Lesefehler erst Routenparameter und dann wartenden Link genau einmal', async () => {
+test('verarbeitet nach URL-Lesefehler Routenparameter und zwei wartende Links in Empfangsreihenfolge', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
   mockRouteParams.current = {
@@ -592,7 +592,11 @@ test('verarbeitet nach URL-Lesefehler erst Routenparameter und dann wartenden Li
     flow_id: 'route-confirmation-flow',
   };
   supabase.auth.exchangeCodeForSession.mockImplementation(async (code: string) => {
-    const userId = code === 'route-confirmation-code' ? 'route-account' : 'pending-account';
+    const userId = code === 'route-confirmation-code'
+      ? 'route-account'
+      : code === 'first-pending-code'
+        ? 'first-pending-account'
+        : 'second-pending-account';
     const session = { user: { id: userId } };
     mockPersistedSession = session;
     return { data: { session }, error: null };
@@ -601,7 +605,10 @@ test('verarbeitet nach URL-Lesefehler erst Routenparameter und dann wartenden Li
 
   await act(async () => {
     mockUrlListener.current?.({
-      url: 'cupcal-android://auth/confirm?code=pending-confirmation-code&sb_flow_id=pending-confirmation-flow',
+      url: 'cupcal-android://auth/confirm?code=first-pending-code&sb_flow_id=first-pending-flow',
+    });
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=second-pending-code&flow_id=second-pending-flow',
     });
     await Promise.resolve();
   });
@@ -613,7 +620,7 @@ test('verarbeitet nach URL-Lesefehler erst Routenparameter und dann wartenden Li
   });
 
   await waitFor(() => {
-    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(2);
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(3);
     expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
       1,
       'route-confirmation-code',
@@ -621,10 +628,15 @@ test('verarbeitet nach URL-Lesefehler erst Routenparameter und dann wartenden Li
     );
     expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
       2,
-      'pending-confirmation-code',
-      { flowId: 'pending-confirmation-flow' },
+      'first-pending-code',
+      { flowId: 'first-pending-flow' },
     );
-    expect(mockPersistedSession?.user.id).toBe('pending-account');
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      3,
+      'second-pending-code',
+      { flowId: 'second-pending-flow' },
+    );
+    expect(mockPersistedSession?.user.id).toBe('second-pending-account');
     expect(view.getByText(
       'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
     )).toBeTruthy();
