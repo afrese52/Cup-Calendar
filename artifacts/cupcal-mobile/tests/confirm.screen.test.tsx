@@ -8,6 +8,7 @@ const mockInitialUrlPromise: { current: Promise<string | null> | null } = { curr
 const mockUrlListener: {
   current: ((event: { url: string }) => void) | null;
 } = { current: null };
+const mockRemoveUrlListener = jest.fn();
 const mockDeletionConfirm = jest.fn(async (_input: {
   data: { confirmationToken: string };
 }) => undefined);
@@ -64,7 +65,7 @@ jest.mock('expo-linking', () => ({
   ),
   addEventListener: (_event: string, listener: (event: { url: string }) => void) => {
     mockUrlListener.current = listener;
-    return { remove: jest.fn() };
+    return { remove: mockRemoveUrlListener };
   },
 }));
 jest.mock('expo-router', () => ({
@@ -121,6 +122,7 @@ beforeEach(() => {
   mockInitialUrl.current = null;
   mockInitialUrlPromise.current = null;
   mockUrlListener.current = null;
+  mockRemoveUrlListener.mockReset();
   mockDeletionConfirm.mockReset().mockResolvedValue(undefined);
   removeBookmarksForDeletedUser.mockReset().mockResolvedValue(undefined);
   mockPersistedSession = null;
@@ -488,6 +490,41 @@ test('verwirft wartende App-Link-Ereignisse, wenn der Bildschirm vor der Start-U
   expect(supabase.auth.setSession).not.toHaveBeenCalled();
   expect(supabase.auth.signOut).not.toHaveBeenCalled();
   expect(mockPersistedSession).toBeNull();
+});
+
+test('ignoriert einen verspäteten Link nach dem Schließen trotz bereits registriertem Listener', async () => {
+  const stateUpdates = trackStateUpdatesAfterUnmount();
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?code=initial-confirmation-code&flow_id=initial-confirmation-flow';
+
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+    const registeredListener = mockUrlListener.current;
+
+    await waitFor(() => {
+      expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+      expect(view.getByText('Bestätigt')).toBeTruthy();
+    });
+    expect(registeredListener).not.toBeNull();
+
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    expect(mockRemoveUrlListener).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      registeredListener?.({
+        url: 'cupcal-android://auth/confirm?code=late-confirmation-code&flow_id=late-confirmation-flow',
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
 });
 
 test('ignoriert Routenbestätigung, wenn die Start-URL nach dem Schließen fehlschlägt', async () => {
