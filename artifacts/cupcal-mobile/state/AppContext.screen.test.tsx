@@ -392,6 +392,44 @@ test('lädt alte Termine ohne Turnierfelder und ordnet Reload und Zero Build den
   });
 });
 
+test('zeigt bei API-Ausfall gültige Cache-Termine, aber keine beendeten', async () => {
+  const now = Date.now();
+  const makeCachedEvent = (id: string, title: string, endTime: string): TournamentEvent => ({
+    id,
+    title,
+    description: 'Gespeicherter Offline-Termin',
+    region: 'EU',
+    gameMode: 'Battle Royale',
+    gameRuleset: null,
+    tournamentSeries: null,
+    teamFormat: 'Duos',
+    tournamentType: 'FNCS',
+    category: 'Liga',
+    startTime: new Date(Date.parse(endTime) - 60 * 60 * 1000).toISOString(),
+    endTime,
+    featured: false,
+  });
+  localEventStore.loadCachedEvents.mockResolvedValue([
+    makeCachedEvent('turnier-beendet', 'Beendetes Turnier', new Date(now - 1).toISOString()),
+    makeCachedEvent('turnier-aktiv', 'Noch gültiges Turnier', new Date(now + 60_000).toISOString()),
+  ]);
+  mockedEventsApi.__setServerUnavailable();
+
+  const view = await render(
+    <AppProvider>
+      <CachedCalendarEvents />
+    </AppProvider>,
+  );
+
+  await waitFor(() => {
+    expect(localEventStore.loadCachedEvents).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('cached-calendar-events').props.children)
+      .toBe('Noch gültiges Turnier');
+  });
+  expect(view.getByTestId('cached-calendar-events').props.children)
+    .not.toContain('Beendetes Turnier');
+});
+
 test('hält Kalender-Cache- und Favoritenspeicherfehler getrennt', async () => {
   localEventStore.saveEventsToCache.mockRejectedValue(new Error('calendar cache unavailable'));
   bookmarkStore.loadBookmarksForUser.mockRejectedValueOnce(new Error('bookmark storage unavailable'));
