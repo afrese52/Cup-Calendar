@@ -874,6 +874,36 @@ test('startet nach dem Schließen während des Codeaustauschs keine Kontolöschu
   expect(supabase.auth.signOut).not.toHaveBeenCalled();
 });
 
+test('startet nach dem Schließen während setSession keine Kontolöschung', async () => {
+  const sessionSetup = deferred<any>();
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof#access_token=access-token-value&refresh_token=refresh-token-value';
+  supabase.auth.setSession.mockReturnValue(sessionSetup.promise);
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.setSession).toHaveBeenCalledWith({
+      access_token: 'access-token-value',
+      refresh_token: 'refresh-token-value',
+    });
+  });
+
+  await act(async () => view.unmount());
+  await act(async () => {
+    sessionSetup.resolve({
+      data: { session: { user: { id: 'account-id' } } },
+      error: null,
+    });
+    await sessionSetup.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mockDeletionConfirm).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
+});
+
 test('meldet sich auch ab, wenn lokale Favoriten nach erfolgreicher Löschung nicht bereinigt werden können', async () => {
   mockInitialUrl.current =
     'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
