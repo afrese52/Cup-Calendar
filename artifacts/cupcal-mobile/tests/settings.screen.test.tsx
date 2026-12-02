@@ -1969,7 +1969,8 @@ test.each([
   },
 );
 
-test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer anonymen Erfolgsmeldung an', async () => {
+test('verrät bei unbekannter Wiederherstellungsadresse nicht, ob ein Konto besteht', async () => {
+  auth.resetPasswordForEmail.mockResolvedValueOnce({ error: null });
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('forgot-password-button'));
 
@@ -1978,14 +1979,17 @@ test('öffnet den Passwort-zurücksetzen-Modus und fordert den Link mit einer an
   expect(view.getByTestId('auth-email-input').props.accessibilityHint).toBe(
     'Gib die E-Mail-Adresse für den Wiederherstellungslink ein.',
   );
-  await fireEvent.changeText(view.getByTestId('auth-email-input'), ' test@example.invalid ');
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), ' unknown@example.invalid ');
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(await view.findByText(
+  const successMessage = await view.findByTestId('auth-success-message');
+  expect(successMessage.props.children).toBe(
     'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
-  )).toBeTruthy();
-  expect(view.getByTestId('auth-email-input').props.value).toBe(' test@example.invalid ');
-  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('test@example.invalid', {
+  );
+  expect(successMessage.props.children).not.toMatch(/nicht gefunden|nicht registriert|kein Konto/i);
+  expect(successMessage.props.children).not.toContain('unknown@example.invalid');
+  expect(view.getByTestId('auth-email-input').props.value).toBe(' unknown@example.invalid ');
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith('unknown@example.invalid', {
     redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
   });
 });
