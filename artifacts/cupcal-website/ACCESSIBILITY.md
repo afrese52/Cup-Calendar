@@ -85,14 +85,20 @@ oder Chrome öffnen, mit `Tab` durch Kopfzeilennavigation und Breadcrumb gehen
 und kontrollieren, dass der Tastaturfokus sowie der aktuelle Themenlink klar
 erkennbar bleiben.
 
-## Browserzoom mit 200 Prozent
+## Browserzoom mit 200 und 400 Prozent
 
-Die wiederholbare Layoutprüfung verwendet Chromium im Headless-Modus. Eine
-Ansicht mit 640 CSS-Pixeln Breite entspricht bei einem 1280 Pixel breiten
-Browserfenster ungefähr 200 Prozent Zoom. Der Test lädt die Startseite und alle
-drei Themenseiten mit dieser Breite sowie bei 320 und 360 CSS-Pixeln. Er meldet
-horizontalen Seitenüberlauf, abgeschnittene Texte, überlappende Kopfzeilen und
-Aktionen, deren Text nicht vollständig in den Link passt.
+Die wiederholbare Layoutprüfung verwendet Chromium im Headless-Modus und
+emuliert die resultierende CSS-Viewportbreite: Bei 1280 Pixeln Ausgangsbreite
+entsprechen 640 CSS-Pixel ungefähr 200 Prozent und 320 CSS-Pixel ungefähr
+400 Prozent Browserzoom. Zusätzlich prüft der Test schmale Ansichten mit 360
+CSS-Pixeln und Querformate. Die Startseite und alle drei Themenseiten werden
+auf horizontalen Seitenüberlauf, abgeschnittene Texte, überlappende
+Kopfzeilen und Aktionen geprüft, deren Text nicht vollständig in den Link passt.
+
+Auf jeder Themenseite wird bei 320 und 360 CSS-Pixeln außerdem die
+Themennavigation mit echten Tab-Tastaturereignissen durchlaufen. Der Test prüft,
+dass alle drei Links erreichbar, innerhalb des sichtbaren Bereichs und nicht
+abgeschnitten sind und dass der Tastaturfokus deutlich sichtbar bleibt.
 
 Vom Projektstamm aus ausführen:
 
@@ -101,17 +107,20 @@ PORT=19101 BASE_PATH=/ pnpm --filter @workspace/cupcal-website run build
 pnpm --filter @workspace/cupcal-website run test:large-text
 ```
 
-Ergebnis der letzten Prüfung: alle vier Seiten bestanden die Ansichten mit
-640 CSS-Pixeln ohne horizontalen Überlauf oder abgeschnittene Aktionen. Die
-kleinen Ansichten mit 320 und 360 CSS-Pixeln bestanden ebenfalls.
+Prüfergebnis: Startseite und alle drei Themenseiten bestanden die Ansichten
+mit 640 CSS-Pixeln (200 Prozent), 320 CSS-Pixeln (400 Prozent), 360 CSS-Pixeln
+sowie die geprüften Querformate ohne horizontalen Überlauf oder abgeschnittene
+Aktionen. Auf allen drei Themenseiten waren die drei Navigationslinks bei 320
+und 360 CSS-Pixeln per Tab-Taste erreichbar und sichtbar fokussierbar.
 
-Für die manuelle Wiederholung im Browser ein 1280 Pixel breites Fenster auf
-200 Prozent Zoom stellen und nacheinander `/`, `/turnierkalender-app/`,
-`/turniertermine-organisieren/` und `/turnierzeiten-zeitzone/` öffnen. Den
-gesamten Inhalt bis zum Fußbereich durchgehen: Es darf keine horizontale
-Bildlaufleiste geben; Überschriften, Themenlinks und Schaltflächen müssen
-vollständig lesbar und erreichbar bleiben. Bei der Tastaturprüfung mit `Tab`
-müssen die Links sichtbar fokussiert werden können.
+Für die manuelle Wiederholung im Browser ein 1280 Pixel breites Fenster
+nacheinander auf 200 und 400 Prozent Zoom stellen und `/`,
+`/turnierkalender-app/`, `/turniertermine-organisieren/` und
+`/turnierzeiten-zeitzone/` öffnen. Den gesamten Inhalt bis zum Fußbereich
+durchgehen: Es darf keine horizontale Bildlaufleiste geben; Überschriften,
+Fließtext und Themenlinks müssen vollständig lesbar bleiben. Auf jeder
+Themenseite die Navigation zusätzlich mit `Tab` durchlaufen. Alle Links müssen
+sichtbar fokussierbar und per Tastatur erreichbar sein.
 
 ## Schriftprüfung in Firefox und WebKit
 
