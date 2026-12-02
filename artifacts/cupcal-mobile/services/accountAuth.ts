@@ -120,6 +120,44 @@ function isWeakPasswordError(error: unknown): boolean {
   );
 }
 
+function isSignInCredentialRejectionError(error: unknown): boolean {
+  const errorDetails =
+    typeof error === 'object' && error !== null
+      ? (error as { message?: unknown; code?: unknown })
+      : {};
+  const code = typeof errorDetails.code === 'string' ? errorDetails.code.toLowerCase() : '';
+  const message =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : typeof errorDetails.message === 'string'
+        ? errorDetails.message.toLowerCase()
+        : '';
+
+  return (
+    isWeakPasswordError(error)
+    || [
+      'invalid_credentials',
+      'user_not_found',
+      'user_not_exists',
+      'email_not_found',
+      'email_not_confirmed',
+      'email_not_verified',
+    ].includes(code)
+    || [
+      'invalid login credentials',
+      'invalid email or password',
+      'user not found',
+      'user does not exist',
+      'email not found',
+      'email does not exist',
+      'email not confirmed',
+      'email is not confirmed',
+      'email not verified',
+      'email is not verified',
+    ].some((detail) => message.includes(detail))
+  );
+}
+
 export function friendlyAuthError(
   error: unknown,
   fallback = 'Das hat nicht geklappt. Bitte versuche es erneut.',
@@ -538,7 +576,7 @@ export async function submitAccountAuth(
   } catch (error) {
     return {
       ok: false,
-      error: mode === 'sign-in' && isWeakPasswordError(error)
+      error: mode === 'sign-in' && isSignInCredentialRejectionError(error)
         ? 'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.'
         : friendlyAuthError(
             error,

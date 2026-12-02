@@ -282,6 +282,53 @@ test('zeigt einen verständlichen Fehler bei abgelehnter Anmeldung', async () =>
   });
 });
 
+test('vereinheitlicht kontobezogene Ablehnungen und verbirgt Supabase-Details', async (t) => {
+  const expectedError =
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.';
+  const cases = [
+    [
+      'falsches Passwort',
+      Object.assign(new Error('Invalid login credentials'), {
+        code: 'invalid_credentials',
+        status: 400,
+      }),
+    ],
+    [
+      'unbekannte E-Mail-Adresse',
+      Object.assign(new Error('User not found for private-probe@example.invalid'), {
+        code: 'user_not_found',
+        status: 400,
+      }),
+    ],
+    [
+      'nicht bestätigte E-Mail-Adresse',
+      Object.assign(new Error('Email not confirmed for private-probe@example.invalid'), {
+        code: 'email_not_confirmed',
+        status: 400,
+      }),
+    ],
+  ];
+
+  for (const [name, authError] of cases) {
+    await t.test(name, async () => {
+      const result = await submitAccountAuth(createAuth({
+        signInWithPassword: async () => ({ error: authError }),
+      }), {
+        mode: 'sign-in',
+        email: 'test@example.invalid',
+        password: 'wrong-password',
+        requestPasswordReset: async () => {},
+      });
+
+      assert.deepEqual(result, { ok: false, error: expectedError });
+      assert.doesNotMatch(
+        result.error,
+        /private-probe@example\.invalid|user_not_found|email_not_confirmed|invalid_credentials|HTTP 400|\b400\b/i,
+      );
+    });
+  }
+});
+
 test('erkennt native und Supabase-spezifische Netzwerkfehler', async (t) => {
   const expected =
     'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.';
