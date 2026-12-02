@@ -14,6 +14,7 @@ import {
 } from '../src/content/seo-pages.ts';
 import { deletionConfirmationPage, legalPages } from '../src/content/legal-pages.ts';
 import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
+import { assertSoftwareApplicationSchema } from './schema-org-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
@@ -592,6 +593,10 @@ async function runSmokeTest() {
           ['Android', 'iOS'],
           `${sitemapPageUrl.pathname} nennt nicht beide unterstützten Betriebssysteme.`,
         );
+        assertSoftwareApplicationSchema(application, {
+          pagePath: sitemapPageUrl.pathname,
+          confirmedStoreLinks,
+        });
         const expectedDescription = isHomePage ? homePageDescription : topicPage?.description;
         if (remoteUrl) {
           assertPlatformAvailability(
