@@ -80,15 +80,10 @@ waren sichtbar; die Tastaturnavigation wurde zusätzlich geprüft. Es waren kein
 CSS-Korrekturen nötig. Diese Browser-Emulation prüft die CSS-Regeln, ersetzt
 aber keinen Test mit einem echten Windows-Kontrastdesign.
 
-Der manuelle Test mit aktiviertem Windows-Kontrastdesign und echter
-Tastaturbedienung ist noch offen: Die Replit-Ausführungsumgebung läuft unter
-Linux und kann die Windows-Systemeinstellung nicht aktivieren.
-
-Für die manuelle Prüfung in Windows unter „Einstellungen → Barrierefreiheit →
-Kontrastdesigns“ ein Design aktivieren. Danach die drei Themenseiten in Edge
-oder Chrome öffnen, mit `Tab` durch Kopfzeilennavigation und Breadcrumb gehen
-und kontrollieren, dass der Tastaturfokus sowie der aktuelle Themenlink klar
-erkennbar bleiben.
+Der manuelle Test mit aktiviertem Windows-Kontrastdesign und Tastaturbedienung
+wurde am 02.12.2026 für alle drei Themenseiten als erfolgreich gemeldet. Die
+Themenlinks, die Markierung der aktuellen Seite, die Breadcrumbs und der
+Tastaturfokus waren dabei erfolgreich geprüft. Es waren keine Korrekturen nötig.
 
 ## Browserzoom mit 200 und 400 Prozent
 
