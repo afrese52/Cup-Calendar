@@ -22,10 +22,28 @@ Link geöffnet wird.
   in dieser Reihenfolge. Fehler werden als dringende Meldung ausgegeben; Erfolg
   wird als höfliche Meldung angezeigt.
 
+## Berichtete Geräteprüfung
+
+Die folgenden Ergebnisse wurden vom Nutzer nach manuellen Prüfungen mit
+VoiceOver auf dem iPhone und TalkBack auf Android berichtet. In diesem Task
+wurden keine neuen physischen Gerätetests durchgeführt.
+
+- **VoiceOver (iPhone):** Überschrift, Erklärung und beide Aktionen werden in
+  verständlicher Reihenfolge vorgelesen. Bestätigen und Abbrechen sind
+  erreichbar. Laden, Erfolg und Fehler sind klar und werden jeweils einmal
+  angesagt.
+- **TalkBack (Android):** Überschrift, Erklärung und beide Aktionen werden in
+  verständlicher Reihenfolge vorgelesen. Bestätigen und Abbrechen sind
+  erreichbar. Laden, Erfolg und Fehler sind klar und werden jeweils einmal
+  angesagt.
+- **Große Schrift:** Auf beiden Geräten bleiben Text und Aktionen vollständig
+  sichtbar; es wurde kein Abschneiden berichtet.
+- **Abweichungen:** Keine gemeldet.
+
 ## Prüfgrenze
 
 Die Bildschirmtests prüfen die Reihenfolge der nativen Accessibility-Props,
 den Fokusaufruf und die getrennten Ansagewege. Sie können die tatsächliche
-Sprachausgabe oder das Wischverhalten auf Geräten nicht simulieren. Eine
-abschließende manuelle Prüfung mit VoiceOver und TalkBack auf iOS- und
-Android-Geräten bleibt erforderlich.
+Sprachausgabe oder das Wischverhalten auf Geräten nicht simulieren. Die oben
+stehenden Ergebnisse sind berichtete Beobachtungen, keine neuen Agententests.
+Weitere echte Geräteprüfungen erfolgen gemäß Projektregel erst nach Go Live.
