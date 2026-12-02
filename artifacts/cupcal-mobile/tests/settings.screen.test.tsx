@@ -2077,6 +2077,30 @@ test('entfernt eine erfolgreiche Wiederherstellungsmeldung beim Zurückwechseln 
   });
 });
 
+test('entfernt eine alte Wiederherstellungsbestätigung vor erneutem Öffnen über Routenparameter', async () => {
+  mockRouteParams.authMode = 'forgot-password';
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+
+  mockRouteParams.authMode = undefined;
+  await view.rerender(<SettingsScreen />);
+  await waitFor(() => {
+    expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+  });
+
+  mockRouteParams.authMode = 'forgot-password';
+  await view.rerender(<SettingsScreen />);
+  await waitFor(() => {
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+  });
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+});
+
 test.each([
   ['Fehler', { error: new Error('Email rate limit exceeded') }],
   ['Erfolg', { error: null }],
