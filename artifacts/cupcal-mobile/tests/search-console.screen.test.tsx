@@ -156,7 +156,9 @@ async function renderCanonicalReport(
         },
         performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
         countries: [],
+        countryComparisons: [],
         devices: [],
+        deviceComparisons: [],
         queries: [],
         queryComparisons: [],
       }],
@@ -214,9 +216,55 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
           { country: 'USA', clicks: 2, impressions: 15, ctr: 0.133, position: 5.2 },
           { country: 'ZZZ', clicks: 1, impressions: 5, ctr: 0.2, position: 12 },
         ],
+        countryComparisons: [
+          {
+            country: 'DEU',
+            currentClicks: 9,
+            currentImpressions: 280,
+            currentCtr: 0.032,
+            currentPosition: 8.1,
+            comparisonClicks: 4,
+            comparisonImpressions: 100,
+            comparisonCtr: 0.04,
+            comparisonPosition: 9.1,
+          },
+          {
+            country: 'USA',
+            currentClicks: 2,
+            currentImpressions: 15,
+            currentCtr: 0.133,
+            currentPosition: 5.2,
+            comparisonClicks: null,
+            comparisonImpressions: null,
+            comparisonCtr: null,
+            comparisonPosition: null,
+          },
+          {
+            country: 'ZZZ',
+            currentClicks: 1,
+            currentImpressions: 5,
+            currentCtr: 0.2,
+            currentPosition: 12,
+            comparisonClicks: null,
+            comparisonImpressions: null,
+            comparisonCtr: null,
+            comparisonPosition: null,
+          },
+        ],
         devices: [
           { device: 'MOBILE', clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 },
         ],
+        deviceComparisons: [{
+          device: 'MOBILE',
+          currentClicks: 7,
+          currentImpressions: 180,
+          currentCtr: 0.0389,
+          currentPosition: 6.4,
+          comparisonClicks: 4,
+          comparisonImpressions: 120,
+          comparisonCtr: 0.033,
+          comparisonPosition: 7.1,
+        }],
         queries: [
           { query: 'cupcal kalender', clicks: 8, impressions: 100, ctr: 0.08, position: 4.5 },
           { query: 'fortnite cup termine', clicks: 2, impressions: 30, ctr: 0.0667, position: 7.1 },
@@ -248,6 +296,12 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
 
   const view = await renderScreen();
   expect(await view.findByText('Google-Dienstkonto ist eingerichtet.')).toBeTruthy();
+  const selectedPeriods = {
+    startDate: view.getByLabelText('Startdatum').props.value,
+    endDate: view.getByLabelText('Enddatum').props.value,
+    comparisonStartDate: view.getByLabelText('Vergleich Startdatum').props.value,
+    comparisonEndDate: view.getByLabelText('Vergleich Enddatum').props.value,
+  };
   await fireEvent.press(view.getByText('Suchdaten abrufen'));
 
   expect(await view.findByText('Eingereicht und indexiert')).toBeTruthy();
@@ -269,11 +323,27 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(await view.findByText(/Canonical-Werte zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
   expect(view.getByText(/Historie beginnt mit der ersten Abfrage/)).toBeTruthy();
   expect(await view.findByText('12 Klicks · 340 Impressionen')).toBeTruthy();
+  expect(await view.findByText(
+    `Aktuell (${selectedPeriods.startDate} bis ${selectedPeriods.endDate}) · Vergleich (${selectedPeriods.comparisonStartDate} bis ${selectedPeriods.comparisonEndDate})`,
+  )).toBeTruthy();
   expect(await view.findByText('Deutschland')).toBeTruthy();
   expect(view.queryByText('DEU')).toBeNull();
   expect(await view.findByText('Vereinigte Staaten von Amerika')).toBeTruthy();
   expect(await view.findByText('ZZZ')).toBeTruthy();
   expect(await view.findByText('Mobilgerät')).toBeTruthy();
+  expect(await view.findByText(
+    'Aktuell: 9 Klicks · 280 Impressionen · CTR 3.2 % · Pos. 8.1',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Vergleich: 4 Klicks · 100 Impressionen · CTR 4.0 % · Pos. 9.1',
+  )).toBeTruthy();
+  expect(await view.findAllByText('Vergleich: Keine Daten')).toHaveLength(2);
+  expect(await view.findByText(
+    'Aktuell: 7 Klicks · 180 Impressionen · CTR 3.9 % · Pos. 6.4',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Vergleich: 4 Klicks · 120 Impressionen · CTR 3.3 % · Pos. 7.1',
+  )).toBeTruthy();
   expect(await view.findByText('cupcal kalender')).toBeTruthy();
   expect(await view.findByText('Aktuell: 8 Klicks · 100 Impressionen')).toBeTruthy();
   expect(await view.findByText('Vergleich: 3 Klicks · 50 Impressionen')).toBeTruthy();
@@ -289,10 +359,7 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
     expect(reportRequest?.method).toBe('POST');
     expect(JSON.parse(String(reportRequest?.body))).toMatchObject({
       urls: ['https://cupcal.af-software.app/'],
-      startDate: expect.any(String),
-      endDate: expect.any(String),
-      comparisonStartDate: expect.any(String),
-      comparisonEndDate: expect.any(String),
+      ...selectedPeriods,
     });
   });
 
@@ -322,6 +389,59 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   ));
 });
 
+test.each([
+  [
+    'leeres Datum',
+    'Vergleich Enddatum',
+    '',
+    'Bitte fülle Start- und Enddatum für beide Zeiträume aus.',
+  ],
+  [
+    'ungültiges Kalenderdatum',
+    'Vergleich Startdatum',
+    '2026-02-30',
+    'Bitte gib gültige Kalenderdaten im Format JJJJ-MM-TT ein.',
+  ],
+])('erklärt %s und sendet keine ungültige Suchanfrage', async (_case, label, value, expectedMessage) => {
+  mockFetch.mockResolvedValueOnce(Response.json({
+    configured: true,
+    property: 'https://cupcal.af-software.app/',
+    serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+  }));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  await fireEvent.changeText(view.getByLabelText(label), value);
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+
+  expect(await view.findByText(expectedMessage)).toBeTruthy();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+test('erklärt, wenn ein Zeitraum vor seinem Startdatum endet', async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({
+    configured: true,
+    property: 'https://cupcal.af-software.app/',
+    serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+  }));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  const endDate = view.getByLabelText('Vergleich Enddatum').props.value as string;
+  const dayAfterEnd = new Date(`${endDate}T00:00:00.000Z`);
+  dayAfterEnd.setUTCDate(dayAfterEnd.getUTCDate() + 1);
+  await fireEvent.changeText(
+    view.getByLabelText('Vergleich Startdatum'),
+    dayAfterEnd.toISOString().slice(0, 10),
+  );
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+
+  expect(await view.findByText(
+    'In beiden Zeiträumen muss das Startdatum vor oder am Enddatum liegen.',
+  )).toBeTruthy();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
 test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader', async () => {
   const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
   const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;
@@ -348,7 +468,9 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
         },
         performance: { clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 },
         countries: [],
+        countryComparisons: [],
         devices: [],
+        deviceComparisons: [],
         queries: [{ query, clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 }],
         queryComparisons: [{
           query,
@@ -411,7 +533,9 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
       },
       performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
       countries: [],
+      countryComparisons: [],
       devices: [],
+      deviceComparisons: [],
       queries: [{ query, clicks: 1, impressions: 2, ctr: 0.5, position: 3 }],
       queryComparisons: [{
         query,
@@ -501,7 +625,9 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       status: 'new',
     }],
     countries: [],
+    countryComparisons: [],
     devices: [],
+    deviceComparisons: [],
   });
   const pendingShares: Array<() => void> = [];
   const holdShare = () => new Promise<void>((resolve) => pendingShares.push(resolve));
@@ -775,7 +901,9 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
         },
         performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
         countries: [],
+        countryComparisons: [],
         devices: [],
+        deviceComparisons: [],
         queries: [],
         queryComparisons: [],
       }],
@@ -802,9 +930,9 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
   )).toBeTruthy();
   expect(view.getByText(/Google blendet seltene oder anonymisierte Suchanfragen/)).toBeTruthy();
   expect(view.getByText(
-    'Google hat für diese Seite im gewählten Zeitraum keine Länderwerte geliefert.',
+    'Google hat für diese Seite in keinem der beiden Zeiträume Länderwerte geliefert.',
   )).toBeTruthy();
   expect(view.getByText(
-    'Google hat für diese Seite im gewählten Zeitraum keine Gerätedaten geliefert.',
+    'Google hat für diese Seite in keinem der beiden Zeiträume Gerätedaten geliefert.',
   )).toBeTruthy();
 });

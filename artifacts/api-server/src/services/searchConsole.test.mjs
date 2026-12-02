@@ -139,18 +139,35 @@ test("uses the readonly OAuth scope and maps index and search performance data",
             { keys: ["fortnite cup termine"], clicks: 2, impressions: 30, ctr: 0.0667, position: 7.1 },
           ] });
       }
-      assert.equal(body.startDate, validRequest.startDate);
-      assert.equal(body.endDate, validRequest.endDate);
+      const comparisonPeriod = body.startDate === validRequest.comparisonStartDate;
+      assert.equal(body.startDate, comparisonPeriod ? validRequest.comparisonStartDate : validRequest.startDate);
+      assert.equal(body.endDate, comparisonPeriod ? validRequest.comparisonEndDate : validRequest.endDate);
       if (body.dimensions[0] === "country") {
         assert.equal(body.rowLimit, 250);
         return Response.json({
-          rows: [{ keys: ["deu"], clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 }],
+          rows: comparisonPeriod
+            ? [
+              { keys: ["deu"], clicks: 4, impressions: 100, ctr: 0.04, position: 9.1 },
+              { keys: ["fra"], clicks: 1, impressions: 30, ctr: 0.033, position: 12.2 },
+            ]
+            : [
+              { keys: ["deu"], clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
+              { keys: ["usa"], clicks: 2, impressions: 20, ctr: 0.1, position: 6.4 },
+            ],
         });
       }
       if (body.dimensions[0] === "device") {
         assert.equal(body.rowLimit, 3);
         return Response.json({
-          rows: [{ keys: ["MOBILE"], clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 }],
+          rows: comparisonPeriod
+            ? [
+              { keys: ["MOBILE"], clicks: 4, impressions: 120, ctr: 0.033, position: 7.1 },
+              { keys: ["DESKTOP"], clicks: 2, impressions: 50, ctr: 0.04, position: 9.2 },
+            ]
+            : [
+              { keys: ["MOBILE"], clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 },
+              { keys: ["TABLET"], clicks: 1, impressions: 15, ctr: 0.067, position: 14.3 },
+            ],
         });
       }
       assert.deepEqual(body.dimensions, ["page"]);
@@ -178,9 +195,81 @@ test("uses the readonly OAuth scope and maps index and search performance data",
     performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
     countries: [
       { country: "DEU", clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
+      { country: "USA", clicks: 2, impressions: 20, ctr: 0.1, position: 6.4 },
+    ],
+    countryComparisons: [
+      {
+        country: "DEU",
+        currentClicks: 9,
+        currentImpressions: 280,
+        currentCtr: 0.032,
+        currentPosition: 8.1,
+        comparisonClicks: 4,
+        comparisonImpressions: 100,
+        comparisonCtr: 0.04,
+        comparisonPosition: 9.1,
+      },
+      {
+        country: "FRA",
+        currentClicks: null,
+        currentImpressions: null,
+        currentCtr: null,
+        currentPosition: null,
+        comparisonClicks: 1,
+        comparisonImpressions: 30,
+        comparisonCtr: 0.033,
+        comparisonPosition: 12.2,
+      },
+      {
+        country: "USA",
+        currentClicks: 2,
+        currentImpressions: 20,
+        currentCtr: 0.1,
+        currentPosition: 6.4,
+        comparisonClicks: null,
+        comparisonImpressions: null,
+        comparisonCtr: null,
+        comparisonPosition: null,
+      },
     ],
     devices: [
       { device: "MOBILE", clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 },
+      { device: "TABLET", clicks: 1, impressions: 15, ctr: 0.067, position: 14.3 },
+    ],
+    deviceComparisons: [
+      {
+        device: "MOBILE",
+        currentClicks: 7,
+        currentImpressions: 180,
+        currentCtr: 0.0389,
+        currentPosition: 6.4,
+        comparisonClicks: 4,
+        comparisonImpressions: 120,
+        comparisonCtr: 0.033,
+        comparisonPosition: 7.1,
+      },
+      {
+        device: "DESKTOP",
+        currentClicks: null,
+        currentImpressions: null,
+        currentCtr: null,
+        currentPosition: null,
+        comparisonClicks: 2,
+        comparisonImpressions: 50,
+        comparisonCtr: 0.04,
+        comparisonPosition: 9.2,
+      },
+      {
+        device: "TABLET",
+        currentClicks: 1,
+        currentImpressions: 15,
+        currentCtr: 0.067,
+        currentPosition: 14.3,
+        comparisonClicks: null,
+        comparisonImpressions: null,
+        comparisonCtr: null,
+        comparisonPosition: null,
+      },
     ],
     queries: [
       { query: "cupcal kalender", clicks: 8, impressions: 100, ctr: 0.08, position: 4.5 },
@@ -224,12 +313,12 @@ test("uses the readonly OAuth scope and maps index and search performance data",
     userCanonical: "https://www.cupcal.af-software.app/",
     googleCanonical: "https://cupcal.af-software.app/",
   }]);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 9);
   assert.ok(calls.slice(1).every(({ init }) => init.headers.authorization === "Bearer mock-access-token"));
   assert.ok(calls.slice(1).every(({ init }) => init.method === "POST"));
   for (const { init } of calls.slice(2)) {
     const body = JSON.parse(String(init.body));
-    if (body.dimensions[0] === "query" && body.startDate === validRequest.comparisonStartDate) {
+    if (body.startDate === validRequest.comparisonStartDate) {
       assert.equal(body.endDate, validRequest.comparisonEndDate);
     } else {
       assert.equal(body.startDate, validRequest.startDate);
@@ -255,7 +344,9 @@ test("returns zeros when Search Console has no performance row", async () => {
   assert.deepEqual(result?.queries, []);
   assert.deepEqual(result?.queryComparisons, []);
   assert.deepEqual(result?.countries, []);
+  assert.deepEqual(result?.countryComparisons, []);
   assert.deepEqual(result?.devices, []);
+  assert.deepEqual(result?.deviceComparisons, []);
 });
 
 test("filters visible search terms separately for each selected CupCal page", async () => {
@@ -272,25 +363,26 @@ test("filters visible search terms separately for each selected CupCal page", as
       }
       const body = JSON.parse(String(init.body));
       const pageUrl = body.dimensionFilterGroups[0].filters[0].expression;
+      const comparisonPeriod = body.startDate === validRequest.comparisonStartDate;
       requestedPages.push({
         pageUrl,
         dimensions: body.dimensions,
         startDate: body.startDate,
         endDate: body.endDate,
-        comparisonPeriod: body.startDate === validRequest.comparisonStartDate,
+        comparisonPeriod,
       });
       if (body.dimensions[0] === "country") {
         return Response.json({
-          rows: [{ keys: [pageUrl === validRequest.urls[0] ? "deu" : "fra"], clicks: 1, impressions: 4 }],
+          rows: [{ keys: [pageUrl === validRequest.urls[0] ? "deu" : "fra"], clicks: comparisonPeriod ? 2 : 1, impressions: comparisonPeriod ? 8 : 4 }],
         });
       }
       if (body.dimensions[0] === "device") {
         return Response.json({
-          rows: [{ keys: ["MOBILE"], clicks: 1, impressions: 4 }],
+          rows: [{ keys: ["MOBILE"], clicks: comparisonPeriod ? 2 : 1, impressions: comparisonPeriod ? 8 : 4 }],
         });
       }
       return body.dimensions[0] === "query"
-        ? Response.json({ rows: [{ keys: [`Suchbegriff ${requestedPages.at(-1)?.comparisonPeriod ? "Vergleich" : "aktuell"} für ${pageUrl}`], clicks: 1, impressions: 4 }] })
+        ? Response.json({ rows: [{ keys: [`Suchbegriff ${comparisonPeriod ? "Vergleich" : "aktuell"} für ${pageUrl}`], clicks: 1, impressions: 4 }] })
         : Response.json({ rows: [{ clicks: 1, impressions: 4 }] });
     },
   });
@@ -311,11 +403,13 @@ test("filters visible search terms separately for each selected CupCal page", as
     ],
   ]);
   assert.deepEqual(result.map((item) => item.countries[0]?.country), ["DEU", "FRA"]);
+  assert.deepEqual(result.map((item) => item.countryComparisons[0]?.country), ["DEU", "FRA"]);
   assert.deepEqual(result.map((item) => item.devices[0]?.device), ["MOBILE", "MOBILE"]);
+  assert.deepEqual(result.map((item) => item.deviceComparisons[0]?.device), ["MOBILE", "MOBILE"]);
   for (const dimension of ["query", "country", "device"]) {
     assert.equal(
       requestedPages.filter(({ dimensions }) => dimensions[0] === dimension).length,
-      dimension === "query" ? 4 : 2,
+      4,
     );
   }
   assert.ok(requestedPages.every(({ pageUrl }) => validRequest.urls.includes(pageUrl)));
@@ -326,6 +420,10 @@ test("filters visible search terms separately for each selected CupCal page", as
 });
 
 test("validates the comparison period independently", () => {
+  assert.throws(
+    () => validateSearchConsoleReportRequest({ ...validRequest, comparisonStartDate: "" }, now),
+    /Zeitraum ist ungültig/,
+  );
   assert.throws(
     () => validateSearchConsoleReportRequest({ ...validRequest, comparisonStartDate: "2026-02-30" }, now),
     /Zeitraum ist ungültig/,

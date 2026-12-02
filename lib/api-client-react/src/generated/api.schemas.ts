@@ -516,6 +516,30 @@ export interface SearchConsoleCountry {
   position: number | null;
 }
 
+/**
+ * Country metrics reported separately for the current and comparison periods.
+ */
+export interface SearchConsoleCountryComparison {
+  /** ISO-3166-1 alpha-3 country code */
+  country: string;
+  /** @nullable */
+  currentClicks: number | null;
+  /** @nullable */
+  currentImpressions: number | null;
+  /** @nullable */
+  currentCtr: number | null;
+  /** @nullable */
+  currentPosition: number | null;
+  /** @nullable */
+  comparisonClicks: number | null;
+  /** @nullable */
+  comparisonImpressions: number | null;
+  /** @nullable */
+  comparisonCtr: number | null;
+  /** @nullable */
+  comparisonPosition: number | null;
+}
+
 export type SearchConsoleDeviceDevice = typeof SearchConsoleDeviceDevice[keyof typeof SearchConsoleDeviceDevice];
 
 
@@ -532,6 +556,38 @@ export interface SearchConsoleDevice {
   ctr: number;
   /** @nullable */
   position: number | null;
+}
+
+export type SearchConsoleDeviceComparisonDevice = typeof SearchConsoleDeviceComparisonDevice[keyof typeof SearchConsoleDeviceComparisonDevice];
+
+
+export const SearchConsoleDeviceComparisonDevice = {
+  DESKTOP: 'DESKTOP',
+  MOBILE: 'MOBILE',
+  TABLET: 'TABLET',
+} as const;
+
+/**
+ * Device metrics reported separately for the current and comparison periods.
+ */
+export interface SearchConsoleDeviceComparison {
+  device: SearchConsoleDeviceComparisonDevice;
+  /** @nullable */
+  currentClicks: number | null;
+  /** @nullable */
+  currentImpressions: number | null;
+  /** @nullable */
+  currentCtr: number | null;
+  /** @nullable */
+  currentPosition: number | null;
+  /** @nullable */
+  comparisonClicks: number | null;
+  /** @nullable */
+  comparisonImpressions: number | null;
+  /** @nullable */
+  comparisonCtr: number | null;
+  /** @nullable */
+  comparisonPosition: number | null;
 }
 
 export type SearchConsoleReportItemIndexingCanonicalHistory = {
@@ -579,8 +635,12 @@ export interface SearchConsoleReportItem {
   queryComparisons: SearchConsoleQueryComparison[];
   /** Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet. */
   countries: SearchConsoleCountry[];
+  /** Country metrics for the current and comparison periods; missing rows have null metrics. */
+  countryComparisons: SearchConsoleCountryComparison[];
   /** Suchleistung nach Gerät; leer, wenn Google keine Gerätezeilen meldet. */
   devices: SearchConsoleDevice[];
+  /** Device metrics for the current and comparison periods; missing rows have null metrics. */
+  deviceComparisons: SearchConsoleDeviceComparison[];
 }
 
 export interface SearchConsoleReportResponse {

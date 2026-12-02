@@ -39,7 +39,9 @@ const reportItem = {
     status: 'new',
   }],
   countries: [],
+  countryComparisons: [],
   devices: [],
+  deviceComparisons: [],
 } satisfies SearchConsoleReportItem;
 
 const styles = StyleSheet.create({

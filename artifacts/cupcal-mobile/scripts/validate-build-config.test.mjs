@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { getBuildConfigurationErrors } from './validate-build-config.mjs';
+import {
+  getAndroidBuildProfileErrors,
+  getBuildConfigurationErrors,
+} from './validate-build-config.mjs';
 
 const validEnv = {
   EXPO_PUBLIC_SUPABASE_URL: 'https://cupcal-build-test.supabase.co',
@@ -154,6 +157,52 @@ test('production keeps store AAB output, remote version increments and the chose
   assert.equal(build.production.android.buildType, 'app-bundle');
   assert.equal(build.production.android.autoIncrement, 'versionCode');
   assert.equal(cli.appVersionSource, 'remote');
+});
+
+test('Android preview and production share all non-delivery build settings', () => {
+  const eas = readJson('../eas.json');
+  const app = readJson('../app.json');
+  assert.deepEqual(getAndroidBuildProfileErrors(eas, app), []);
+});
+
+test('reports the exact shared Android build setting that diverges', () => {
+  const eas = readJson('../eas.json');
+  const app = readJson('../app.json');
+  eas.build.production.node = '22.14.0';
+  eas.build.production.android.image = 'different-android-image';
+  const errors = getAndroidBuildProfileErrors(eas, app);
+  assert.ok(errors.some((error) => error.includes('node')));
+  assert.ok(errors.some((error) => error.includes('android.image')));
+});
+
+test('rejects unapproved differences and invalid delivery format settings', () => {
+  const eas = readJson('../eas.json');
+  const app = readJson('../app.json');
+  eas.build.production.credentialsSource = 'local';
+  eas.build.production.android.buildType = 'apk';
+  const errors = getAndroidBuildProfileErrors(eas, app);
+  assert.ok(errors.some((error) => error.includes('credentialsSource')));
+  assert.ok(errors.some((error) => error.includes('android.buildType')));
+});
+
+test('requires one valid shared app version, Android identifier and version code', () => {
+  const eas = readJson('../eas.json');
+  const app = readJson('../app.json');
+  app.expo.version = '';
+  app.expo.android.package = '';
+  app.expo.android.versionCode = 0;
+  const errors = getAndroidBuildProfileErrors(eas, app);
+  assert.ok(errors.some((error) => error.includes('expo.version')));
+  assert.ok(errors.some((error) => error.includes('expo.android.package')));
+  assert.ok(errors.some((error) => error.includes('expo.android.versionCode')));
+});
+
+test('reports missing and cyclic EAS profile inheritance clearly', () => {
+  const app = readJson('../app.json');
+  assert.match(getAndroidBuildProfileErrors({ build: {} }, app)[0], /preview.*fehlt/);
+  const eas = readJson('../eas.json');
+  eas.build.preview.extends = 'production';
+  assert.match(getAndroidBuildProfileErrors(eas, app)[0], /Zyklische.*extends/);
 });
 
 test('EAS Update uses distinct preview and production channels with a fingerprint runtime', () => {

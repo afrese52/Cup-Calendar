@@ -6,7 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SearchConsoleCountry } from './searchConsoleCountry';
+import type { SearchConsoleCountryComparison } from './searchConsoleCountryComparison';
 import type { SearchConsoleDevice } from './searchConsoleDevice';
+import type { SearchConsoleDeviceComparison } from './searchConsoleDeviceComparison';
 import type { SearchConsoleQuery } from './searchConsoleQuery';
 import type { SearchConsoleQueryComparison } from './searchConsoleQueryComparison';
 import type { SearchConsoleReportItemIndexing } from './searchConsoleReportItemIndexing';
@@ -22,6 +24,10 @@ export interface SearchConsoleReportItem {
   queryComparisons: SearchConsoleQueryComparison[];
   /** Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet. */
   countries: SearchConsoleCountry[];
+  /** Country metrics for the current and comparison periods; missing rows have null metrics. */
+  countryComparisons: SearchConsoleCountryComparison[];
   /** Suchleistung nach Gerät; leer, wenn Google keine Gerätezeilen meldet. */
   devices: SearchConsoleDevice[];
+  /** Device metrics for the current and comparison periods; missing rows have null metrics. */
+  deviceComparisons: SearchConsoleDeviceComparison[];
 }
