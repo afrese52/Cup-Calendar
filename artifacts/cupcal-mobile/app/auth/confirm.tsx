@@ -113,7 +113,7 @@ export default function ConfirmEmailScreen() {
 
       if (!isDeletion && !callback.code && !(callback.accessToken && callback.refreshToken)) {
         setStatus('error');
-        setMessage('Der Bestätigungslink enthält keinen gültigen Code. Bitte fordere einen neuen an.');
+        setMessage('Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.');
         return;
       }
 
@@ -212,16 +212,7 @@ export default function ConfirmEmailScreen() {
       const initialCallback = initialUrl ? parseAuthCallbackUrl(initialUrl) : {};
       const hasInitialCallback = Object.values(initialCallback).some(Boolean);
       const callback = hasInitialCallback
-        ? {
-          code: initialCallback.code ?? routeParams.code,
-          accessToken: initialCallback.accessToken ?? routeParams.accessToken,
-          refreshToken: initialCallback.refreshToken ?? routeParams.refreshToken,
-          flowId: initialCallback.flowId ?? routeParams.flowId,
-          flow: initialCallback.flow ?? routeParams.flow,
-          deletionToken: initialCallback.deletionToken ?? routeParams.deletionToken,
-          error: initialCallback.error ?? routeParams.error,
-          errorDescription: initialCallback.errorDescription ?? routeParams.errorDescription,
-        }
+        ? initialCallback
         : hasRouteCallback
           ? routeParams
           : {};

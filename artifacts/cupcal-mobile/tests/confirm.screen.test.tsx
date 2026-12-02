@@ -562,6 +562,22 @@ test('ignoriert Routenbestätigung, wenn die Start-URL nach dem Schließen fehls
   expect(mockPersistedSession).toBeNull();
 });
 
+test('mischt keinen Routencode in eine unvollständige Start-URL', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?flow_id=initial-confirmation-flow';
+  mockRouteParams.current = {
+    code: 'foreign-route-code',
+    flow_id: 'foreign-route-flow',
+  };
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
 test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehlschlägt', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
@@ -750,9 +766,62 @@ test('zeigt ohne Bestätigungscode eine klare Fehlermeldung', async () => {
   const view = await render(<ConfirmEmailScreen />);
 
   expect(await view.findByText(
-    'Der Bestätigungslink enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
   )).toBeTruthy();
   expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
+test('setzt eine Sitzung aus Zugriffstoken und Refresh-Token genau einmal', async () => {
+  const confirmationUrl =
+    'cupcal-android://auth/confirm#access_token=access-token-value&refresh_token=refresh-token-value&type=signup';
+  mockInitialUrl.current = confirmationUrl;
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.setSession).toHaveBeenCalledWith({
+      access_token: 'access-token-value',
+      refresh_token: 'refresh-token-value',
+    });
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mockUrlListener.current?.({ url: confirmationUrl });
+    await Promise.resolve();
+  });
+
+  expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+  expect(view.getByText('Bestätigt')).toBeTruthy();
+});
+
+test('lehnt einen Token-Link ohne Refresh-Token verständlich ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm#access_token=access-token-value';
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
+test('lehnt einen Token-Link ohne Zugriffstoken verständlich ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm#refresh_token=refresh-token-value';
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
 });
 
 test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async () => {
@@ -778,6 +847,43 @@ test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async (
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
 });
 
+test('bereinigt lokale Daten nach erfolgreicher Serverlöschung auch bei geschlossenem Bildschirm', async () => {
+  const deletion = deferred<void>();
+  const stateUpdates = trackStateUpdatesAfterUnmount();
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
+  mockDeletionConfirm.mockReturnValue(deletion.promise);
+
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+    await waitFor(() => {
+      expect(mockDeletionConfirm).toHaveBeenCalledWith({
+        data: { confirmationToken: 'signed-proof' },
+      });
+    });
+
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    await act(async () => {
+      deletion.resolve(undefined);
+      await deletion.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(removeBookmarksForDeletedUser).toHaveBeenCalledWith('account-id');
+      expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
+    expect(removeBookmarksForDeletedUser.mock.invocationCallOrder[0]).toBeLessThan(
+      supabase.auth.signOut.mock.invocationCallOrder[0],
+    );
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
+});
+
 test('startet nach dem Schließen während des Codeaustauschs keine Kontolöschung', async () => {
   const exchange = deferred<any>();
   mockInitialUrl.current =
@@ -796,6 +902,36 @@ test('startet nach dem Schließen während des Codeaustauschs keine Kontolöschu
       error: null,
     });
     await exchange.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(mockDeletionConfirm).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
+});
+
+test('startet nach dem Schließen während setSession keine Kontolöschung', async () => {
+  const sessionSetup = deferred<any>();
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof#access_token=access-token-value&refresh_token=refresh-token-value';
+  supabase.auth.setSession.mockReturnValue(sessionSetup.promise);
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.setSession).toHaveBeenCalledWith({
+      access_token: 'access-token-value',
+      refresh_token: 'refresh-token-value',
+    });
+  });
+
+  await act(async () => view.unmount());
+  await act(async () => {
+    sessionSetup.resolve({
+      data: { session: { user: { id: 'account-id' } } },
+      error: null,
+    });
+    await sessionSetup.promise;
     await Promise.resolve();
     await Promise.resolve();
   });

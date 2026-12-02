@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   createSoftwareApplicationSchema,
@@ -9,6 +14,8 @@ import {
 import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
 
 const baseUrl = 'https://cupcal.app/';
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const prerenderScript = path.join(projectRoot, 'scripts/prerender.mjs');
 
 test('weist nicht bestätigte Google-Play- und App-Store-Ziele zurück', () => {
   const unconfirmedLinks = [
@@ -253,5 +260,140 @@ test('spiegelt alle Android- und iOS-Freigabekombinationen in Suchtexten und Ang
         );
       }
     }
+  }
+});
+
+test('rendert Start- und Kalender-App-Seite mit allen Store-Freigaben konsistent vor', () => {
+  const androidUrl = 'https://play.google.com/store/apps/details?id=de.cup.calendar';
+  const iosUrl = 'https://apps.apple.com/app/cupcal/id1234567890';
+  const cases = [
+    { name: 'ohne Store-Freigaben', links: { android: null, ios: null } },
+    { name: 'nur Android', links: { android: androidUrl, ios: null } },
+    { name: 'nur iOS', links: { android: null, ios: iosUrl } },
+    { name: 'Android und iOS', links: { android: androidUrl, ios: iosUrl } },
+  ];
+  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), 'cupcal-store-prerender-'));
+
+  function getMetaContent(html, key) {
+    const metaTag = (html.match(/<meta\b[^>]*>/gi) ?? []).find((tag) =>
+      new RegExp(`(?:name|property)="${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'i').test(tag),
+    );
+    assert.ok(metaTag, `Meta-Angabe ${key} fehlt.`);
+    const content = metaTag.match(/\bcontent="([^"]*)"/i);
+    assert.ok(content, `Meta-Angabe ${key} hat keinen Inhalt.`);
+    return content[1];
+  }
+
+  function getStructuredData(html) {
+    const scripts = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)];
+    assert.ok(scripts.length > 0, 'JSON-LD fehlt im vorgerenderten HTML.');
+    return scripts.map(([, json]) => JSON.parse(json));
+  }
+
+  try {
+    for (const [index, { name, links }] of cases.entries()) {
+      const outputDir = path.join(temporaryRoot, `case-${index}`);
+      execFileSync(process.execPath, [prerenderScript], {
+        cwd: projectRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          CUPCAL_PRERENDER_OUTPUT_DIR: outputDir,
+          CUPCAL_PRERENDER_STORE_LINKS: JSON.stringify(links),
+        },
+        stdio: 'pipe',
+      });
+
+      const { homePageDescription, calendarAppDescription } =
+        createStoreSearchMetadata(links);
+      const expectedOffers = [
+        {
+          name: 'CupCal für Android',
+          availability: links.android ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          ...(links.android ? { url: links.android } : {}),
+        },
+        {
+          name: 'CupCal für iOS',
+          availability: links.ios ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          ...(links.ios ? { url: links.ios } : {}),
+        },
+      ];
+      const pages = [
+        {
+          pathname: '/',
+          description: homePageDescription,
+          structuredDataPath: path.join(outputDir, 'index.html'),
+        },
+        {
+          pathname: '/turnierkalender-app/',
+          description: calendarAppDescription,
+          structuredDataPath: path.join(outputDir, 'turnierkalender-app/index.html'),
+        },
+      ];
+
+      for (const page of pages) {
+        const html = readFileSync(page.structuredDataPath, 'utf8');
+        const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1].trim();
+        assert.ok(title, `${name}: Seitentitel auf ${page.pathname} fehlt.`);
+        assert.equal(
+          getMetaContent(html, 'description'),
+          page.description,
+          `${name}: Meta-Beschreibung auf ${page.pathname} passt nicht zu den Freigaben.`,
+        );
+        assert.equal(
+          getMetaContent(html, 'og:description'),
+          page.description,
+          `${name}: Open-Graph-Beschreibung auf ${page.pathname} weicht ab.`,
+        );
+        assert.equal(
+          getMetaContent(html, 'twitter:description'),
+          page.description,
+          `${name}: Twitter-Beschreibung auf ${page.pathname} weicht ab.`,
+        );
+        assert.equal(
+          getMetaContent(html, 'og:title'),
+          title,
+          `${name}: Open-Graph-Titel auf ${page.pathname} weicht vom Seitentitel ab.`,
+        );
+        assert.equal(
+          getMetaContent(html, 'twitter:title'),
+          title,
+          `${name}: Twitter-Titel auf ${page.pathname} weicht vom Seitentitel ab.`,
+        );
+
+        const graphs = getStructuredData(html);
+        const application = graphs
+          .flatMap((graph) => graph['@graph'] ?? [graph])
+          .find((node) => node['@type'] === 'SoftwareApplication');
+        assert.ok(application, `${name}: SoftwareApplication-JSON-LD fehlt auf ${page.pathname}.`);
+        assert.equal(
+          application.description,
+          page.description,
+          `${name}: JSON-LD-Beschreibung auf ${page.pathname} passt nicht.`,
+        );
+        assert.deepEqual(
+          application.offers.map(({ name: offerName, availability, url }) => ({
+            name: offerName,
+            availability,
+            ...(url ? { url } : {}),
+          })),
+          expectedOffers,
+          `${name}: strukturierte Angebote auf ${page.pathname} weichen von den Freigaben ab.`,
+        );
+
+        if (page.pathname === '/') {
+          const website = graphs
+            .flatMap((graph) => graph['@graph'] ?? [graph])
+            .find((node) => node['@type'] === 'WebSite');
+          assert.equal(
+            website?.description,
+            homePageDescription,
+            `${name}: WebSite-JSON-LD-Beschreibung passt nicht zu den Freigaben.`,
+          );
+        }
+      }
+    }
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
   }
 });
