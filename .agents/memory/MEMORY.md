@@ -51,3 +51,4 @@
 - [Recovery nach App-Neustart](password-recovery-restart.md) — Recovery-Berechtigung getrennt von der Sitzung speichern und beim Start an die tatsächlich wiederhergestellte Benutzer-ID binden.
 - [Recovery-Link-Fehlertexte](password-recovery-error-messages.md) — Nur bekannte OAuth-Fehlercodes konkret übersetzen; unbekannte Linkdetails nicht an Nutzer weitergeben.
 - [Supabase-Live-Tests für MHT-Importe](supabase-live-mht-rpc-tests.md) — RPC-Livetests brauchen einen temporären Auth-Nutzer und getrennte Service-Role- und Anmeldeclients.
+- [EAS-Remote-Versionszähler](eas-remote-version-counters.md) — Ein fehlgeschlagener Android-Store-Build kann den Remote-Versionscode bereits erhöhen, obwohl kein AAB entsteht.
