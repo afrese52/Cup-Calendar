@@ -342,13 +342,35 @@ export const GetSearchConsoleReportResponse = zod.object({
   "ctr": zod.number(),
   "position": zod.number().nullable()
 })).describe('Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet.'),
+  "countryComparisons": zod.array(zod.object({
+  "country": zod.string().describe('ISO-3166-1 alpha-3 country code'),
+  "currentClicks": zod.number().nullable(),
+  "currentImpressions": zod.number().nullable(),
+  "currentCtr": zod.number().nullable(),
+  "currentPosition": zod.number().nullable(),
+  "comparisonClicks": zod.number().nullable(),
+  "comparisonImpressions": zod.number().nullable(),
+  "comparisonCtr": zod.number().nullable(),
+  "comparisonPosition": zod.number().nullable()
+}).describe('Country metrics reported separately for the current and comparison periods.')).describe('Country metrics for the current and comparison periods; missing rows have null metrics.'),
   "devices": zod.array(zod.object({
   "device": zod.enum(['DESKTOP', 'MOBILE', 'TABLET']),
   "clicks": zod.number(),
   "impressions": zod.number(),
   "ctr": zod.number(),
   "position": zod.number().nullable()
-})).describe('Suchleistung nach Gerät; leer, wenn Google keine Gerätezeilen meldet.')
+})).describe('Suchleistung nach Gerät; leer, wenn Google keine Gerätezeilen meldet.'),
+  "deviceComparisons": zod.array(zod.object({
+  "device": zod.enum(['DESKTOP', 'MOBILE', 'TABLET']),
+  "currentClicks": zod.number().nullable(),
+  "currentImpressions": zod.number().nullable(),
+  "currentCtr": zod.number().nullable(),
+  "currentPosition": zod.number().nullable(),
+  "comparisonClicks": zod.number().nullable(),
+  "comparisonImpressions": zod.number().nullable(),
+  "comparisonCtr": zod.number().nullable(),
+  "comparisonPosition": zod.number().nullable()
+}).describe('Device metrics reported separately for the current and comparison periods.')).describe('Device metrics for the current and comparison periods; missing rows have null metrics.')
 }))
 })
 

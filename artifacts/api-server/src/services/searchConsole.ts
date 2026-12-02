@@ -36,7 +36,9 @@ export type SearchConsoleReportItem = {
   queries: SearchConsoleQuery[];
   queryComparisons: SearchConsoleQueryComparison[];
   countries: SearchConsoleCountry[];
+  countryComparisons: SearchConsoleCountryComparison[];
   devices: SearchConsoleDevice[];
+  deviceComparisons: SearchConsoleDeviceComparison[];
 };
 
 export type SearchConsoleCanonicalHistoryInput = {
@@ -105,6 +107,25 @@ export type SearchConsoleDevice = {
   impressions: number;
   ctr: number;
   position: number | null;
+};
+
+export type SearchConsoleMetricComparison = {
+  currentClicks: number | null;
+  currentImpressions: number | null;
+  currentCtr: number | null;
+  currentPosition: number | null;
+  comparisonClicks: number | null;
+  comparisonImpressions: number | null;
+  comparisonCtr: number | null;
+  comparisonPosition: number | null;
+};
+
+export type SearchConsoleCountryComparison = SearchConsoleMetricComparison & {
+  country: string;
+};
+
+export type SearchConsoleDeviceComparison = SearchConsoleMetricComparison & {
+  device: SearchConsoleDeviceType;
 };
 
 export class SearchConsoleError extends Error {
@@ -358,7 +379,16 @@ export function createSearchConsoleClient(options: {
         `${API_BASE_URL}/webmasters/v3/sites/${encodeURIComponent(CUPCAL_SEARCH_CONSOLE_PROPERTY)}/searchAnalytics/query`;
 
       return await Promise.all(validated.urls.map(async (url): Promise<SearchConsoleReportItem> => {
-        const [inspection, analytics, queryAnalytics, comparisonQueryAnalytics, countryAnalytics, deviceAnalytics] = await Promise.all([
+        const [
+          inspection,
+          analytics,
+          queryAnalytics,
+          comparisonQueryAnalytics,
+          countryAnalytics,
+          comparisonCountryAnalytics,
+          deviceAnalytics,
+          comparisonDeviceAnalytics,
+        ] = await Promise.all([
           googlePost(`${API_BASE_URL}/v1/urlInspection/index:inspect`, token, {
             inspectionUrl: url,
             siteUrl: CUPCAL_SEARCH_CONSOLE_PROPERTY,
@@ -401,8 +431,26 @@ export function createSearchConsoleClient(options: {
             rowLimit: 250,
           }),
           googlePost(analyticsEndpoint, token, {
+            startDate: validated.comparisonStartDate,
+            endDate: validated.comparisonEndDate,
+            dimensions: ["country"],
+            dimensionFilterGroups: [{
+              filters: [{ dimension: "page", operator: "equals", expression: url }],
+            }],
+            rowLimit: 250,
+          }),
+          googlePost(analyticsEndpoint, token, {
             startDate: validated.startDate,
             endDate: validated.endDate,
+            dimensions: ["device"],
+            dimensionFilterGroups: [{
+              filters: [{ dimension: "page", operator: "equals", expression: url }],
+            }],
+            rowLimit: 3,
+          }),
+          googlePost(analyticsEndpoint, token, {
+            startDate: validated.comparisonStartDate,
+            endDate: validated.comparisonEndDate,
             dimensions: ["device"],
             dimensionFilterGroups: [{
               filters: [{ dimension: "page", operator: "equals", expression: url }],
@@ -427,11 +475,21 @@ export function createSearchConsoleClient(options: {
           ? comparisonQueryAnalytics["rows"]
           : [];
         const countryRows = Array.isArray(countryAnalytics["rows"]) ? countryAnalytics["rows"] : [];
+        const comparisonCountryRows = Array.isArray(comparisonCountryAnalytics["rows"])
+          ? comparisonCountryAnalytics["rows"]
+          : [];
         const deviceRows = Array.isArray(deviceAnalytics["rows"]) ? deviceAnalytics["rows"] : [];
+        const comparisonDeviceRows = Array.isArray(comparisonDeviceAnalytics["rows"])
+          ? comparisonDeviceAnalytics["rows"]
+          : [];
         const position = row["position"];
 
         const queries = parseSearchConsoleQueries(queryRows);
         const comparisonQueries = parseSearchConsoleQueries(comparisonQueryRows);
+        const countries = parseSearchConsoleCountries(countryRows);
+        const comparisonCountries = parseSearchConsoleCountries(comparisonCountryRows);
+        const devices = parseSearchConsoleDevices(deviceRows);
+        const comparisonDevices = parseSearchConsoleDevices(comparisonDeviceRows);
         const currentByQuery = new Map(queries.map((query) => [query.query, query]));
         const comparisonByQuery = new Map(comparisonQueries.map((query) => [query.query, query]));
         const queryNames = new Set([...currentByQuery.keys(), ...comparisonByQuery.keys()]);
@@ -481,44 +539,18 @@ export function createSearchConsoleClient(options: {
             ctr: asNumber(row["ctr"]),
             position: typeof position === "number" && Number.isFinite(position) ? position : null,
           },
-          countries: countryRows.flatMap((countryRow): SearchConsoleCountry[] => {
-            if (!countryRow || typeof countryRow !== "object") return [];
-            const countryData = countryRow as Record<string, unknown>;
-            const keys = countryData["keys"];
-            const country = Array.isArray(keys) && typeof keys[0] === "string"
-              ? keys[0].trim().toUpperCase()
-              : "";
-            if (!country) return [];
-            const countryPosition = countryData["position"];
-            return [{
-              country,
-              clicks: asNumber(countryData["clicks"]),
-              impressions: asNumber(countryData["impressions"]),
-              ctr: asNumber(countryData["ctr"]),
-              position: typeof countryPosition === "number" && Number.isFinite(countryPosition)
-                ? countryPosition
-                : null,
-            }];
-          }),
-          devices: deviceRows.flatMap((deviceRow): SearchConsoleDevice[] => {
-            if (!deviceRow || typeof deviceRow !== "object") return [];
-            const deviceData = deviceRow as Record<string, unknown>;
-            const keys = deviceData["keys"];
-            const device = Array.isArray(keys) && typeof keys[0] === "string"
-              ? keys[0].trim().toUpperCase()
-              : "";
-            if (device !== "DESKTOP" && device !== "MOBILE" && device !== "TABLET") return [];
-            const devicePosition = deviceData["position"];
-            return [{
-              device,
-              clicks: asNumber(deviceData["clicks"]),
-              impressions: asNumber(deviceData["impressions"]),
-              ctr: asNumber(deviceData["ctr"]),
-              position: typeof devicePosition === "number" && Number.isFinite(devicePosition)
-                ? devicePosition
-                : null,
-            }];
-          }),
+          countries,
+          countryComparisons: mergeMetricRows(
+            countries,
+            comparisonCountries,
+            (country) => country.country,
+          ).map(({ key, ...metrics }) => ({ country: key, ...metrics })),
+          devices,
+          deviceComparisons: mergeMetricRows(
+            devices,
+            comparisonDevices,
+            (device) => device.device,
+          ).map(({ key, ...metrics }) => ({ device: key as SearchConsoleDeviceType, ...metrics })),
           queries,
           queryComparisons,
         };
@@ -547,6 +579,79 @@ function parseSearchConsoleQueries(rows: unknown[]): SearchConsoleQuery[] {
         : null,
     }];
   });
+}
+
+type SearchConsoleMetrics = {
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number | null;
+};
+
+function parseSearchConsoleMetrics(data: Record<string, unknown>): SearchConsoleMetrics {
+  const position = data["position"];
+  return {
+    clicks: asNumber(data["clicks"]),
+    impressions: asNumber(data["impressions"]),
+    ctr: asNumber(data["ctr"]),
+    position: typeof position === "number" && Number.isFinite(position) ? position : null,
+  };
+}
+
+function parseSearchConsoleCountries(rows: unknown[]): SearchConsoleCountry[] {
+  return rows.flatMap((countryRow): SearchConsoleCountry[] => {
+    if (!countryRow || typeof countryRow !== "object") return [];
+    const countryData = countryRow as Record<string, unknown>;
+    const keys = countryData["keys"];
+    const country = Array.isArray(keys) && typeof keys[0] === "string"
+      ? keys[0].trim().toUpperCase()
+      : "";
+    if (!country) return [];
+    return [{ country, ...parseSearchConsoleMetrics(countryData) }];
+  });
+}
+
+function parseSearchConsoleDevices(rows: unknown[]): SearchConsoleDevice[] {
+  return rows.flatMap((deviceRow): SearchConsoleDevice[] => {
+    if (!deviceRow || typeof deviceRow !== "object") return [];
+    const deviceData = deviceRow as Record<string, unknown>;
+    const keys = deviceData["keys"];
+    const device = Array.isArray(keys) && typeof keys[0] === "string"
+      ? keys[0].trim().toUpperCase()
+      : "";
+    if (device !== "DESKTOP" && device !== "MOBILE" && device !== "TABLET") return [];
+    return [{ device, ...parseSearchConsoleMetrics(deviceData) }];
+  });
+}
+
+function mergeMetricRows<T extends SearchConsoleMetrics>(
+  currentRows: T[],
+  comparisonRows: T[],
+  getKey: (row: T) => string,
+): Array<{ key: string } & SearchConsoleMetricComparison> {
+  const currentByKey = new Map(currentRows.map((row) => [getKey(row), row]));
+  const comparisonByKey = new Map(comparisonRows.map((row) => [getKey(row), row]));
+  const keys = new Set([...currentByKey.keys(), ...comparisonByKey.keys()]);
+
+  return [...keys].map((key) => {
+    const current = currentByKey.get(key);
+    const comparison = comparisonByKey.get(key);
+    return {
+      key,
+      currentClicks: current?.clicks ?? null,
+      currentImpressions: current?.impressions ?? null,
+      currentCtr: current?.ctr ?? null,
+      currentPosition: current?.position ?? null,
+      comparisonClicks: comparison?.clicks ?? null,
+      comparisonImpressions: comparison?.impressions ?? null,
+      comparisonCtr: comparison?.ctr ?? null,
+      comparisonPosition: comparison?.position ?? null,
+    };
+  }).sort((left, right) =>
+    (right.currentImpressions ?? 0) + (right.comparisonImpressions ?? 0)
+    - (left.currentImpressions ?? 0) - (left.comparisonImpressions ?? 0)
+    || left.key.localeCompare(right.key),
+  );
 }
 
 const searchConsoleClient = createSearchConsoleClient({

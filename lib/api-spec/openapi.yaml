@@ -817,6 +817,20 @@ components:
         ctr: { type: number }
         position: { type: ["number", "null"] }
       required: [country, clicks, impressions, ctr, position]
+    SearchConsoleCountryComparison:
+      type: object
+      description: Country metrics reported separately for the current and comparison periods.
+      properties:
+        country: { type: string, description: ISO-3166-1 alpha-3 country code }
+        currentClicks: { type: ["number", "null"] }
+        currentImpressions: { type: ["number", "null"] }
+        currentCtr: { type: ["number", "null"] }
+        currentPosition: { type: ["number", "null"] }
+        comparisonClicks: { type: ["number", "null"] }
+        comparisonImpressions: { type: ["number", "null"] }
+        comparisonCtr: { type: ["number", "null"] }
+        comparisonPosition: { type: ["number", "null"] }
+      required: [country, currentClicks, currentImpressions, currentCtr, currentPosition, comparisonClicks, comparisonImpressions, comparisonCtr, comparisonPosition]
     SearchConsoleDevice:
       type: object
       properties:
@@ -826,6 +840,20 @@ components:
         ctr: { type: number }
         position: { type: ["number", "null"] }
       required: [device, clicks, impressions, ctr, position]
+    SearchConsoleDeviceComparison:
+      type: object
+      description: Device metrics reported separately for the current and comparison periods.
+      properties:
+        device: { type: string, enum: [DESKTOP, MOBILE, TABLET] }
+        currentClicks: { type: ["number", "null"] }
+        currentImpressions: { type: ["number", "null"] }
+        currentCtr: { type: ["number", "null"] }
+        currentPosition: { type: ["number", "null"] }
+        comparisonClicks: { type: ["number", "null"] }
+        comparisonImpressions: { type: ["number", "null"] }
+        comparisonCtr: { type: ["number", "null"] }
+        comparisonPosition: { type: ["number", "null"] }
+      required: [device, currentClicks, currentImpressions, currentCtr, currentPosition, comparisonClicks, comparisonImpressions, comparisonCtr, comparisonPosition]
     SearchConsoleReportItem:
       type: object
       properties:
@@ -871,12 +899,22 @@ components:
           description: Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet.
           items:
             $ref: "#/components/schemas/SearchConsoleCountry"
+        countryComparisons:
+          type: array
+          description: Country metrics for the current and comparison periods; missing rows have null metrics.
+          items:
+            $ref: "#/components/schemas/SearchConsoleCountryComparison"
         devices:
           type: array
           description: Suchleistung nach Gerät; leer, wenn Google keine Gerätezeilen meldet.
           items:
             $ref: "#/components/schemas/SearchConsoleDevice"
-      required: [url, indexing, performance, queries, queryComparisons, countries, devices]
+        deviceComparisons:
+          type: array
+          description: Device metrics for the current and comparison periods; missing rows have null metrics.
+          items:
+            $ref: "#/components/schemas/SearchConsoleDeviceComparison"
+      required: [url, indexing, performance, queries, queryComparisons, countries, countryComparisons, devices, deviceComparisons]
     SearchConsoleReportResponse:
       type: object
       properties:

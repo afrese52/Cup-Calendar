@@ -23,6 +23,58 @@ function formatCountryName(countryCode: string) {
   return getName(normalizedCode, 'de') ?? countryCode;
 }
 
+function isCalendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function validateReportPeriods(periods: SearchConsoleCsvPeriods, now = new Date()) {
+  const ranges = [
+    { start: periods.startDate, end: periods.endDate },
+    { start: periods.comparisonStartDate, end: periods.comparisonEndDate },
+  ];
+  const values = ranges.flatMap(({ start, end }) => [start, end]);
+
+  if (values.some((value) => !value.trim())) {
+    return 'Bitte fülle Start- und Enddatum für beide Zeiträume aus.';
+  }
+  if (!values.every(isCalendarDate)) {
+    return 'Bitte gib gültige Kalenderdaten im Format JJJJ-MM-TT ein.';
+  }
+  if (ranges.some(({ start, end }) => start > end)) {
+    return 'In beiden Zeiträumen muss das Startdatum vor oder am Enddatum liegen.';
+  }
+  const today = now.toISOString().slice(0, 10);
+  if (ranges.some(({ end }) => end > today)) {
+    return 'Die Zeiträume dürfen nicht in der Zukunft liegen.';
+  }
+  const maxRangeMs = 16 * 31 * 24 * 60 * 60 * 1000;
+  if (ranges.some(({ start, end }) => Date.parse(`${end}T00:00:00.000Z`)
+    - Date.parse(`${start}T00:00:00.000Z`) > maxRangeMs)) {
+    return 'Jeder Zeitraum darf höchstens 16 Monate umfassen.';
+  }
+  return null;
+}
+
+function formatComparisonMetrics(
+  clicks: number | null,
+  impressions: number | null,
+  ctr: number | null,
+  position: number | null,
+) {
+  if (clicks === null && impressions === null && ctr === null && position === null) {
+    return 'Keine Daten';
+  }
+  return `${clicks ?? '–'} Klicks · ${impressions ?? '–'} Impressionen · CTR ${
+    ctr === null ? '–' : `${(ctr * 100).toFixed(1)} %`
+  } · Pos. ${position?.toFixed(1) ?? '–'}`;
+}
+
+function comparisonPeriodLabel(periods: SearchConsoleCsvPeriods) {
+  return `Aktuell (${periods.startDate} bis ${periods.endDate}) · Vergleich (${periods.comparisonStartDate} bis ${periods.comparisonEndDate})`;
+}
+
 function formatDate(value: string | null) {
   if (!value) return 'Noch kein Crawl-Zeitpunkt verfügbar';
   const date = new Date(value);
@@ -253,7 +305,8 @@ export default function SearchConsoleScreen() {
   const statusLoading = statusQuery.isLoading;
   const results = reportMutation.data?.data ?? [];
   const loading = reportMutation.isPending;
-  const error = reportMutation.error?.message ?? statusQuery.error?.message ?? null;
+  const [periodError, setPeriodError] = useState<string | null>(null);
+  const error = periodError ?? reportMutation.error?.message ?? statusQuery.error?.message ?? null;
   const [urls, setUrls] = useState(DEFAULT_URL);
   const [startDate, setStartDate] = useState(() => defaultDate(28));
   const [endDate, setEndDate] = useState(() => defaultDate(1));
@@ -264,14 +317,22 @@ export default function SearchConsoleScreen() {
 
   const loadReport = async () => {
     if (loading) return;
-    reportMutation.reset();
-    setLoadedPeriods(null);
     const requestPeriods = {
       startDate,
       endDate,
       comparisonStartDate,
       comparisonEndDate,
     };
+    const validationError = validateReportPeriods(requestPeriods);
+    if (validationError) {
+      reportMutation.reset();
+      setLoadedPeriods(null);
+      setPeriodError(validationError);
+      return;
+    }
+    setPeriodError(null);
+    reportMutation.reset();
+    setLoadedPeriods(null);
     try {
       await reportMutation.mutateAsync({
         data: {
@@ -374,7 +435,10 @@ export default function SearchConsoleScreen() {
             <TextInput
               accessibilityLabel="Startdatum"
               value={startDate}
-              onChangeText={setStartDate}
+              onChangeText={(value) => {
+                setStartDate(value);
+                setPeriodError(null);
+              }}
               placeholder="JJJJ-MM-TT"
               autoCapitalize="none"
               style={[styles.input, styles.dateInput, { color: colors.foreground, backgroundColor: colors.input, borderColor: colors.border }]}
@@ -383,7 +447,10 @@ export default function SearchConsoleScreen() {
             <TextInput
               accessibilityLabel="Enddatum"
               value={endDate}
-              onChangeText={setEndDate}
+              onChangeText={(value) => {
+                setEndDate(value);
+                setPeriodError(null);
+              }}
               placeholder="JJJJ-MM-TT"
               autoCapitalize="none"
               style={[styles.input, styles.dateInput, { color: colors.foreground, backgroundColor: colors.input, borderColor: colors.border }]}
@@ -394,7 +461,10 @@ export default function SearchConsoleScreen() {
             <TextInput
               accessibilityLabel="Vergleich Startdatum"
               value={comparisonStartDate}
-              onChangeText={setComparisonStartDate}
+              onChangeText={(value) => {
+                setComparisonStartDate(value);
+                setPeriodError(null);
+              }}
               placeholder="JJJJ-MM-TT"
               autoCapitalize="none"
               style={[styles.input, styles.dateInput, { color: colors.foreground, backgroundColor: colors.input, borderColor: colors.border }]}
@@ -403,7 +473,10 @@ export default function SearchConsoleScreen() {
             <TextInput
               accessibilityLabel="Vergleich Enddatum"
               value={comparisonEndDate}
-              onChangeText={setComparisonEndDate}
+              onChangeText={(value) => {
+                setComparisonEndDate(value);
+                setPeriodError(null);
+              }}
               placeholder="JJJJ-MM-TT"
               autoCapitalize="none"
               style={[styles.input, styles.dateInput, { color: colors.foreground, backgroundColor: colors.input, borderColor: colors.border }]}
@@ -490,51 +563,82 @@ export default function SearchConsoleScreen() {
               history={result.indexing.canonicalHistory}
               colors={colors}
             />
-            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>SUCHLEISTUNG IM ZEITRAUM</Text>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
+              SUCHLEISTUNG IM AKTUELLEN ZEITRAUM
+            </Text>
             <Text style={[styles.resultValue, { color: colors.foreground }]}>
               {result.performance.clicks} Klicks · {result.performance.impressions} Impressionen
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               CTR: {(result.performance.ctr * 100).toFixed(1)} % · Ø Position: {result.performance.position?.toFixed(1) ?? '–'}
             </Text>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              {loadedPeriods ? comparisonPeriodLabel(loadedPeriods) : ''}
+            </Text>
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
-              LÄNDER IM ZEITRAUM
+              LÄNDER IM ZEITRAUMVERGLEICH
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
-              Ländernamen basieren auf den von Google gelieferten ISO-Ländercodes.
+              Ländernamen basieren auf den von Google gelieferten ISO-Ländercodes; fehlende Werte bedeuten, dass Google für diesen Zeitraum keine Zeile gemeldet hat.
             </Text>
-            {result.countries.length === 0 ? (
+            {result.countryComparisons.length === 0 ? (
               <Text style={[styles.emptyQueries, { color: colors.mutedForeground }]}>
-                Google hat für diese Seite im gewählten Zeitraum keine Länderwerte geliefert.
+                Google hat für diese Seite in keinem der beiden Zeiträume Länderwerte geliefert.
               </Text>
             ) : (
               <View style={styles.queryList}>
-                {result.countries.map((country) => (
+                {result.countryComparisons.map((country) => (
                   <View key={country.country} style={[styles.queryRow, { borderColor: colors.border }]}>
                     <Text style={[styles.queryText, { color: colors.foreground }]}>
                       {formatCountryName(country.country)}
                     </Text>
                     <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
-                      {country.clicks} Klicks · {country.impressions} Impressionen · CTR {(country.ctr * 100).toFixed(1)} % · Pos. {country.position?.toFixed(1) ?? '–'}
+                      Aktuell: {formatComparisonMetrics(
+                        country.currentClicks,
+                        country.currentImpressions,
+                        country.currentCtr,
+                        country.currentPosition,
+                      )}
+                    </Text>
+                    <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
+                      Vergleich: {formatComparisonMetrics(
+                        country.comparisonClicks,
+                        country.comparisonImpressions,
+                        country.comparisonCtr,
+                        country.comparisonPosition,
+                      )}
                     </Text>
                   </View>
                 ))}
               </View>
             )}
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
-              GERÄTE IM ZEITRAUM
+              GERÄTE IM ZEITRAUMVERGLEICH
             </Text>
-            {result.devices.length === 0 ? (
+            {result.deviceComparisons.length === 0 ? (
               <Text style={[styles.emptyQueries, { color: colors.mutedForeground }]}>
-                Google hat für diese Seite im gewählten Zeitraum keine Gerätedaten geliefert.
+                Google hat für diese Seite in keinem der beiden Zeiträume Gerätedaten geliefert.
               </Text>
             ) : (
               <View style={styles.queryList}>
-                {result.devices.map((device) => (
+                {result.deviceComparisons.map((device) => (
                   <View key={device.device} style={[styles.queryRow, { borderColor: colors.border }]}>
                     <Text style={[styles.queryText, { color: colors.foreground }]}>{formatDevice(device.device)}</Text>
                     <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
-                      {device.clicks} Klicks · {device.impressions} Impressionen · CTR {(device.ctr * 100).toFixed(1)} % · Pos. {device.position?.toFixed(1) ?? '–'}
+                      Aktuell: {formatComparisonMetrics(
+                        device.currentClicks,
+                        device.currentImpressions,
+                        device.currentCtr,
+                        device.currentPosition,
+                      )}
+                    </Text>
+                    <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
+                      Vergleich: {formatComparisonMetrics(
+                        device.comparisonClicks,
+                        device.comparisonImpressions,
+                        device.comparisonCtr,
+                        device.comparisonPosition,
+                      )}
                     </Text>
                   </View>
                 ))}
