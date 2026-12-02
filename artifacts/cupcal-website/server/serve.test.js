@@ -545,9 +545,11 @@ test('warns once when compression failures reach the threshold without exposing 
   const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-monitor-'));
   await writeFile(join(monitoringRoot, 'index.html'), original);
   const compressionWarnings = [];
+  let currentTime = 0;
   const monitoringServer = createStaticServer({
     root: monitoringRoot,
     reportCompressionWarning: (event) => compressionWarnings.push(event),
+    now: () => currentTime,
     getCompressedRepresentation: async () => {
       throw new Error('sensitive compression failure detail');
     },
@@ -560,6 +562,7 @@ test('warns once when compression failures reach the threshold without exposing 
 
   try {
     for (let attempt = 0; attempt < 6; attempt += 1) {
+      currentTime = attempt * 10_000;
       const response = await getResponse(
         `/?private-path-marker=${attempt}`,
         {
@@ -571,6 +574,7 @@ test('warns once when compression failures reach the threshold without exposing 
       assert.equal(response.status, 200);
       assert.equal(response.headers['content-encoding'], undefined);
       assert.equal(response.body.toString(), original);
+      assert.equal(compressionWarnings.length, attempt >= 4 ? 1 : 0);
     }
 
     assert.deepEqual(compressionWarnings, [
@@ -586,6 +590,46 @@ test('warns once when compression failures reach the threshold without exposing 
     assert.equal(warningText.includes('private-path-marker'), false);
     assert.equal(warningText.includes('private-header-marker'), false);
     assert.equal(warningText.includes('sensitive compression failure detail'), false);
+  } finally {
+    await new Promise((resolve) => monitoringServer.close(resolve));
+    await rm(monitoringRoot, { recursive: true, force: true });
+  }
+});
+
+test('does not warn when compression failures are more than 60 seconds apart', async () => {
+  const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
+  const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-spaced-monitor-'));
+  await writeFile(join(monitoringRoot, 'index.html'), original);
+  const compressionWarnings = [];
+  let currentTime = 0;
+  const monitoringServer = createStaticServer({
+    root: monitoringRoot,
+    reportCompressionWarning: (event) => compressionWarnings.push(event),
+    now: () => currentTime,
+    getCompressedRepresentation: async () => {
+      throw new Error('simulated compression failure');
+    },
+  });
+  await new Promise((resolve, reject) => {
+    monitoringServer.once('error', reject);
+    monitoringServer.listen(0, '127.0.0.1', resolve);
+  });
+  const monitoringOrigin = `http://127.0.0.1:${monitoringServer.address().port}`;
+
+  try {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      currentTime = attempt * 60_001;
+      const response = await getResponse(
+        `/?attempt=${attempt}`,
+        { 'accept-encoding': 'gzip' },
+        monitoringOrigin,
+      );
+      assert.equal(response.status, 200);
+      assert.equal(response.headers['content-encoding'], undefined);
+      assert.equal(response.body.toString(), original);
+    }
+
+    assert.deepEqual(compressionWarnings, []);
   } finally {
     await new Promise((resolve) => monitoringServer.close(resolve));
     await rm(monitoringRoot, { recursive: true, force: true });

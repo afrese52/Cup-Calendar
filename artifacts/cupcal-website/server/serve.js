@@ -176,6 +176,7 @@ export function createStaticServer({
   getCompressedRepresentation,
   reportCompressionFailure = writeCompressionFailureEvent,
   reportCompressionWarning = writeCompressionWarningEvent,
+  now = Date.now,
 } = {}) {
   const normalizedBasePath =
     basePath === '/' ? '' : `/${basePath.replace(/^\/+|\/+$/g, '')}`;
@@ -345,7 +346,7 @@ export function createStaticServer({
     }
 
     if (compressionRequested) {
-      const completedAt = Date.now();
+      const completedAt = now();
       recentCompressionAttempts.push(completedAt);
       if (compressionFailed) recentCompressionFailures.push(completedAt);
       pruneCompressionWindow(completedAt);
