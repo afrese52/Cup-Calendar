@@ -650,6 +650,47 @@ test('verwirft nach einem Kontowechsel die Recovery-Freigabe des vorherigen Kont
   assert.equal(recoveryStorage.values.size, 0);
 });
 
+test('blockiert den Passwortwechsel, wenn die Sitzung nach erfolgreichem Recovery-Link wechselt', async () => {
+  const accountASession = validSession;
+  const accountBSession = {
+    ...validSession,
+    access_token: 'account-b-access-token',
+    refresh_token: 'account-b-refresh-token',
+    user: { id: 'account-b' },
+  };
+  const recoveryStorage = createMemoryStorage();
+  let currentSession = accountASession;
+  let updateCalls = 0;
+  const recovery = createPasswordRecovery(createAuth({
+    getSession: async () => ({
+      data: { session: currentSession },
+      error: null,
+    }),
+    exchangeCodeForSession: async () => ({
+      data: { session: accountASession },
+      error: null,
+    }),
+    updateUser: async () => {
+      updateCalls += 1;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(recovery.isPending(), true);
+  assert.deepEqual([...recoveryStorage.values.values()], ['account-a']);
+
+  currentSession = accountBSession;
+  await assert.rejects(
+    recovery.saveNewPassword('strong-new-password'),
+    /Wiederherstellungssitzung gehört zu einem anderen Konto/i,
+  );
+
+  assert.equal(updateCalls, 0);
+  assert.equal(recovery.isPending(), false);
+  assert.equal(recoveryStorage.values.size, 0);
+});
+
 test('weist einen Recovery-Link eines anderen angemeldeten Kontos ab', async () => {
   const accountASession = {
     ...validSession,
