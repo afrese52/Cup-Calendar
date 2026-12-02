@@ -1258,6 +1258,85 @@ test('zeigt einen verspäteten Ladefehler des Neuladeversuchs nicht für das neu
   expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
 });
 
+test.each(['Erfolg', 'Fehler'] as const)(
+  'verwirft ein verspätetes manuelles Ladeergebnis (%s) nach Ab- und erneutem Login desselben Kontos',
+  async (settlement) => {
+    const oldSessionRetry = deferred<string[]>();
+    let accountALoadCount = 0;
+    bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) => {
+      if (userId !== 'konto-a') return Promise.resolve([]);
+      accountALoadCount += 1;
+      if (accountALoadCount === 1) {
+        return Promise.reject(new Error('device storage unavailable'));
+      }
+      if (accountALoadCount === 2) return oldSessionRetry.promise;
+      return Promise.resolve(['favorit-neu']);
+    });
+    mockedSupabase.fetchRemoteBookmarks.mockImplementation(async (userId: string) =>
+      userId === 'konto-a' ? [{
+        event_id: 'favorit-neu',
+        is_favorite: true,
+        updated_at: '2026-01-01T00:00:00.000Z',
+        revision: 1,
+      }] : [],
+    );
+    const view = await renderProvider();
+
+    await emitUser('konto-a');
+    await waitFor(() => {
+      expect(accountALoadCount).toBe(1);
+      expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('true');
+    });
+    await act(async () => {
+      void fireEvent.press(view.getByTestId('retry-local-bookmark-load'));
+    });
+    await waitFor(() => expect(accountALoadCount).toBe(2));
+    expect(view.getByTestId('is-retrying-local-bookmark-load').props.children).toBe('true');
+
+    await act(async () => {
+      mockedSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+    });
+    await waitFor(() => {
+      expect(view.getByTestId('auth-state').props.children).toBe('false');
+      expect(view.getByTestId('bookmark-ids').props.children).toBe('');
+      expect(view.getByTestId('storage-error').props.children).toBe('');
+      expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+    });
+
+    await emitUser('konto-a');
+    await waitFor(() => {
+      expect(accountALoadCount).toBe(3);
+      expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-neu');
+    });
+    await waitFor(() => {
+      expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+    });
+    expect(view.getByTestId('storage-error').props.children).toBe('');
+    expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+    const reconciliationCount = bookmarkStore.reconcileBookmarks.mock.calls.length;
+
+    await act(async () => {
+      if (settlement === 'Erfolg') {
+        oldSessionRetry.resolve(['favorit-alt']);
+        await oldSessionRetry.promise;
+      } else {
+        oldSessionRetry.reject(new Error('late old-session storage failure'));
+        await oldSessionRetry.promise.catch(() => undefined);
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-neu');
+    expect(view.getByTestId('storage-error').props.children).toBe('');
+    expect(view.getByTestId('can-retry-local-bookmark-load').props.children).toBe('false');
+    expect(view.getByTestId('is-retrying-local-bookmark-load').props.children).toBe('false');
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+    expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
+    expect(bookmarkStore.reconcileBookmarks).toHaveBeenCalledTimes(reconciliationCount);
+  },
+);
+
 test('zeigt einen Favoriten erst nach erfolgreichem lokalem Speichern an', async () => {
   bookmarkStore.setBookmarksFavorite.mockRejectedValue(new Error('device storage unavailable'));
   const view = await renderProvider();
