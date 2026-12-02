@@ -56,6 +56,39 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+test('zeigt die Offline-Speicherwarnung in der Agenda nur bei gemeldetem Fehler', async () => {
+  const context = {
+    events: [],
+    bookmarkedIds: [],
+    toggleBookmark: jest.fn(async () => undefined),
+    isReady: true,
+    authReady: true,
+    isAuthenticated: false,
+    bookmarkSyncError: null,
+    bookmarkSyncStatus: 'local',
+    bookmarkRealtimeUnavailable: false,
+    clearBookmarks: jest.fn(async () => undefined),
+    retryBookmarkSync: jest.fn(async () => undefined),
+    retryLocalBookmarkLoad: jest.fn(async () => undefined),
+    canRetryLocalBookmarkLoad: false,
+    bookmarkStorageError: null,
+    calendarStorageError: 'Termine konnten nicht offline gespeichert werden.',
+  };
+  mockContext.current = context;
+  const view = await render(<SavedScreen />);
+
+  expect(view.getByTestId('agenda-calendar-storage-error').props.children)
+    .toBe('Termine konnten nicht offline gespeichert werden.');
+  expect(view.getByTestId('agenda-calendar-storage-error').props.accessibilityRole).toBe('alert');
+
+  mockContext.current = { ...context, calendarStorageError: null };
+  await act(async () => {
+    view.unmount();
+  });
+  const clearedView = await render(<SavedScreen />);
+  expect(clearedView.queryByTestId('agenda-calendar-storage-error')).toBeNull();
+});
+
 test('zeigt beim langsamen Favoriten-Neuversuch den Ladehinweis und deaktiviert die Aktion', async () => {
   const slowRetry = deferred<void>();
   const retryLocalBookmarkLoad = jest.fn(() => slowRetry.promise);

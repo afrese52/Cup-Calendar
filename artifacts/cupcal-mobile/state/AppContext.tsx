@@ -604,7 +604,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
     } else if (eventsQuery.isError) {
       setEventError(
-        events.length > 0
+        eventsRef.current.length > 0
           ? 'Die Termin-Datenbank ist nicht erreichbar · gespeicherte Termine werden angezeigt.'
           : 'Der Kalender konnte nicht geladen werden. Bitte prüfe die Verbindung.',
       );
@@ -613,7 +613,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [eventsQuery.data, eventsQuery.isError, events.length]);
+  }, [eventsQuery.data, eventsQuery.isError]);
 
   const toggleBookmark = useCallback(
     async (eventId: string) => {
