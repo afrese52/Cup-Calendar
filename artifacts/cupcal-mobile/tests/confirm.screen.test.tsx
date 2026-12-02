@@ -562,6 +562,22 @@ test('ignoriert Routenbestätigung, wenn die Start-URL nach dem Schließen fehls
   expect(mockPersistedSession).toBeNull();
 });
 
+test('mischt keinen Routencode in eine unvollständige Start-URL', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?flow_id=initial-confirmation-flow';
+  mockRouteParams.current = {
+    code: 'foreign-route-code',
+    flow_id: 'foreign-route-flow',
+  };
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+});
+
 test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehlschlägt', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
