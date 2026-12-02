@@ -3011,6 +3011,32 @@ test('entfernt den veralteten Wiederherstellungsfehler beim Ändern der E-Mail-A
   });
 });
 
+test('verhindert doppelte Passwortlink-Anfragen bei schnellen Tastaturaktivierungen', async () => {
+  const pendingResets: Array<(result: { error: Error | null }) => void> = [];
+  auth.resetPasswordForEmail.mockImplementation(
+    () => new Promise((resolve) => { pendingResets.push(resolve); }),
+  );
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('forgot-password-button'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+
+  const keyboardButton = await renderBrowserKeyboardButton(view.getByTestId('auth-submit-button'));
+  await act(async () => {
+    pressBrowserButtonWithKey(keyboardButton, 'Enter');
+    pressBrowserButtonWithKey(keyboardButton, 'Enter');
+  });
+
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+  expect(pendingResets).toHaveLength(1);
+  expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+    disabled: true,
+    busy: true,
+  });
+
+  await act(async () => pendingResets[0]!({ error: null }));
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+});
+
 test('zeigt den Ladezustand und sperrt die Schaltflächen während der Linkanfrage', async () => {
   let finishReset!: (result: { error: null }) => void;
   auth.resetPasswordForEmail.mockImplementation(
