@@ -828,7 +828,7 @@ test('zeigt Ladezustand und sperrt die Anmeldeschaltfläche während der Anfrage
   expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
 });
 
-test('verhindert doppelte Anmeldungen bei schnellen Mehrfachklicks und gibt die Schaltfläche danach frei', async () => {
+test('verhindert doppelte Anmeldungen bei schnellen Enter- und Klickereignissen', async () => {
   const pendingSignIns: Array<(result: { error: Error | null }) => void> = [];
   auth.signInWithPassword.mockImplementation(
     () => new Promise((resolve) => { pendingSignIns.push(resolve); }),
@@ -837,6 +837,8 @@ test('verhindert doppelte Anmeldungen bei schnellen Mehrfachklicks und gibt die 
   await enterCredentials(view);
 
   const submitButton = view.getByTestId('auth-submit-button');
+  const passwordInput = view.getByTestId('auth-password-input');
+  const submitEditing = passwordInput.props.onSubmitEditing as () => void;
   const pressableClick = submitButton.props.onClick as (event: {
     currentTarget: unknown;
     target: unknown;
@@ -850,8 +852,9 @@ test('verhindert doppelte Anmeldungen bei schnellen Mehrfachklicks und gibt die 
     stopPropagation: jest.fn(),
   };
   await act(async () => {
+    submitEditing();
     pressableClick(clickEvent);
-    pressableClick(clickEvent);
+    submitEditing();
     pressableClick(clickEvent);
   });
 
