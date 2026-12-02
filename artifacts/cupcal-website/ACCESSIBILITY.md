@@ -73,11 +73,16 @@ PORT=19101 BASE_PATH=/ pnpm --filter @workspace/cupcal-website run build
 pnpm --filter @workspace/cupcal-website run test:mobile-layout
 ```
 
-Ergebnis der letzten Prüfung: alle drei Themenseiten bestanden die
-`forced-colors: active`-Emulation. Navigation, aktuelle Seite in Navigation
-und Breadcrumb sowie Fokusrahmen waren sichtbar. Diese Browser-Emulation prüft
-die CSS-Regeln, ersetzt aber keinen zusätzlichen Test mit einem echten
-Windows-Kontrastdesign.
+Ergebnis der automatisierten Prüfung am 02.12.2026 in Linux/Chromium:
+Alle drei Themenseiten bestanden die `forced-colors: active`-Emulation.
+Navigation, aktuelle Seite in Navigation und Breadcrumb sowie Fokusrahmen
+waren sichtbar; die Tastaturnavigation wurde zusätzlich geprüft. Es waren keine
+CSS-Korrekturen nötig. Diese Browser-Emulation prüft die CSS-Regeln, ersetzt
+aber keinen Test mit einem echten Windows-Kontrastdesign.
+
+Der manuelle Test mit aktiviertem Windows-Kontrastdesign und echter
+Tastaturbedienung ist noch offen: Die Replit-Ausführungsumgebung läuft unter
+Linux und kann die Windows-Systemeinstellung nicht aktivieren.
 
 Für die manuelle Prüfung in Windows unter „Einstellungen → Barrierefreiheit →
 Kontrastdesigns“ ein Design aktivieren. Danach die drei Themenseiten in Edge
