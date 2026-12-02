@@ -1,0 +1,2 @@
+# Expo prebuild generates this CNG directory; app config and dependencies remain fingerprinted.
+android/**/*
