@@ -180,6 +180,8 @@ export default function SettingsScreen() {
   const [accountDeletionRetryStatus, setAccountDeletionRetryStatus] = useState<string | null>(null);
   const announcedAccountDeletionRetryCompletionRef = useRef<number | null>(null);
   const deleteConfirmationTitleRef = useRef<React.ComponentRef<typeof Text>>(null);
+  const deleteAccountButtonRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const restoreDeleteAccountFocusRef = useRef(false);
   const accountDeletionRequest = useRequestAccountDeletion();
   const reportAuthError = (message: string, recoveryEmail: string | null = null) => {
     recoveryErrorEmailRef.current = recoveryEmail;
@@ -342,6 +344,15 @@ export default function SettingsScreen() {
     if (!showDeleteConfirmation || Platform.OS === 'web' || !deleteConfirmationTitleRef.current) return;
 
     AccessibilityInfo.sendAccessibilityEvent(deleteConfirmationTitleRef.current, 'focus');
+  }, [showDeleteConfirmation]);
+
+  useEffect(() => {
+    if (showDeleteConfirmation || !restoreDeleteAccountFocusRef.current) return;
+
+    restoreDeleteAccountFocusRef.current = false;
+    if (Platform.OS !== 'web' && deleteAccountButtonRef.current) {
+      AccessibilityInfo.sendAccessibilityEvent(deleteAccountButtonRef.current, 'focus');
+    }
   }, [showDeleteConfirmation]);
 
   useEffect(() => {
@@ -957,6 +968,7 @@ export default function SettingsScreen() {
                       accessibilityHint="Schließt die Bestätigung, ohne einen Link anzufordern."
                       testID="delete-account-cancel-button"
                       onPress={() => {
+                        restoreDeleteAccountFocusRef.current = Platform.OS !== 'web';
                         setShowDeleteConfirmation(false);
                         if (Platform.OS !== 'web') {
                           AccessibilityInfo.announceForAccessibility(
@@ -993,6 +1005,7 @@ export default function SettingsScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ disabled: isSubmittingAuth }}
                   testID="delete-account-button"
+                  ref={deleteAccountButtonRef}
                   disabled={isSubmittingAuth}
                   onPress={() => {
                     setAuthError(null);

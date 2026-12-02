@@ -4856,6 +4856,14 @@ test.each(['ios', 'android'] as const)(
       expect(announceForAccessibility).toHaveBeenLastCalledWith(
         'Abgebrochen. Es wurde kein Bestätigungslink angefordert.',
       );
+      await waitFor(() => {
+        const restoredStart = sendAccessibilityFocus.mock.calls.find(([target]) =>
+          (target as { props?: { testID?: string } }).props?.testID === 'delete-account-button');
+        expect(restoredStart?.[1]).toBe('focus');
+      });
+      expect(view.getByTestId('delete-account-button')).toBeTruthy();
+      expect(view.queryByTestId('delete-account-confirm-button')).toBeNull();
+      expect(view.queryByTestId('delete-account-cancel-button')).toBeNull();
       expect(mockedApi.__requestAccountDeletion).not.toHaveBeenCalled();
       announceForAccessibility.mockClear();
 
