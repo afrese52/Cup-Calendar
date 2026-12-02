@@ -56,7 +56,8 @@ const cases = [
 
 function getResponse(pathname, acceptEncoding, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const requestUrl = new URL(pathname, baseUrl);
+    const requestUrl =
+      pathname instanceof URL ? pathname : new URL(pathname, baseUrl);
     const request = (requestUrl.protocol === 'https:' ? httpsRequest : httpRequest)(
       requestUrl,
       {
@@ -100,23 +101,90 @@ function variesByAcceptEncoding(value) {
     .some((token) => token.trim().toLowerCase() === 'accept-encoding');
 }
 
-for (const testCase of cases) {
-  const response = await getResponse('/', testCase.acceptEncoding);
+function findPublishedAsset(html, expression, extension, label) {
+  for (const match of html.matchAll(expression)) {
+    let assetUrl;
+    try {
+      assetUrl = new URL(match[1], new URL('/', baseUrl));
+    } catch {
+      continue;
+    }
+    if (
+      assetUrl.origin === baseUrl.origin &&
+      assetUrl.pathname.startsWith('/assets/') &&
+      assetUrl.pathname.toLowerCase().endsWith(extension)
+    ) {
+      return assetUrl;
+    }
+  }
+  assert.fail(`Published HTML does not reference a same-origin ${label} asset`);
+}
+
+const discoveryResponse = await getResponse(
+  '/',
+  'br;q=0, gzip;q=0, identity;q=1',
+);
+assert.equal(discoveryResponse.status, 200, 'Asset discovery: expected HTTP 200');
+assert.match(
+  discoveryResponse.headers['content-type'] || '',
+  /^text\/html\b/i,
+  'Asset discovery: expected an HTML response',
+);
+const discoveryHtml = decodeBody(discoveryResponse).toString('utf8');
+const stylesheetUrl = findPublishedAsset(
+  discoveryHtml,
+  /<link\b(?=[^>]*\brel=["']stylesheet["'])[^>]*\bhref=["']([^"']+\.css(?:\?[^"']*)?)["'][^>]*>/gi,
+  '.css',
+  'CSS',
+);
+const javascriptUrl = findPublishedAsset(
+  discoveryHtml,
+  /<script\b[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*>/gi,
+  '.js',
+  'JavaScript',
+);
+const resources = [
+  {
+    name: 'HTML',
+    url: '/',
+    kind: 'html',
+    contentType: /^text\/html\b/i,
+  },
+  {
+    name: 'CSS',
+    url: stylesheetUrl,
+    kind: 'css',
+    contentType: /^text\/css\b/i,
+  },
+  {
+    name: 'JavaScript',
+    url: javascriptUrl,
+    kind: 'javascript',
+    contentType: /^(?:text|application)\/(?:javascript|ecmascript)\b/i,
+  },
+];
+const decodedAssetHashes = new Map();
+const testRuns = resources.flatMap((resource) =>
+  cases.map((testCase) => ({ resource, testCase })),
+);
+
+for (const { resource, testCase } of testRuns) {
+  const response = await getResponse(resource.url, testCase.acceptEncoding);
   const actualEncoding = response.headers['content-encoding']?.toLowerCase() || null;
 
   assert.equal(
     response.status,
     testCase.expectedStatus,
-    `${testCase.name}: unexpected HTTP status`,
+    `${resource.name} ${testCase.name}: unexpected HTTP status`,
   );
   assert.equal(
     actualEncoding,
     testCase.expectedEncoding,
-    `${testCase.name}: unexpected Content-Encoding`,
+    `${resource.name} ${testCase.name}: unexpected Content-Encoding`,
   );
   assert.ok(
     variesByAcceptEncoding(response.headers.vary),
-    `${testCase.name}: Vary must include Accept-Encoding`,
+    `${resource.name} ${testCase.name}: Vary must include Accept-Encoding`,
   );
 
   const decodedBody = decodeBody(response);
@@ -124,16 +192,40 @@ for (const testCase of cases) {
     const html = decodedBody.toString('utf8');
     assert.match(
       response.headers['content-type'] || '',
-      /^text\/html\b/i,
-      `${testCase.name}: expected an HTML response`,
+      resource.contentType,
+      `${resource.name} ${testCase.name}: unexpected Content-Type`,
     );
-    assert.match(html, /<title\b[^>]*>[\s\S]*?<\/title>/i);
-    assert.match(html, /<\/html>\s*$/i);
+    assert.ok(decodedBody.length > 0, `${resource.name} ${testCase.name}: body is empty`);
+    if (resource.kind === 'html') {
+      assert.match(html, /<title\b[^>]*>[\s\S]*?<\/title>/i);
+      assert.match(html, /<\/html>\s*$/i);
+    } else {
+      const decodedSha256 = createHash('sha256').update(decodedBody).digest('hex');
+      const firstHash = decodedAssetHashes.get(resource.name);
+      if (firstHash) {
+        assert.equal(
+          decodedSha256,
+          firstHash,
+          `${resource.name} ${testCase.name}: decoded asset content changed between encodings`,
+        );
+      } else {
+        decodedAssetHashes.set(resource.name, decodedSha256);
+      }
+      if (resource.kind === 'css') {
+        assert.match(html, /[{][\s\S]*[}]/, `${testCase.name}: decoded CSS has no rules`);
+      } else {
+        assert.match(
+          html,
+          /(?:=>|\b(?:function|const|let|var|import|export)\b)/,
+          `${testCase.name}: decoded JavaScript has no recognizable code`,
+        );
+      }
+    }
   } else {
     assert.equal(decodedBody.toString('utf8'), 'Not Acceptable');
   }
 
-  const headResponse = await getResponse('/', testCase.acceptEncoding, 'HEAD');
+  const headResponse = await getResponse(resource.url, testCase.acceptEncoding, 'HEAD');
   const headEncoding =
     headResponse.headers['content-encoding']?.toLowerCase() || null;
   const contentLength = response.headers['content-length'];
@@ -141,16 +233,16 @@ for (const testCase of cases) {
   assert.equal(
     headResponse.status,
     testCase.expectedStatus,
-    `${testCase.name} (HEAD): unexpected HTTP status`,
+    `${resource.name} ${testCase.name} (HEAD): unexpected HTTP status`,
   );
   assert.equal(
     headEncoding,
     testCase.expectedEncoding,
-    `${testCase.name} (HEAD): unexpected Content-Encoding`,
+    `${resource.name} ${testCase.name} (HEAD): unexpected Content-Encoding`,
   );
   assert.ok(
     variesByAcceptEncoding(headResponse.headers.vary),
-    `${testCase.name} (HEAD): Vary must include Accept-Encoding`,
+    `${resource.name} ${testCase.name} (HEAD): Vary must include Accept-Encoding`,
   );
   for (const [method, length] of [
     ['GET', contentLength],
@@ -158,7 +250,7 @@ for (const testCase of cases) {
   ]) {
     assert.ok(
       length === undefined || /^\d+$/.test(length),
-      `${testCase.name} (${method}): invalid Content-Length`,
+      `${resource.name} ${testCase.name} (${method}): invalid Content-Length`,
     );
   }
   // The live edge may omit Content-Length for chunked responses and may add
@@ -166,24 +258,35 @@ for (const testCase of cases) {
   if (response.status === 406) {
     assert.ok(
       headContentLength !== undefined,
-      `${testCase.name} (HEAD): expected Content-Length`,
+      `${resource.name} ${testCase.name} (HEAD): expected Content-Length`,
     );
     assert.equal(
       headContentLength,
       String(response.body.length),
-      `${testCase.name} (HEAD): Content-Length must match GET body`,
+      `${resource.name} ${testCase.name} (HEAD): Content-Length must match GET body`,
     );
   } else if (actualEncoding !== null && headContentLength !== undefined) {
     assert.equal(
       headContentLength,
       String(response.body.length),
-      `${testCase.name} (HEAD): Content-Length must match encoded GET body`,
+      `${resource.name} ${testCase.name} (HEAD): Content-Length must match encoded GET body`,
+    );
+  }
+  if (
+    resource.kind !== 'html' &&
+    response.status === 200 &&
+    headContentLength !== undefined
+  ) {
+    assert.equal(
+      headContentLength,
+      String(response.body.length),
+      `${resource.name} ${testCase.name} (HEAD): Content-Length must match GET body`,
     );
   }
   assert.equal(
     headResponse.body.length,
     0,
-    `${testCase.name} (HEAD): response body must be empty`,
+    `${resource.name} ${testCase.name} (HEAD): response body must be empty`,
   );
 
   for (const [method, result, encoding] of [
@@ -193,6 +296,8 @@ for (const testCase of cases) {
     console.log(
       JSON.stringify({
         domain: baseUrl.origin,
+        resource: resource.name,
+        url: resource.url instanceof URL ? resource.url.pathname : resource.url,
         request: testCase.name,
         method,
         acceptEncoding: testCase.acceptEncoding ?? '(omitted)',
