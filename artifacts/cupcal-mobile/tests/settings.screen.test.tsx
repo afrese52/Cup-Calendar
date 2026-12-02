@@ -625,6 +625,51 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each([
+  [
+    'falsches Passwort',
+    Object.assign(new Error('Invalid login credentials'), {
+      code: 'invalid_credentials',
+      status: 400,
+    }),
+  ],
+  [
+    'unbekannte Adresse',
+    Object.assign(new Error('User not found for private-probe@example.invalid'), {
+      code: 'user_not_found',
+      status: 400,
+    }),
+  ],
+  [
+    'nicht bestätigte Adresse',
+    Object.assign(new Error('Email not confirmed for private-probe@example.invalid'), {
+      code: 'email_not_confirmed',
+      status: 400,
+    }),
+  ],
+])('zeigt %s mit derselben allgemeinen Meldung ohne Serverdetails', async (_reason, authError) => {
+  auth.signInWithPassword.mockResolvedValue({ error: authError });
+  const view = await openSettings();
+  await enterCredentials(view);
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const expectedMessage =
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.';
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(expectedMessage);
+  const renderedScreen = JSON.stringify(view.toJSON());
+  for (const privateDetail of [
+    authError.message,
+    authError.code,
+    'HTTP 400',
+    '400',
+    'private-probe@example.invalid',
+  ]) {
+    expect(renderedScreen).not.toContain(privateDetail);
+  }
+});
+
 test('ermöglicht nach abgelehnter Anmeldung einen korrigierten zweiten Versuch', async () => {
   auth.signInWithPassword.mockResolvedValueOnce({
     error: new Error('Invalid login credentials'),
