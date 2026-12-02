@@ -596,6 +596,43 @@ test('warns once when compression failures reach the threshold without exposing 
   }
 });
 
+test('emits a sanitized test warning on startup only when explicitly enabled', async () => {
+  const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-test-warning-'));
+  await writeFile(join(monitoringRoot, 'index.html'), `<main>${'CupCal '.repeat(100)}</main>`);
+  const compressionWarnings = [];
+  const monitoringServer = createStaticServer({
+    root: monitoringRoot,
+    reportCompressionWarning: (event) => compressionWarnings.push(event),
+    emitCompressionWarningTestOnStart: true,
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      monitoringServer.once('error', reject);
+      monitoringServer.listen(0, '127.0.0.1', resolve);
+    });
+
+    assert.deepEqual(compressionWarnings, [
+      {
+        event: 'cupcal.static_compression.warning',
+        version: 1,
+        failureCount: 5,
+        threshold: 5,
+        windowSeconds: 60,
+        test: true,
+      },
+    ]);
+    const warningText = JSON.stringify(compressionWarnings);
+    assert.equal(warningText.includes(monitoringRoot), false);
+    assert.equal(warningText.includes('authorization'), false);
+    assert.equal(warningText.includes('request'), false);
+    assert.equal(warningText.includes('error detail'), false);
+  } finally {
+    await new Promise((resolve) => monitoringServer.close(resolve));
+    await rm(monitoringRoot, { recursive: true, force: true });
+  }
+});
+
 test('does not warn when compression failures are more than 60 seconds apart', async () => {
   const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
   const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-spaced-monitor-'));

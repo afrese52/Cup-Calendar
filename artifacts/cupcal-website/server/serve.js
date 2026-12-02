@@ -51,6 +51,31 @@ function writeCompressionWarningEvent(event) {
   console.warn(JSON.stringify(event));
 }
 
+function createCompressionWarningEvent({
+  failureCount = COMPRESSION_WARNING_THRESHOLD,
+  test = false,
+} = {}) {
+  return {
+    event: 'cupcal.static_compression.warning',
+    version: 1,
+    failureCount,
+    threshold: COMPRESSION_WARNING_THRESHOLD,
+    windowSeconds: COMPRESSION_WARNING_WINDOW_MS / 1000,
+    ...(test ? { test: true } : {}),
+  };
+}
+
+function safelyReportCompressionWarning(report, event) {
+  try {
+    const reportingResult = report(event);
+    if (reportingResult && typeof reportingResult.then === 'function') {
+      void Promise.resolve(reportingResult).catch(() => {});
+    }
+  } catch {
+    // Monitoring must never interrupt the uncompressed response fallback.
+  }
+}
+
 function parseAcceptEncoding(header = '') {
   const encodings = new Map();
 
@@ -177,6 +202,7 @@ export function createStaticServer({
   reportCompressionFailure = writeCompressionFailureEvent,
   reportCompressionWarning = writeCompressionWarningEvent,
   now = Date.now,
+  emitCompressionWarningTestOnStart = false,
 } = {}) {
   const normalizedBasePath =
     basePath === '/' ? '' : `/${basePath.replace(/^\/+|\/+$/g, '')}`;
@@ -212,23 +238,15 @@ export function createStaticServer({
     }
 
     compressionWarningActive = true;
-    try {
-      const reportingResult = reportCompressionWarning({
-        event: 'cupcal.static_compression.warning',
-        version: 1,
+    safelyReportCompressionWarning(
+      reportCompressionWarning,
+      createCompressionWarningEvent({
         failureCount: recentCompressionFailures.length,
-        threshold: COMPRESSION_WARNING_THRESHOLD,
-        windowSeconds: COMPRESSION_WARNING_WINDOW_MS / 1000,
-      });
-      if (reportingResult && typeof reportingResult.then === 'function') {
-        void Promise.resolve(reportingResult).catch(() => {});
-      }
-    } catch {
-      // Monitoring must never interrupt the uncompressed response fallback.
-    }
+      }),
+    );
   };
 
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       response.writeHead(405, { allow: 'GET, HEAD' });
       response.end('Method Not Allowed');
@@ -387,6 +405,17 @@ export function createStaticServer({
     response.writeHead(responseStatus, headers);
     response.end(request.method === 'HEAD' ? undefined : body);
   });
+
+  if (emitCompressionWarningTestOnStart) {
+    server.once('listening', () => {
+      safelyReportCompressionWarning(
+        reportCompressionWarning,
+        createCompressionWarningEvent({ test: true }),
+      );
+    });
+  }
+
+  return server;
 }
 
 const isMain =
@@ -399,7 +428,13 @@ if (isMain) {
     throw new Error(`Invalid PORT: ${process.env.PORT}`);
   }
 
-  createStaticServer().listen(port, '0.0.0.0', () => {
-    console.log(`Serving compressed CupCal website on port ${port}`);
-  });
+  const emitCompressionWarningTestOnStart =
+    process.env.CUPCAL_EMIT_COMPRESSION_WARNING_TEST_ON_START === '1';
+  createStaticServer({ emitCompressionWarningTestOnStart }).listen(
+    port,
+    '0.0.0.0',
+    () => {
+      console.log(`Serving compressed CupCal website on port ${port}`);
+    },
+  );
 }
