@@ -12,6 +12,7 @@
     "serve": "node server/serve.js",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test services/*.test.mjs scripts/validate-build-config.test.mjs && pnpm run test:screen",
     "test:supabase-password-live": "node scripts/runSupabasePasswordLiveTests.mjs",
+    "test:supabase-password-boundaries-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite boundaries",
     "test:supabase-password-recovery-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite recovery",
     "test:supabase-password-signup-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite signup",
     "test:screen": "jest --config jest.config.cjs --runInBand",
