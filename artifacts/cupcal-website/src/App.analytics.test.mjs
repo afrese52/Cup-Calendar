@@ -39,6 +39,23 @@ const availabilityCtas = [
   { testId: 'button-availability', placement: 'hero' },
   { testId: 'link-offline-info', placement: 'offline_band' },
 ];
+const homeNavigationLinks = [
+  { testId: 'link-home', href: '/', destination: 'home', placement: 'brand' },
+  { testId: 'link-funktionen', href: '#funktionen', destination: 'features', placement: 'main_nav' },
+  { testId: 'link-vorschau', href: '#vorschau', destination: 'preview', placement: 'main_nav' },
+  {
+    testId: 'link-turnierkalender-app',
+    href: '/turnierkalender-app/',
+    destination: 'turnierkalender-app',
+    placement: 'main_nav',
+  },
+  {
+    testId: 'link-verfuegbarkeit',
+    href: '#verfuegbarkeit',
+    destination: 'availability',
+    placement: 'main_nav',
+  },
+];
 
 before(async () => {
   dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -121,6 +138,26 @@ for (const { testId, placement } of availabilityCtas) {
     ]);
   });
 }
+
+test('Brand-Link und Hauptnavigation melden Ereignis, Ziel und Platzierung', async () => {
+  await renderApp('/');
+
+  for (const { testId, href, destination, placement } of homeNavigationLinks) {
+    const link = dom.window.document.querySelector(`[data-testid="${testId}"]`);
+    assert.ok(link, `${testId} muss auf der Startseite vorhanden sein`);
+    assert.equal(link.getAttribute('href'), href, `${testId} muss zum erwarteten Ziel führen`);
+
+    trackedEvents.length = 0;
+    link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    await act(async () => link.click());
+
+    assert.deepEqual(
+      trackedEvents,
+      [['site_navigation_click', { destination, placement }]],
+      `${testId} muss genau das erwartete Navigationsevent senden`,
+    );
+  }
+});
 
 test('Store-Öffnungen melden Plattform und Platzierung getrennt vom Statusklick', async () => {
   const { trackStoreOpenClick } = await vite.ssrLoadModule('/src/lib/analytics.ts');
