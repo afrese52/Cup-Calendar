@@ -1815,6 +1815,87 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['ios', 'android'] as const)(
+  'prüft Ansage und erneuten Versand nach der Registrierung auf %s',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const mockedSupabase = jest.requireMock('@/services/supabase') as {
+      requestEmailConfirmation: jest.Mock;
+    };
+    let view: Awaited<ReturnType<typeof openSettings>> | undefined;
+
+    try {
+      view = await openSettings();
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      await enterCredentials(view);
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      const resendButton = await view.findByTestId('registration-resend-confirmation-button');
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 75));
+      });
+      announceForAccessibility.mockClear();
+      sendAccessibilityFocus.mockClear();
+      jest.useFakeTimers();
+
+      await fireEvent.press(resendButton);
+      await waitFor(() => {
+        expect(resendButton.props.accessibilityState).toMatchObject({
+          disabled: true,
+          busy: false,
+        });
+      });
+      expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+      expect(resendButton.props.accessibilityLabel).toMatch(
+        /^Bestätigungslink erneut senden\. Gesperrt\. Noch \d+ Sekunden Wartezeit\.$/,
+      );
+      expect(resendButton.props.accessibilityLiveRegion).toBe('none');
+
+      announceForAccessibility.mockClear();
+      sendAccessibilityFocus.mockClear();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+      });
+
+      const completionStatus = view.getByTestId('confirmation-resend-cooldown-status');
+      expect(completionStatus.props.children)
+        .toBe('Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.');
+      expect(resendButton.props.accessibilityState).toMatchObject({
+        disabled: false,
+        busy: false,
+      });
+      expect(resendButton.props.accessibilityRole).toBe('button');
+      expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+      if (platform === 'ios') {
+        expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+        expect(announceForAccessibility).toHaveBeenCalledWith(
+          'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
+        );
+        expect(completionStatus.props.accessibilityLiveRegion).toBe('none');
+      } else {
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+        expect(completionStatus.props.accessibilityLiveRegion).toBe('polite');
+      }
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+
+      await fireEvent.press(resendButton);
+      await waitFor(() => {
+        expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+      });
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+    } finally {
+      if (view) {
+        const mountedView = view;
+        await act(async () => {
+          mountedView.unmount();
+        });
+      }
+      jest.useRealTimers();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('zeigt einen Fehler beim erneuten Senden direkt nach der Registrierung', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
