@@ -5,7 +5,7 @@ import {
 } from '@workspace/api-client-react';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
-import { getName, registerLocale } from 'i18n-iso-countries';
+import { getName, registerLocale } from 'i18n-iso-countries/index';
 import germanCountryNames from 'i18n-iso-countries/langs/de.json';
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
