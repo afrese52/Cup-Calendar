@@ -122,7 +122,9 @@ jest.mock('@/services/accountDeletion', () => ({
 }));
 
 test('wechselt per Expo-Router-Navigation in die Linkanfrage und sendet sie ab', async () => {
-  const mockRequestPasswordReset = jest.requireMock('@/services/supabase').requestPasswordReset as jest.Mock;
+  const mockRequestPasswordReset = (
+    jest.requireMock('@/services/supabase') as { requestPasswordReset: jest.Mock }
+  ).requestPasswordReset;
   mockRequestPasswordReset.mockClear();
   const view = await renderRouter(
     { '(tabs)/settings': SettingsScreen },
@@ -144,13 +146,45 @@ test('wechselt per Expo-Router-Navigation in die Linkanfrage und sendet sie ab',
 
   await fireEvent.press(view.getByTestId('auth-submit-button'));
 
-  expect(jest.requireMock('@/services/accountAuth').submitAccountAuth)
+  expect((jest.requireMock('@/services/accountAuth') as { submitAccountAuth: jest.Mock }).submitAccountAuth)
     .toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       mode: 'forgot-password',
       email: 'test@example.invalid',
       requestPasswordReset: expect.any(Function),
     }));
   expect(mockRequestPasswordReset).toHaveBeenCalledWith('test@example.invalid');
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getSearchParams()).toMatchObject({ authMode: 'forgot-password' });
+});
+
+test('öffnet die Linkanfrage direkt über die initiale Einstellungs-URL und sendet sie ab', async () => {
+  const mockRequestPasswordReset = (
+    jest.requireMock('@/services/supabase') as { requestPasswordReset: jest.Mock }
+  ).requestPasswordReset;
+  mockRequestPasswordReset.mockClear();
+  const view = await renderRouter(
+    { '(tabs)/settings': SettingsScreen },
+    { initialUrl: '/settings?authMode=forgot-password' },
+  );
+
+  await waitFor(() => {
+    expect(view.getPathname()).toBe('/settings');
+    expect(view.getSearchParams()).toMatchObject({ authMode: 'forgot-password' });
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+    expect(view.queryByTestId('auth-password-input')).toBeNull();
+    expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Link anfordern');
+  });
+
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'direct@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect((jest.requireMock('@/services/accountAuth') as { submitAccountAuth: jest.Mock }).submitAccountAuth)
+    .toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      mode: 'forgot-password',
+      email: 'direct@example.invalid',
+      requestPasswordReset: expect.any(Function),
+    }));
+  expect(mockRequestPasswordReset).toHaveBeenCalledWith('direct@example.invalid');
   expect(await view.findByTestId('auth-success-message')).toBeTruthy();
   expect(view.getSearchParams()).toMatchObject({ authMode: 'forgot-password' });
 });
