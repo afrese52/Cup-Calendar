@@ -188,3 +188,32 @@ test('öffnet die Linkanfrage direkt über die initiale Einstellungs-URL und sen
   expect(await view.findByTestId('auth-success-message')).toBeTruthy();
   expect(view.getSearchParams()).toMatchObject({ authMode: 'forgot-password' });
 });
+
+test('kehrt per Expo-Router von der Linkanfrage zur Anmeldung zurück und entfernt die alte Erfolgsmeldung', async () => {
+  const mockRequestPasswordReset = (
+    jest.requireMock('@/services/supabase') as { requestPasswordReset: jest.Mock }
+  ).requestPasswordReset;
+  mockRequestPasswordReset.mockClear();
+  const view = await renderRouter(
+    { '(tabs)/settings': SettingsScreen },
+    { initialUrl: '/settings?authMode=forgot-password' },
+  );
+
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'direct@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getSearchParams()).toMatchObject({ authMode: 'forgot-password' });
+
+  await testRouter.navigate('/settings');
+
+  await waitFor(() => {
+    expect(view.getPathname()).toBe('/settings');
+    expect(view.getSearchParams()).not.toHaveProperty('authMode');
+    expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+    expect(view.getByTestId('auth-password-input')).toBeTruthy();
+    expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Anmelden');
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+  });
+});
