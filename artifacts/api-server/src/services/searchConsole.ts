@@ -5,6 +5,7 @@ const SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonl
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE_URL = "https://searchconsole.googleapis.com";
 const MAX_REPORT_DAYS = 16 * 31;
+const SEARCH_QUERY_ROW_LIMIT = 100;
 
 export type SearchConsoleReportRequest = {
   urls: string[];
@@ -35,6 +36,10 @@ export type SearchConsoleReportItem = {
   };
   queries: SearchConsoleQuery[];
   queryComparisons: SearchConsoleQueryComparison[];
+  queryLimitReached: {
+    current: boolean;
+    comparison: boolean;
+  };
   countries: SearchConsoleCountry[];
   countryComparisons: SearchConsoleCountryComparison[];
   devices: SearchConsoleDevice[];
@@ -410,7 +415,7 @@ export function createSearchConsoleClient(options: {
             dimensionFilterGroups: [{
               filters: [{ dimension: "page", operator: "equals", expression: url }],
             }],
-            rowLimit: 100,
+            rowLimit: SEARCH_QUERY_ROW_LIMIT,
           }),
           googlePost(analyticsEndpoint, token, {
             startDate: validated.comparisonStartDate,
@@ -419,7 +424,7 @@ export function createSearchConsoleClient(options: {
             dimensionFilterGroups: [{
               filters: [{ dimension: "page", operator: "equals", expression: url }],
             }],
-            rowLimit: 100,
+            rowLimit: SEARCH_QUERY_ROW_LIMIT,
           }),
           googlePost(analyticsEndpoint, token, {
             startDate: validated.startDate,
@@ -553,6 +558,10 @@ export function createSearchConsoleClient(options: {
           ).map(({ key, ...metrics }) => ({ device: key as SearchConsoleDeviceType, ...metrics })),
           queries,
           queryComparisons,
+          queryLimitReached: {
+            current: queryRows.length >= SEARCH_QUERY_ROW_LIMIT,
+            comparison: comparisonQueryRows.length >= SEARCH_QUERY_ROW_LIMIT,
+          },
         };
       }));
     },

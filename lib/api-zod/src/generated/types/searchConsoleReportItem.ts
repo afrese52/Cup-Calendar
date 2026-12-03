@@ -13,6 +13,7 @@ import type { SearchConsoleQuery } from './searchConsoleQuery';
 import type { SearchConsoleQueryComparison } from './searchConsoleQueryComparison';
 import type { SearchConsoleReportItemIndexing } from './searchConsoleReportItemIndexing';
 import type { SearchConsoleReportItemPerformance } from './searchConsoleReportItemPerformance';
+import type { SearchConsoleReportItemQueryLimitReached } from './searchConsoleReportItemQueryLimitReached';
 
 export interface SearchConsoleReportItem {
   url: string;
@@ -22,6 +23,8 @@ export interface SearchConsoleReportItem {
   queries: SearchConsoleQuery[];
   /** Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen. */
   queryComparisons: SearchConsoleQueryComparison[];
+  /** Gibt an, ob Google die Grenze von 100 gelieferten Suchbegriffen je Zeitraum erreicht hat. */
+  queryLimitReached: SearchConsoleReportItemQueryLimitReached;
   /** Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet. */
   countries: SearchConsoleCountry[];
   /** Country metrics for the current and comparison periods; missing rows have null metrics. */

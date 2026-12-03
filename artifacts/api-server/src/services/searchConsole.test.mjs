@@ -307,6 +307,7 @@ test("uses the readonly OAuth scope and maps index and search performance data",
         status: "not_visible",
       },
     ],
+    queryLimitReached: { current: false, comparison: false },
   });
   assert.deepEqual(historySnapshots, [{
     url: validRequest.urls[0],
@@ -343,10 +344,51 @@ test("returns zeros when Search Console has no performance row", async () => {
   assert.deepEqual(result?.performance, { clicks: 0, impressions: 0, ctr: 0, position: null });
   assert.deepEqual(result?.queries, []);
   assert.deepEqual(result?.queryComparisons, []);
+  assert.deepEqual(result?.queryLimitReached, { current: false, comparison: false });
   assert.deepEqual(result?.countries, []);
   assert.deepEqual(result?.countryComparisons, []);
   assert.deepEqual(result?.devices, []);
   assert.deepEqual(result?.deviceComparisons, []);
+});
+
+test("erkennt die 100er-Grenze für jeden Zeitraum und jede Seite getrennt", async () => {
+  const env = serviceAccountEnv();
+  const client = createSearchConsoleClient({
+    env,
+    fetchImpl: async (input, init = {}) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        return Response.json({ access_token: "mock-access-token", expires_in: 3600 });
+      }
+      if (url.endsWith("/urlInspection/index:inspect")) {
+        return Response.json({ inspectionResult: { indexStatusResult: {} } });
+      }
+
+      const body = JSON.parse(String(init.body));
+      if (body.dimensions[0] !== "query") return Response.json({ rows: [] });
+
+      assert.equal(body.rowLimit, 100);
+      const pageUrl = body.dimensionFilterGroups[0].filters[0].expression;
+      const comparisonPeriod = body.startDate === validRequest.comparisonStartDate;
+      const firstPage = pageUrl === validRequest.urls[0];
+      const rowCount = firstPage
+        ? comparisonPeriod ? 99 : 100
+        : comparisonPeriod ? 100 : 99;
+      return Response.json({
+        rows: Array.from({ length: rowCount }, (_, index) => ({
+          keys: [`${pageUrl}-${comparisonPeriod ? "compare" : "current"}-${index}`],
+          clicks: 0,
+          impressions: 1,
+        })),
+      });
+    },
+  });
+
+  const result = await client.getReport(validRequest);
+  assert.deepEqual(result.map(({ queryLimitReached }) => queryLimitReached), [
+    { current: true, comparison: false },
+    { current: false, comparison: true },
+  ]);
 });
 
 test("filters visible search terms separately for each selected CupCal page", async () => {

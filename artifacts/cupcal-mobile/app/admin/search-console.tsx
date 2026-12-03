@@ -648,8 +648,26 @@ export default function SearchConsoleScreen() {
               SUCHBEGRIFFE IM ZEITRAUMVERGLEICH
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
-              Klicks und Impressionen je Begriff in beiden ausgewählten Zeiträumen. „Neu“ bedeutet, dass der Begriff nur im aktuellen Zeitraum sichtbar ist; „Nicht mehr sichtbar“ bedeutet, dass Google ihn nur im Vergleichszeitraum meldet. Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Die Liste kann daher unvollständig sein.
+              Klicks und Impressionen je Begriff in beiden ausgewählten Zeiträumen. „Neu“ bedeutet, dass der Begriff nur im aktuellen Zeitraum sichtbar ist; „Nicht mehr sichtbar“ bedeutet, dass Google ihn nur im Vergleichszeitraum meldet. Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Diese Suchanfragen erscheinen dann nicht in der Liste.
             </Text>
+            {result.queryLimitReached.current ? (
+              <Text
+                testID="query-limit-warning-current"
+                accessibilityRole="text"
+                style={[styles.notice, { color: colors.warning, borderColor: colors.warning }]}
+              >
+                Google hat im aktuellen Zeitraum die Grenze von 100 Suchbegriffen erreicht. Weitere Begriffe können fehlen.
+              </Text>
+            ) : null}
+            {result.queryLimitReached.comparison ? (
+              <Text
+                testID="query-limit-warning-comparison"
+                accessibilityRole="text"
+                style={[styles.notice, { color: colors.warning, borderColor: colors.warning }]}
+              >
+                Google hat im Vergleichszeitraum die Grenze von 100 Suchbegriffen erreicht. Weitere Begriffe können fehlen.
+              </Text>
+            ) : null}
             {result.queryComparisons.length === 0 ? (
               <Text style={[styles.emptyQueries, { color: colors.mutedForeground }]}>
                 Für diese Seite wurden in beiden Zeiträumen keine sichtbaren Suchbegriffe gemeldet.
