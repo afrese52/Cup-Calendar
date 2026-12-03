@@ -1114,6 +1114,88 @@ test('sperrt den Moduswechsel bis die verzögerte Registrierungsantwort eintriff
   expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Konto erstellen');
 });
 
+test.each(['ios', 'android'] as const)(
+  'hält den Anmeldemodus während eines Loginversuchs auf %s stabil',
+  async (platform) => {
+    type SignInResult = { error: Error | null };
+    const originalPlatformOS = Platform.OS;
+    let finishSignIn!: (result: SignInResult) => void;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    auth.signInWithPassword.mockImplementation(
+      () => new Promise((resolve) => { finishSignIn = resolve; }),
+    );
+
+    try {
+      const view = await openSettings();
+      await enterCredentials(view);
+
+      const submitButton = view.getByTestId('auth-submit-button');
+      const modeToggle = view.getByTestId('auth-mode-toggle');
+      const submitClick = submitButton.props.onClick as (event: {
+        currentTarget: unknown;
+        target: unknown;
+        nativeEvent: object;
+        stopPropagation: () => void;
+      }) => void;
+      const toggleClick = modeToggle.props.onClick as (event: {
+        currentTarget: unknown;
+        target: unknown;
+        nativeEvent: object;
+        stopPropagation: () => void;
+      }) => void;
+      const clickEvent = (target: unknown) => ({
+        currentTarget: target,
+        target,
+        nativeEvent: {},
+        stopPropagation: jest.fn(),
+      });
+
+      await act(async () => {
+        submitClick(clickEvent(submitButton));
+        toggleClick(clickEvent(modeToggle));
+      });
+
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      expect(auth.signInWithPassword).toHaveBeenCalledWith({
+        email: 'test@example.invalid',
+        password: 'test-password',
+      });
+      expect(auth.signUp).not.toHaveBeenCalled();
+      expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+      expect(view.getByTestId('auth-mode-toggle').props).toMatchObject({
+        accessibilityLabel: 'Noch kein Konto? Registrieren',
+        accessibilityState: { disabled: true },
+      });
+      expect(view.getByTestId('auth-submit-button').props).toMatchObject({
+        accessibilityLabel: 'Anmeldung läuft',
+        accessibilityState: { disabled: true, busy: true },
+      });
+
+      await act(async () => finishSignIn({ error: new Error('Invalid login credentials') }));
+
+      expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+      await waitFor(() => {
+        expect(view.getByTestId('auth-mode-toggle').props.accessibilityState.disabled).toBe(false);
+        expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+          disabled: false,
+          busy: false,
+        });
+      });
+      expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+
+      expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+      expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Konto erstellen');
+      expect(view.getByTestId('auth-mode-toggle').props.accessibilityLabel).toBe('Schon ein Konto? Anmelden');
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      expect(auth.signUp).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('behält die Registrierungsadresse sichtbar, wenn das E-Mail-Feld während der Anfrage geändert wird', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
