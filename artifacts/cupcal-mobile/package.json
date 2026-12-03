@@ -12,7 +12,7 @@
     "test:build-config": "node --test scripts/validate-build-config.test.mjs",
     "test:play-screenshots": "node --test scripts/validate-google-play-screenshots.test.mjs",
     "serve": "node server/serve.js",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test services/*.test.mjs scripts/validate-build-config.test.mjs && pnpm run test:play-screenshots && pnpm run test:screen",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test services/*.test.mjs scripts/validate-build-config.test.mjs scripts/runSupabasePasswordLiveTests.test.mjs && pnpm run test:play-screenshots && pnpm run test:screen",
     "test:supabase-password-live": "node scripts/runSupabasePasswordLiveTests.mjs",
     "test:supabase-password-boundaries-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite boundaries",
     "test:supabase-password-recovery-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite recovery",
