@@ -52,3 +52,4 @@
 - [Recovery-Link-Fehlertexte](password-recovery-error-messages.md) — Nur bekannte OAuth-Fehlercodes konkret übersetzen; unbekannte Linkdetails nicht an Nutzer weitergeben.
 - [Supabase-Live-Tests für MHT-Importe](supabase-live-mht-rpc-tests.md) — RPC-Livetests brauchen einen temporären Auth-Nutzer und getrennte Service-Role- und Anmeldeclients.
 - [EAS-Remote-Versionszähler](eas-remote-version-counters.md) — Ein fehlgeschlagener Android-Store-Build kann den Remote-Versionscode bereits erhöhen, obwohl kein AAB entsteht.
+- [Supabase-Recovery-Link-Generierung](supabase-recovery-link-generation.md) — `auth.admin.generateLink` liefert `hashed_token` direkt auf oberster Ebene der Antwort.
