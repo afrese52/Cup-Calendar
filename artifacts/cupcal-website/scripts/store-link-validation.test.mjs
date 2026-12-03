@@ -216,6 +216,10 @@ test('spiegelt alle Android- und iOS-Freigabekombinationen in Suchtexten und Ang
     assert.match(homePageDescription, /iOS/);
     assert.match(calendarAppDescription, /Android/);
     assert.match(calendarAppDescription, /iOS/);
+    if (!links.android) {
+      assert.match(homePageDescription, /Android geplant am 30\.12\.2026/);
+      assert.match(calendarAppDescription, /Android geplant am 30\.12\.2026/);
+    }
     assert.ok(
       homePageDescription.length >= 150 && homePageDescription.length <= 160,
       `Die Startseiten-Suchbeschreibung hat ${homePageDescription.length} Zeichen.`,
@@ -256,7 +260,9 @@ test('spiegelt alle Android- und iOS-Freigabekombinationen in Suchtexten und Ang
       if (!available) {
         assert.match(
           calendarAppDescription,
-          new RegExp(`${platform} noch nicht verfügbar`),
+          platform === 'Android'
+            ? /Android geplant am 30\.12\.2026/
+            : /iOS noch nicht verfügbar/,
         );
       }
     }

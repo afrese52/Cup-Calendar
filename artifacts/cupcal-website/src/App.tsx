@@ -250,7 +250,7 @@ function App({ pathname }: AppProps = {}) {
             <p>
               {androidStoreUrl
                 ? 'CupCal ist jetzt offiziell bei Google Play verfügbar. Für iOS steht noch kein Veröffentlichungstermin fest.'
-                : 'CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den 30. November 2026 geplant.'}
+                : 'CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den 30. Dezember 2026 geplant.'}
               {' '}
               {iosStoreUrl
                 ? 'CupCal ist jetzt im Apple App Store verfügbar.'
@@ -346,13 +346,13 @@ function App({ pathname }: AppProps = {}) {
       >
         <div className="section-label">Ehrlich gesagt</div>
         <h2 className="section-title">
-          {androidStoreUrl ? 'Android jetzt verfügbar.' : 'Android geplant ab 30. November.'}<br />
+          {androidStoreUrl ? 'Android jetzt verfügbar.' : 'Android geplant ab 30. Dezember 2026.'}<br />
           <span>{iosStoreUrl ? 'iOS jetzt verfügbar.' : 'iOS noch nicht verfügbar.'}</span>
         </h2>
         <p className="section-intro">
           {androidStoreUrl
             ? 'CupCal ist jetzt im Google Play Store verfügbar.'
-            : 'CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den 30. November 2026 geplant.'}
+            : 'CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den 30. Dezember 2026 geplant.'}
           {' '}
           {iosStoreUrl
             ? 'CupCal ist jetzt im Apple App Store verfügbar.'
@@ -361,7 +361,7 @@ function App({ pathname }: AppProps = {}) {
         <div className="availability-panel" role="status" data-testid="status-download">
           {androidStoreUrl ? <Check className="availability-icon" aria-hidden="true" /> : <CalendarDays className="availability-icon" aria-hidden="true" />}
           <div>
-            <strong>{androidStoreUrl ? 'Android · jetzt verfügbar' : 'Android · geplant ab 30. November 2026'}</strong>
+            <strong>{androidStoreUrl ? 'Android · jetzt verfügbar' : 'Android · geplant ab 30. Dezember 2026'}</strong>
             <p>{androidStoreUrl ? 'Öffne die offizielle CupCal-Seite im Google Play Store.' : 'Noch nicht verfügbar. Ein offizieller Download-Link wird erst nach Betreiberfreigabe ergänzt.'}</p>
           </div>
           {androidStoreUrl && (
