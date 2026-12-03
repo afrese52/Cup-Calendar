@@ -8,10 +8,12 @@ import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import SearchConsoleScreen from '../app/admin/search-console';
 import { shareSearchConsoleCsv } from '../services/share-search-console-csv';
+import { Alert, Platform } from 'react-native';
 
 const mockRouter = { back: jest.fn() };
 const mockFetch = jest.fn<typeof fetch>();
 const originalDomain = process.env.EXPO_PUBLIC_DOMAIN;
+const originalPlatformOS = Platform.OS;
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-file-system', () => {
@@ -106,6 +108,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
   setBaseUrl(null);
   setAuthTokenGetter(null);
   if (originalDomain === undefined) delete process.env.EXPO_PUBLIC_DOMAIN;
@@ -168,6 +171,64 @@ async function renderCanonicalReport(
   await view.findByText('Google-Dienstkonto ist eingerichtet.');
   await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
   return view;
+}
+
+async function renderShareableNativeReport() {
+  mockFetch
+    .mockResolvedValueOnce(Response.json({
+      configured: true,
+      property: 'https://cupcal.af-software.app/',
+      serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+    }))
+    .mockResolvedValueOnce(Response.json({
+      property: 'https://cupcal.af-software.app/',
+      data: [{
+        url: 'https://cupcal.af-software.app/turnierkalender-app/',
+        indexing: {
+          verdict: 'PASS',
+          coverageState: 'Indexiert',
+          robotsTxtState: 'ALLOWED',
+          indexingState: 'INDEXING_ALLOWED',
+          lastCrawlTime: null,
+          pageFetchState: 'SUCCESSFUL',
+          googleCanonical: null,
+          userCanonical: null,
+          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+        },
+        performance: { clicks: 12, impressions: 80, ctr: 0.15, position: 4.2 },
+        countries: [],
+        countryComparisons: [],
+        devices: [],
+        deviceComparisons: [],
+        queries: [{ query: 'Mädchen Cup', clicks: 12, impressions: 80, ctr: 0.15, position: 4.2 }],
+        queryComparisons: [{
+          query: 'Mädchen Cup',
+          currentClicks: 12,
+          currentImpressions: 80,
+          currentPosition: 4.2,
+          comparisonClicks: 5,
+          comparisonImpressions: 60,
+          comparisonPosition: 7.1,
+          status: 'both',
+        }],
+        queryLimitReached: { current: false, comparison: false },
+      }],
+    }));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+  await view.findByText('Mädchen Cup');
+
+  return {
+    view,
+    periods: {
+      startDate: String(view.getByLabelText('Startdatum').props.value),
+      endDate: String(view.getByLabelText('Enddatum').props.value),
+      comparisonStartDate: String(view.getByLabelText('Vergleich Startdatum').props.value),
+      comparisonEndDate: String(view.getByLabelText('Vergleich Enddatum').props.value),
+    },
+  };
 }
 
 test('zeigt den Hinweis, wenn Google-Zugangsdaten noch nicht eingerichtet sind', async () => {
@@ -392,6 +453,94 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
     'Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus.',
   ));
 });
+
+test.each(['ios', 'android'] as const)(
+  'übergibt auf %s die vollständige CSV mit verständlichem Dateinamen an die Teilen-Funktion',
+  async (platform) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const { view, periods } = await renderShareableNativeReport();
+
+    await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+
+    const [uri, options] = jest.mocked(Sharing.shareAsync).mock.calls[0] ?? [];
+    expect(uri).toMatch(/^file:\/\/\/cache\/cupcal-suchbegriffe-.*\.csv$/);
+    expect(options).toEqual(expect.objectContaining({
+      dialogTitle: 'CupCal-Suchbegriffe exportieren',
+      mimeType: 'text/csv',
+      UTI: 'public.comma-separated-values-text',
+    }));
+
+    const mockFileModule = jest.requireMock('expo-file-system') as {
+      File: jest.Mock & { mock: { results: Array<{ value: { uri: string; name: string; content: string } }> } };
+    };
+    const file = mockFileModule.File.mock.results.at(-1)?.value as
+      | { uri: string; name: string; content: string }
+      | undefined;
+    expect(file).toBeDefined();
+    expect(file!.uri).toBe(uri);
+    expect(file!.name).toMatch(
+      new RegExp(`^cupcal-suchbegriffe-${periods.startDate}-${periods.endDate}-\\d+-\\d+\\.csv$`),
+    );
+    expect(file!.content).toContain(
+      `"https://cupcal.af-software.app/turnierkalender-app/";"Aktuell: ${periods.startDate} bis ${periods.endDate}";"Mädchen Cup";"12";"80";"4.2"`,
+    );
+    expect(file!.content).toContain(
+      `"https://cupcal.af-software.app/turnierkalender-app/";"Vergleich: ${periods.comparisonStartDate} bis ${periods.comparisonEndDate}";"Mädchen Cup";"5";"60";"7.1"`,
+    );
+    expect(file!.content).toContain(
+      'Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus.',
+    );
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'beendet einen abgebrochenen Teilen-Dialog auf %s ohne Fehlermeldung',
+  async (platform) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    jest.mocked(Sharing.shareAsync).mockResolvedValueOnce(undefined);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    try {
+      const { view } = await renderShareableNativeReport();
+      await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+
+      await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(view.getByLabelText('Suchbericht als CSV exportieren').props.accessibilityState.disabled)
+          .toBe(false);
+      });
+      expect(alertSpy).not.toHaveBeenCalled();
+    } finally {
+      alertSpy.mockRestore();
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'fängt eine fehlende Teilen-Ziel-App auf %s ohne App-Absturz ab',
+  async (platform) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('No share target available'));
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    try {
+      const { view } = await renderShareableNativeReport();
+      await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(
+        'Export fehlgeschlagen',
+        'Der Suchbegriffsbericht konnte nicht als CSV exportiert werden.',
+      ));
+      await waitFor(() => {
+        expect(view.getByLabelText('Suchbericht als CSV exportieren').props.accessibilityState.disabled)
+          .toBe(false);
+      });
+    } finally {
+      alertSpy.mockRestore();
+    }
+  },
+);
 
 test.each([
   [
