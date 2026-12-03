@@ -2300,6 +2300,70 @@ test('entfernt eine erfolgreiche Wiederherstellungsmeldung beim Zurückwechseln 
   });
 });
 
+test.each([
+  ['Fehlermeldung', { error: new Error('Email rate limit exceeded') }],
+  ['Erfolgsmeldung', { error: null }],
+] as const)(
+  'bewahrt die ausstehende Registrierungsbestätigung beim Entfernen des Passwortlink-Modus trotz alter %s',
+  async (_messageType, result) => {
+    const registeredEmail = 'pending.registration@example.invalid';
+    const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+      __values: Map<string, string>;
+      default: { getItem: jest.Mock };
+    };
+    storageMock.__values.set(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, registeredEmail);
+    let finishPendingEmailLoad!: (value: string | null) => void;
+    storageMock.default.getItem.mockImplementation((...args: unknown[]) => {
+      const key = String(args[0] ?? '');
+      if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+        return new Promise((resolve) => {
+          finishPendingEmailLoad = resolve;
+        });
+      }
+      return Promise.resolve(storageMock.__values.get(key) ?? null);
+    });
+    auth.resetPasswordForEmail.mockResolvedValue(result);
+    mockRouteParams.authMode = 'forgot-password';
+    try {
+      const view = await openSettings();
+      await waitFor(() => expect(finishPendingEmailLoad).toBeDefined());
+      await act(async () => finishPendingEmailLoad(registeredEmail));
+
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'recovery@example.invalid');
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      if (result.error) {
+        expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+      } else {
+        expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+      }
+
+      mockRouteParams.authMode = undefined;
+      await view.rerender(<SettingsScreen />);
+
+      await waitFor(() => {
+        expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+        expect(view.queryByTestId('auth-error-message')).toBeNull();
+        expect(view.getByTestId('auth-success-message').props.children).toBe(
+          'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+        );
+        expect(view.queryByText(/Wiederherstellungslink/)).toBeNull();
+        expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+          'Der Bestätigungslink wird an ',
+          registeredEmail,
+          ' gesendet.',
+        ]);
+        expect(view.getByTestId('registration-resend-confirmation-button')).toBeTruthy();
+      });
+    } finally {
+      storageMock.default.getItem.mockImplementation(async (...args: unknown[]) => {
+        const key = String(args[0] ?? '');
+        return storageMock.__values.get(key) ?? null;
+      });
+    }
+  },
+);
+
 test('entfernt eine alte Wiederherstellungsbestätigung vor erneutem Öffnen über Routenparameter', async () => {
   mockRouteParams.authMode = 'forgot-password';
   const view = await openSettings();

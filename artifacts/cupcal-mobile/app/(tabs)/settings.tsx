@@ -127,6 +127,8 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState('');
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
+  const registrationConfirmationEmailRef = useRef(registrationConfirmationEmail);
+  registrationConfirmationEmailRef.current = registrationConfirmationEmail;
   const announcedRegistrationConfirmationEmailRef = useRef<string | null>(null);
   const pendingRegistrationConfirmationLoadRevisionRef = useRef(0);
   const showPendingRegistrationConfirmation =
@@ -375,7 +377,11 @@ export default function SettingsScreen() {
     setAuthMode('sign-in');
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
-    if (recoverySuccessEmailRef.current !== null) setAuthMessage(null);
+    if (registrationConfirmationEmailRef.current !== null) {
+      setAuthMessage(PENDING_REGISTRATION_CONFIRMATION_MESSAGE);
+    } else if (recoverySuccessEmailRef.current !== null) {
+      setAuthMessage(null);
+    }
     setPassword('');
   }, [requestedAuthMode]);
 
