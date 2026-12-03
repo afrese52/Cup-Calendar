@@ -32,6 +32,14 @@ function serviceAccountEnv() {
 
 test("validates reports to only allow CupCal HTTPS URLs and dates", () => {
   assert.deepEqual(validateSearchConsoleReportRequest(validRequest, now), validRequest);
+  const leapYearRequest = {
+    ...validRequest,
+    startDate: "2024-02-29",
+    endDate: "2024-03-01",
+    comparisonStartDate: "2024-02-28",
+    comparisonEndDate: "2024-02-29",
+  };
+  assert.deepEqual(validateSearchConsoleReportRequest(leapYearRequest, now), leapYearRequest);
   for (const url of [
     "http://cupcal.af-software.app/",
     "https://example.com/",
@@ -459,6 +467,83 @@ test("filters visible search terms separately for each selected CupCal page", as
     comparisonPeriod
       ? startDate === validRequest.comparisonStartDate && endDate === validRequest.comparisonEndDate
       : startDate === validRequest.startDate && endDate === validRequest.endDate));
+});
+
+test("sendet identische, überlappende, jahresübergreifende und Schalttag-Zeiträume unverändert an Google", async () => {
+  const observedRequests = [];
+  const client = createSearchConsoleClient({
+    env: serviceAccountEnv(),
+    now: () => now.getTime(),
+    fetchImpl: async (input, init = {}) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        return Response.json({ access_token: "mock-access-token", expires_in: 3600 });
+      }
+      if (url.endsWith("/urlInspection/index:inspect")) {
+        return Response.json({ inspectionResult: { indexStatusResult: {} } });
+      }
+
+      const body = JSON.parse(String(init.body));
+      observedRequests.push({
+        dimension: body.dimensions[0],
+        startDate: body.startDate,
+        endDate: body.endDate,
+      });
+      return Response.json({ rows: [] });
+    },
+  });
+  const scenarios = [
+    {
+      name: "identical leap-day periods",
+      startDate: "2024-02-29",
+      endDate: "2024-03-01",
+      comparisonStartDate: "2024-02-29",
+      comparisonEndDate: "2024-03-01",
+    },
+    {
+      name: "overlapping periods across a year boundary",
+      startDate: "2024-12-30",
+      endDate: "2025-01-02",
+      comparisonStartDate: "2024-12-31",
+      comparisonEndDate: "2025-01-03",
+    },
+  ];
+  const compareRequests = (left, right) =>
+    JSON.stringify(left).localeCompare(JSON.stringify(right));
+
+  for (const scenario of scenarios) {
+    const request = {
+      ...validRequest,
+      urls: [validRequest.urls[0]],
+      startDate: scenario.startDate,
+      endDate: scenario.endDate,
+      comparisonStartDate: scenario.comparisonStartDate,
+      comparisonEndDate: scenario.comparisonEndDate,
+    };
+    assert.deepEqual(validateSearchConsoleReportRequest(request, now), request, scenario.name);
+    observedRequests.length = 0;
+    await client.getReport(request);
+
+    const currentPeriod = { startDate: scenario.startDate, endDate: scenario.endDate };
+    const comparisonPeriod = {
+      startDate: scenario.comparisonStartDate,
+      endDate: scenario.comparisonEndDate,
+    };
+    const expectedRequests = [
+      { dimension: "page", ...currentPeriod },
+      { dimension: "query", ...currentPeriod },
+      { dimension: "query", ...comparisonPeriod },
+      { dimension: "country", ...currentPeriod },
+      { dimension: "country", ...comparisonPeriod },
+      { dimension: "device", ...currentPeriod },
+      { dimension: "device", ...comparisonPeriod },
+    ];
+    assert.deepEqual(
+      observedRequests.sort(compareRequests),
+      expectedRequests.sort(compareRequests),
+      scenario.name,
+    );
+  }
 });
 
 test("validates the comparison period independently", () => {
