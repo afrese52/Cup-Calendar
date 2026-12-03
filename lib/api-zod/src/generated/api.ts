@@ -335,6 +335,10 @@ export const GetSearchConsoleReportResponse = zod.object({
   "comparisonPosition": zod.number().nullable(),
   "status": zod.enum(['both', 'new', 'not_visible'])
 })).describe('Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen.'),
+  "queryLimitReached": zod.object({
+  "current": zod.boolean(),
+  "comparison": zod.boolean()
+}).describe('Gibt an, ob Google die Grenze von 100 gelieferten Suchbegriffen je Zeitraum erreicht hat.'),
   "countries": zod.array(zod.object({
   "country": zod.string().describe('ISO-3166-1 alpha-3 country code'),
   "clicks": zod.number(),

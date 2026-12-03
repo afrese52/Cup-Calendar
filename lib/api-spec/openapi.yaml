@@ -894,6 +894,13 @@ components:
           description: Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen.
           items:
             $ref: "#/components/schemas/SearchConsoleQueryComparison"
+        queryLimitReached:
+          type: object
+          description: Gibt an, ob Google die Grenze von 100 gelieferten Suchbegriffen je Zeitraum erreicht hat.
+          properties:
+            current: { type: boolean }
+            comparison: { type: boolean }
+          required: [current, comparison]
         countries:
           type: array
           description: Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet.
@@ -914,7 +921,7 @@ components:
           description: Device metrics for the current and comparison periods; missing rows have null metrics.
           items:
             $ref: "#/components/schemas/SearchConsoleDeviceComparison"
-      required: [url, indexing, performance, queries, queryComparisons, countries, countryComparisons, devices, deviceComparisons]
+      required: [url, indexing, performance, queries, queryComparisons, queryLimitReached, countries, countryComparisons, devices, deviceComparisons]
     SearchConsoleReportResponse:
       type: object
       properties:

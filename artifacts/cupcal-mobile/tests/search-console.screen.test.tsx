@@ -161,6 +161,7 @@ async function renderCanonicalReport(
         deviceComparisons: [],
         queries: [],
         queryComparisons: [],
+        queryLimitReached: { current: false, comparison: false },
       }],
     }));
   const view = await renderScreen();
@@ -291,6 +292,7 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
             status: 'new',
           },
         ],
+        queryLimitReached: { current: true, comparison: true },
       }],
     }));
 
@@ -349,6 +351,8 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(await view.findByText('Vergleich: 3 Klicks · 50 Impressionen')).toBeTruthy();
   expect(await view.findByText('Neu')).toBeTruthy();
   expect(view.getByText(/anonymisierte Suchanfragen möglicherweise aus/)).toBeTruthy();
+  expect(view.getByTestId('query-limit-warning-current').props.children).toMatch(/aktuellen Zeitraum/);
+  expect(view.getByTestId('query-limit-warning-comparison').props.children).toMatch(/Vergleichszeitraum/);
   expect(view.getByText(/Positionen im CSV nutzen den Punkt/)).toBeTruthy();
   await waitFor(() => {
     const reportCall = mockFetch.mock.calls[1];
@@ -482,6 +486,7 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
           comparisonPosition: 5.2,
           status: 'both',
         }],
+        queryLimitReached: { current: false, comparison: false },
       }],
     }));
 
@@ -547,6 +552,7 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
         comparisonPosition: null,
         status: 'new',
       }],
+      queryLimitReached: { current: false, comparison: false },
     }],
   });
 
@@ -624,6 +630,7 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       comparisonPosition: null,
       status: 'new',
     }],
+    queryLimitReached: { current: false, comparison: false },
     countries: [],
     countryComparisons: [],
     devices: [],
@@ -906,6 +913,7 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
         deviceComparisons: [],
         queries: [],
         queryComparisons: [],
+        queryLimitReached: { current: false, comparison: false },
       }],
     }));
 

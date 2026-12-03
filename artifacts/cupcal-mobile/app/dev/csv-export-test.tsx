@@ -38,6 +38,7 @@ const reportItem = {
     comparisonPosition: null,
     status: 'new',
   }],
+  queryLimitReached: { current: false, comparison: false },
   countries: [],
   countryComparisons: [],
   devices: [],

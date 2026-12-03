@@ -625,6 +625,14 @@ export type SearchConsoleReportItemPerformance = {
   position: number | null;
 };
 
+/**
+ * Gibt an, ob Google die Grenze von 100 gelieferten Suchbegriffen je Zeitraum erreicht hat.
+ */
+export type SearchConsoleReportItemQueryLimitReached = {
+  current: boolean;
+  comparison: boolean;
+};
+
 export interface SearchConsoleReportItem {
   url: string;
   indexing: SearchConsoleReportItemIndexing;
@@ -633,6 +641,8 @@ export interface SearchConsoleReportItem {
   queries: SearchConsoleQuery[];
   /** Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen. */
   queryComparisons: SearchConsoleQueryComparison[];
+  /** Gibt an, ob Google die Grenze von 100 gelieferten Suchbegriffen je Zeitraum erreicht hat. */
+  queryLimitReached: SearchConsoleReportItemQueryLimitReached;
   /** Suchleistung nach ISO-Ländercode; leer, wenn Google keine Länderzeilen meldet. */
   countries: SearchConsoleCountry[];
   /** Country metrics for the current and comparison periods; missing rows have null metrics. */
