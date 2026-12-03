@@ -37,7 +37,7 @@ function getStoreStatus(links: ConfirmedStoreLinks) {
   return {
     android: links.android
       ? 'Android bei Google Play verfügbar'
-      : 'Android noch nicht verfügbar',
+      : 'Android geplant am 30.12.2026',
     ios: links.ios
       ? 'iOS im App Store verfügbar'
       : 'iOS noch nicht verfügbar',
@@ -52,7 +52,7 @@ function getDownloadEnding(availablePlatforms: number) {
   if (availablePlatforms === 1) {
     return 'Der bestätigte Download-Link führt zum offiziellen Store.';
   }
-  return 'Offizielle Download-Links folgen nach Betreiberfreigabe.';
+  return 'Offizielle App-Downloads folgen nach Freigabe.';
 }
 
 export function createStoreSearchMetadata(links: ConfirmedStoreLinks) {
@@ -62,7 +62,7 @@ export function createStoreSearchMetadata(links: ConfirmedStoreLinks) {
     ? 'Beide Links führen direkt zum Download.'
     : status.count === 1
       ? 'Der bestätigte Link führt zum Store.'
-      : 'Offizielle Links folgen nach Freigabe.';
+      : 'Offizielle Store-Links folgen nach Freigabe.';
 
   return {
     homePageDescription:
@@ -157,7 +157,7 @@ export const seoTopicPages: SeoTopicPage[] = [
         paragraphs: [
           confirmedStoreLinks.android
             ? 'Die Android-App ist jetzt im offiziellen Google Play Store verfügbar.'
-            : 'Die Android-App ist noch nicht im Google Play Store verfügbar; der offizielle Download-Link wird nach Freigabe ergänzt.',
+            : 'Die Android-App ist noch nicht im Google Play Store verfügbar; der Start ist für den 30. Dezember 2026 geplant. Der offizielle Download-Link wird nach Freigabe ergänzt.',
           confirmedStoreLinks.ios
             ? 'Die iOS-App ist jetzt im offiziellen App Store verfügbar.'
             : 'Die iOS-App ist noch nicht im App Store verfügbar; ein Veröffentlichungstermin steht noch nicht fest.',

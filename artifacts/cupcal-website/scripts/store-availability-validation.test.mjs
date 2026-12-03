@@ -8,13 +8,13 @@ import {
 
 test('erkennt aktuelle geplante Android- und offene iOS-Formulierungen', () => {
   assert.doesNotThrow(() => assertPlatformAvailability(
-    'Android-Start am 30. November 2026 geplant; iOS-Termin offen.',
+    'Android-Start am 30. Dezember 2026 geplant; iOS-Termin offen.',
     'android',
     false,
     'Meta-Beschreibung',
   ));
   assert.doesNotThrow(() => assertPlatformAvailability(
-    'Android-Start am 30. November 2026 geplant; iOS-Termin offen.',
+    'Android-Start am 30. Dezember 2026 geplant; iOS-Termin offen.',
     'ios',
     false,
     'Meta-Beschreibung',

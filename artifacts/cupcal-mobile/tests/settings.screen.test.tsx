@@ -2301,6 +2301,67 @@ test('entfernt eine erfolgreiche Wiederherstellungsmeldung beim Zurückwechseln 
 });
 
 test.each([
+  ['iOS', 'ios', 'Fehler', { error: new Error('Email rate limit exceeded') }],
+  ['iOS', 'ios', 'Erfolg', { error: null }],
+  ['Android', 'android', 'Fehler', { error: new Error('Email rate limit exceeded') }],
+  ['Android', 'android', 'Erfolg', { error: null }],
+] as const)(
+  'setzt auf %s nach dem Passwortlink-Routenwechsel den Fokus zurück zur Anmeldung',
+  async (platformName, platform, _resultName, result) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    auth.resetPasswordForEmail.mockResolvedValue(result);
+    mockRouteParams.authMode = 'forgot-password';
+
+    try {
+      const view = await openSettings();
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      if (result.error) {
+        expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+      } else {
+        expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+      }
+
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+      mockRouteParams.authMode = 'sign-in';
+      await view.rerender(<SettingsScreen />);
+
+      await waitFor(() => {
+        expect(view.getByTestId('account-session-status').props).toMatchObject({
+          accessible: true,
+          accessibilityRole: 'header',
+          children: 'Bei CupCal anmelden',
+          testID: 'account-session-status',
+          accessibilityLiveRegion: platform === 'android' ? 'polite' : 'none',
+        });
+        expect(view.queryByTestId('auth-error-message')).toBeNull();
+        expect(view.queryByTestId('auth-success-message')).toBeNull();
+        expect(announceForAccessibility).not.toHaveBeenCalled();
+      });
+
+      if (platform === 'ios') {
+        await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
+        const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+        expect(focusEvent).toBe('focus');
+        expect((focusTarget as { props?: { testID?: string; children?: string; accessibilityRole?: string } })
+          .props).toMatchObject({
+          testID: 'account-session-status',
+          children: 'Bei CupCal anmelden',
+          accessibilityRole: 'header',
+        });
+      } else {
+        expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      }
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each([
   ['Fehlermeldung', { error: new Error('Email rate limit exceeded') }],
   ['Erfolgsmeldung', { error: null }],
 ] as const)(
