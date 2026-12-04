@@ -247,7 +247,7 @@ h1, h2, h3, p { margin-top: 0; }
 .legal-footer-links a { color: #9ca7b4; font-size: 10px; text-decoration: none; }
 .legal-footer-links a:hover { color: #d5f536; }
 .legal-article { max-width: 900px; padding-top: 56px; padding-bottom: 82px; }
-.legal-article h1 { margin: 16px 0 15px; font: 800 clamp(42px, 6vw, 68px)/1.05 var(--app-font-heading); text-transform: uppercase; }
+.legal-article h1 { margin: 16px 0 15px; font: 800 clamp(42px, 6vw, 68px)/1.05 var(--app-font-heading); text-transform: uppercase; overflow-wrap: anywhere; }
 .legal-lead { max-width: 760px; color: #aab3bf; font-size: 17px; line-height: 1.75; }
 .legal-updated { color: #84909e; font-size: 12px; }
 .legal-section { margin-top: 22px; padding: 24px 26px; border: 1px solid #283440; border-radius: 14px; background: #111821; }

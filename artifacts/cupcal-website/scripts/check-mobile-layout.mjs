@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createStaticServer } from '../server/serve.js';
 import { seoTopicPages } from '../src/content/seo-pages.ts';
+import { deletionConfirmationPage, legalPages } from '../src/content/legal-pages.ts';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(projectRoot, 'dist/public');
@@ -863,6 +864,331 @@ async function inspectPage(send, route, {
   return result;
 }
 
+async function inspectLegalPageAt320(send, page, viewport) {
+  assert.equal(viewport.width, 320, 'Rechteseiten müssen bei 320 CSS-Pixeln geprüft werden.');
+  await send('Runtime.evaluate', {
+    expression: "document.documentElement.style.scrollBehavior = 'auto'",
+  });
+  if (page.path === deletionConfirmationPage.path) {
+    const confirmationState = await send('Runtime.evaluate', {
+      expression: `new Promise((resolve) => {
+        const findLink = () => Boolean(document.querySelector('.legal-confirmation a[href]'));
+        if (findLink()) {
+          resolve(true);
+          return;
+        }
+        const observer = new MutationObserver(() => {
+          if (!findLink()) return;
+          observer.disconnect();
+          resolve(true);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(findLink());
+        }, 5000);
+      })`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    assert.equal(
+      confirmationState.result?.value,
+      true,
+      `${page.path} · ${viewport.label}: Der neutrale Bestätigungszustand wurde nicht fertig gerendert.`,
+    );
+  }
+
+  const baselineResponse = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const visible = (element) => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' &&
+          Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0;
+      };
+      const focusSelector = [
+        '.legal-shell a[href]',
+        '.legal-shell button:not([disabled])',
+        '.legal-shell input:not([disabled]):not([type="hidden"])',
+        '.legal-shell select:not([disabled])',
+        '.legal-shell textarea:not([disabled])',
+      ].join(', ');
+      const focusTargets = Array.from(document.querySelectorAll(focusSelector))
+        .filter((element) => visible(element) && element.tabIndex >= 0)
+        .map((element, index) => {
+          element.setAttribute('data-legal-layout-focus-index', String(index));
+          const label = element.labels?.length
+            ? Array.from(element.labels).map((item) => item.innerText).join(' ')
+            : element.getAttribute('aria-label') || element.innerText || element.textContent || '';
+          return {
+            index,
+            tag: element.tagName.toLowerCase(),
+            type: element.type || '',
+            name: label.replace(/\\s+/g, ' ').trim(),
+            href: element.getAttribute('href'),
+            required: Boolean(element.required),
+          };
+        });
+
+      const clippedText = [];
+      const walker = document.createTreeWalker(document.querySelector('.legal-shell'), NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const textNode = walker.currentNode;
+        const text = textNode.textContent.trim();
+        const parent = textNode.parentElement;
+        if (!text || !parent || parent.closest('script, style, noscript, svg') || !visible(parent)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        for (const rect of range.getClientRects()) {
+          let clipped = rect.left < -1 || rect.right > innerWidth + 1;
+          let ancestor = parent;
+          while (!clipped && ancestor) {
+            const style = getComputedStyle(ancestor);
+            const bounds = ancestor.getBoundingClientRect();
+            if (
+              ['hidden', 'clip'].includes(style.overflowX) &&
+              (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)
+            ) clipped = true;
+            if (
+              ['hidden', 'clip'].includes(style.overflowY) &&
+              (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1)
+            ) clipped = true;
+            ancestor = ancestor.parentElement;
+          }
+          if (clipped) clippedText.push(text.slice(0, 70));
+        }
+      }
+      const clippedContainers = Array.from(document.querySelectorAll('.legal-shell *'))
+        .filter((element) => {
+          const style = getComputedStyle(element);
+          return (
+            (['hidden', 'clip'].includes(style.overflowX) && element.scrollWidth > element.clientWidth + 1) ||
+            (['hidden', 'clip'].includes(style.overflowY) && element.scrollHeight > element.clientHeight + 1)
+          );
+        })
+        .map((element) => element.className?.toString() || element.tagName.toLowerCase());
+      const offscreenElements = Array.from(document.querySelectorAll(
+        '.legal-shell h1, .legal-shell h2, .legal-shell p, .legal-shell li, ' +
+        '.legal-shell a[href], .legal-shell button, .legal-shell input, .legal-shell label',
+      ))
+        .filter(visible)
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.left < -1 || rect.right > innerWidth + 1;
+        })
+        .map((element) => (element.innerText || element.textContent || element.getAttribute('aria-label') || '')
+          .replace(/\\s+/g, ' ').trim().slice(0, 70));
+      const inputs = Array.from(document.querySelectorAll('.deletion-form input'))
+        .map((input) => ({
+          type: input.type,
+          required: input.required,
+          hasLabel: Boolean(input.labels?.length),
+          visible: visible(input),
+          insideViewportX: (() => {
+            const rect = input.getBoundingClientRect();
+            return rect.left >= -1 && rect.right <= innerWidth + 1;
+          })(),
+          contentFits: input.scrollWidth <= input.clientWidth + 1,
+        }));
+
+      return {
+        viewportWidth: document.documentElement.clientWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        mainWidth: document.querySelector('#main-content')?.scrollWidth ?? 0,
+        h1Count: document.querySelectorAll('.legal-shell #main-content h1').length,
+        visibleH1: visible(document.querySelector('.legal-shell #main-content h1')),
+        formCount: document.querySelectorAll('.deletion-form').length,
+        inputs,
+        submitButtons: Array.from(document.querySelectorAll('.deletion-form button[type="submit"]'))
+          .map((button) => ({
+            visible: visible(button),
+            insideViewportX: (() => {
+              const rect = button.getBoundingClientRect();
+              return rect.left >= -1 && rect.right <= innerWidth + 1;
+            })(),
+            contentFits: button.scrollWidth <= button.clientWidth + 1,
+          })),
+        legalNavLinks: document.querySelectorAll('nav[aria-label="Rechtliche Informationen"] a[href]').length,
+        confirmation: (() => {
+          const section = document.querySelector('.legal-confirmation');
+          return {
+            present: Boolean(section),
+            visible: Boolean(section && visible(section)),
+            hasAccessibleStatus: Boolean(section?.getAttribute('role') || section?.getAttribute('aria-live')),
+            hasActionLink: Boolean(section?.querySelector('a[href]')),
+          };
+        })(),
+        focusTargets,
+        clippedText,
+        clippedContainers,
+        offscreenElements,
+      };
+    })()`,
+    returnByValue: true,
+  });
+  if (!baselineResponse.result?.value) {
+    throw new Error(
+      baselineResponse.exceptionDetails?.exception?.description ??
+        baselineResponse.exceptionDetails?.text ??
+        `${page.path} · ${viewport.label}: Rechteseitenlayout konnte nicht ausgewertet werden.`,
+    );
+  }
+  const baseline = baselineResponse.result.value;
+  const context = `${page.path} · ${viewport.label}`;
+  assert.equal(baseline.viewportWidth, 320, `${context}: Viewportbreite ist nicht 320 CSS-Pixel.`);
+  assert.ok(baseline.documentWidth <= 321, `${context}: Dokument ist ${baseline.documentWidth}px breit und erzeugt horizontalen Überlauf.`);
+  assert.ok(baseline.mainWidth <= 321, `${context}: Hauptinhalt ragt horizontal über den Viewport.`);
+  assert.equal(baseline.h1Count, 1, `${context}: Erwartet wurde genau eine H1.`);
+  assert.equal(baseline.visibleH1, true, `${context}: Seitenüberschrift fehlt oder ist unsichtbar.`);
+  assert.equal(baseline.clippedText.length, 0, `${context}: Text wird abgeschnitten: ${baseline.clippedText.join(' · ')}.`);
+  assert.equal(
+    baseline.clippedContainers.length,
+    0,
+    `${context}: Text oder Bedienelemente werden durch Container abgeschnitten: ${baseline.clippedContainers.join(', ')}.`,
+  );
+  assert.equal(
+    baseline.offscreenElements.length,
+    0,
+    `${context}: Inhalte oder Bedienelemente ragen seitlich aus dem Viewport: ${baseline.offscreenElements.join(' · ')}.`,
+  );
+  assert.ok(baseline.focusTargets.length > 0, `${context}: Keine Tastaturziele für Rechtstexte gefunden.`);
+
+  if (page.path === '/datenschutz/') {
+    assert.equal(baseline.formCount, 0, `${context}: Datenschutzhinweise dürfen kein Kontolöschformular enthalten.`);
+    assert.ok(baseline.legalNavLinks >= 2, `${context}: Rechtliche Seitennavigation fehlt.`);
+  } else if (page.path === '/konto-loeschen/') {
+    assert.equal(baseline.formCount, 1, `${context}: Kontolöschformular fehlt oder ist doppelt vorhanden.`);
+    assert.deepEqual(
+      baseline.inputs.map(({ type }) => type),
+      ['email', 'password'],
+      `${context}: Das Formular muss E-Mail und Passwort anbieten.`,
+    );
+    assert.ok(
+      baseline.inputs.every((input) => input.required && input.hasLabel && input.visible &&
+        input.insideViewportX && input.contentFits),
+      `${context}: Ein Formularfeld ist unbeschriftet, unsichtbar, abgeschnitten oder nicht erforderlich.`,
+    );
+    assert.equal(baseline.submitButtons.length, 1, `${context}: Absendeaktion des Formulars fehlt oder ist doppelt vorhanden.`);
+    assert.ok(
+      baseline.submitButtons[0].visible && baseline.submitButtons[0].insideViewportX &&
+        baseline.submitButtons[0].contentFits,
+      `${context}: Absendeaktion ist unsichtbar oder abgeschnitten.`,
+    );
+  } else {
+    assert.equal(page.path, deletionConfirmationPage.path, `${context}: Unerwartete Rechteseite.`);
+    assert.equal(baseline.formCount, 0, `${context}: Die Bestätigungsseite darf kein neues Löschformular anzeigen.`);
+    assert.ok(
+      baseline.confirmation.present && baseline.confirmation.visible &&
+        baseline.confirmation.hasAccessibleStatus && baseline.confirmation.hasActionLink,
+      `${context}: Statusmeldung oder sichere Rückkehraktion fehlt.`,
+    );
+  }
+
+  const focusedTargets = new Map();
+  for (let index = 0; index < baseline.focusTargets.length + 8 &&
+    focusedTargets.size < baseline.focusTargets.length; index += 1) {
+    await pressTab(send);
+    await waitForFocusUpdate(send);
+    const focusResponse = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const element = document.activeElement;
+        const index = element?.getAttribute('data-legal-layout-focus-index');
+        if (index === null || index === undefined) return null;
+        element.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        const outlineWidth = Number.parseFloat(style.outlineWidth) || 0;
+        const outlineOffset = Number.parseFloat(style.outlineOffset) || 0;
+        const ringExtent = outlineWidth + Math.max(0, outlineOffset);
+        const ring = {
+          left: rect.left - ringExtent,
+          right: rect.right + ringExtent,
+          top: rect.top - ringExtent,
+          bottom: rect.bottom + ringExtent,
+        };
+        const clippedBy = [];
+        for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          const bounds = ancestor.getBoundingClientRect();
+          if (
+            ['hidden', 'clip'].includes(ancestorStyle.overflowX) &&
+            (ring.left < bounds.left - 1 || ring.right > bounds.right + 1)
+          ) clippedBy.push(ancestor.className?.toString() || ancestor.tagName.toLowerCase());
+          if (
+            ['hidden', 'clip'].includes(ancestorStyle.overflowY) &&
+            (ring.top < bounds.top - 1 || ring.bottom > bounds.bottom + 1)
+          ) clippedBy.push(ancestor.className?.toString() || ancestor.tagName.toLowerCase());
+        }
+        const label = element.labels?.length
+          ? Array.from(element.labels).map((item) => item.innerText).join(' ')
+          : element.getAttribute('aria-label') || element.innerText || element.textContent || '';
+        return {
+          index: Number(index),
+          label: label.replace(/\\s+/g, ' ').trim(),
+          href: element.getAttribute('href'),
+          id: element.id,
+          scrollY,
+          visible: style.display !== 'none' && style.visibility !== 'hidden' &&
+            Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
+          focusVisible: element.matches(':focus-visible'),
+          outlineVisible: style.outlineStyle === 'solid' && outlineWidth >= 3 &&
+            style.outlineColor !== 'transparent',
+          ringInsideViewport: ring.left >= -1 && ring.right <= innerWidth + 1 &&
+            ring.top >= -1 && ring.bottom <= innerHeight + 1,
+          ring,
+          viewport: { width: innerWidth, height: innerHeight },
+          clippedBy,
+          contentFits: element.scrollWidth <= element.clientWidth + 1 &&
+            element.scrollHeight <= element.clientHeight + 1,
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: document.documentElement.clientWidth,
+        };
+      })()`,
+      returnByValue: true,
+    });
+    if (!focusResponse.result) {
+      throw new Error(
+        focusResponse.exceptionDetails?.exception?.description ??
+          `${context}: Tastaturfokus konnte nicht ausgewertet werden.`,
+      );
+    }
+    const focused = focusResponse.result.value;
+    if (focused) focusedTargets.set(focused.index, focused);
+  }
+
+  assert.equal(
+    focusedTargets.size,
+    baseline.focusTargets.length,
+    `${context}: Nur ${focusedTargets.size} von ${baseline.focusTargets.length} Rechteseiten-Zielen wurden per Tab erreicht.`,
+  );
+  for (const target of baseline.focusTargets) {
+    const focused = focusedTargets.get(target.index);
+    const label = focused.label || target.name || target.href || `${target.tag} ${target.type}`.trim();
+    assert.ok(
+      focused.visible && focused.focusVisible && focused.outlineVisible,
+      `${context}: Tastaturziel „${label}“ ist nicht sichtbar fokussierbar.`,
+    );
+    assert.ok(
+      focused.ringInsideViewport && focused.clippedBy.length === 0,
+      `${context}: Fokusrahmen für „${label}“ liegt außerhalb des Viewports oder wird abgeschnitten: ` +
+        `${JSON.stringify({ href: focused.href, id: focused.id, scrollY: focused.scrollY, ringInsideViewport: focused.ringInsideViewport, ring: focused.ring, viewport: focused.viewport, clippedBy: focused.clippedBy })}.`,
+    );
+    assert.ok(
+      focused.contentFits,
+      `${context}: Inhalt des Tastaturziels „${label}“ wird abgeschnitten.`,
+    );
+    assert.ok(
+      focused.documentWidth <= focused.viewportWidth + 1,
+      `${context}: Tastaturfokus auf „${label}“ erzeugt horizontalen Überlauf.`,
+    );
+  }
+  return {
+    focused: focusedTargets.size,
+    formFields: baseline.inputs.length,
+    links: baseline.focusTargets.filter((target) => target.tag === 'a').length,
+  };
+}
+
 async function inspectForcedColors(send) {
   await send('Emulation.setEmulatedMedia', {
     features: [{ name: 'forced-colors', value: 'active' }],
@@ -1697,6 +2023,24 @@ async function run() {
       assertForcedColors(page, forcedColorsResult);
       await devTools.send('Emulation.setEmulatedMedia', { features: [] });
       console.log(`${page.path} · Windows-Kontrastmodus: Links, Beschriftungen und Fokus sichtbar.`);
+    }
+    const legalTestPages = [...legalPages, deletionConfirmationPage];
+    const legalViewport = {
+      label: '400 % Browserzoom (320 CSS-Pixel, fest emuliert)',
+      width: 320,
+      height: 844,
+      mobile: true,
+    };
+    for (const page of legalTestPages) {
+      await configureViewport(devTools.send, legalViewport);
+      await devTools.navigate(new URL(page.path, baseUrl).href);
+      await waitForPage(devTools.send);
+      const result = await inspectLegalPageAt320(devTools.send, page, legalViewport);
+      console.log(
+        `${page.path} · ${legalViewport.label}: Text, Links und Bedienelemente ohne ` +
+          `horizontalen Überlauf oder Abschneiden; ${result.focused} Tab-Ziele sichtbar fokussierbar` +
+          (result.formFields > 0 ? `; ${result.formFields} Formularfelder geprüft.` : '.'),
+      );
     }
     const homepage = { path: '/', title: 'Startseite' };
     for (const viewport of [
