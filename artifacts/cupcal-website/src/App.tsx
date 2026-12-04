@@ -10,6 +10,8 @@ import {
 } from './lib/analytics';
 import {
   ANDROID_PLANNED_STATUS,
+  EPIC_FAN_CONTENT_DISCLAIMER,
+  HOME_PAGE_H1,
   confirmedStoreLinks,
   getOfficialStoreUrl,
   normalizeWebsitePath,
@@ -21,6 +23,7 @@ import { LegalPageView } from './pages/legal-pages';
 
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
 const appLogo = `${import.meta.env.BASE_URL}cupcal-app-logo.webp`;
+const [homeH1Lead, homeH1Focus] = HOME_PAGE_H1.split(' für ');
 
 interface AppProps {
   pathname?: string;
@@ -141,10 +144,11 @@ function App({ pathname }: AppProps = {}) {
         <div className="hero-grid">
           <div>
             <div className="eyebrow">Für deinen nächsten Drop</div>
-            <h1>Dein <span>CupCal-<br className="mobile-h1-break" />Turnier<wbr />kalender.</span><br />Schon im Blick.</h1>
+            <h1>{homeH1Lead} für <span>{homeH1Focus}</span></h1>
             <p className="hero-copy">
-              Finde mit CupCal Turniere, Ligen, Qualifikationen und Trainingsrunden.
-              Filtere Termine und speichere deine Favoriten, damit du kommende Starts schnell im Blick hast.
+              CupCal bündelt Turniere, Ligen, Qualifikationen und Trainingsrunden in einem Kalender.
+              Filtere nach Wettbewerb und merke dir Favoriten. Die Kalenderansicht zeigt derzeit
+              Beispieldaten; Live-Turniertermine sind noch nicht angebunden.
             </p>
             <div className="hero-actions">
               <a
@@ -233,7 +237,7 @@ function App({ pathname }: AppProps = {}) {
         data-analytics-section="faq"
       >
         <div className="section-label">Fragen zu CupCal</div>
-        <h2 className="section-title" id="faq-title">CupCal kurz erklärt.</h2>
+        <h2 className="section-title" id="faq-title">Fortnite-Termine filtern und Favoriten merken.</h2>
         <div className="faq-grid">
           <article className="faq-card">
             <h3>Was ist CupCal?</h3>
@@ -455,7 +459,7 @@ function App({ pathname }: AppProps = {}) {
             <a href="/datenschutz/" data-testid="link-footer-datenschutz">Datenschutzerklärung</a>
             <a href="/konto-loeschen/" data-testid="link-footer-konto-loeschen">Konto löschen</a>
           </nav>
-          <div className="footer-note">Community-Projekt · Keine offizielle Verbindung zu Epic Games</div>
+        <div className="footer-note">{EPIC_FAN_CONTENT_DISCLAIMER}</div>
         </div>
       </footer>
     </div>

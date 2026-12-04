@@ -1,6 +1,10 @@
 import { ArrowRight, CalendarDays, Clock3, Download, Filter } from 'lucide-react';
 import { trackEvent, trackStoreOpenClick, trackTopicNavigationClick } from '../lib/analytics';
-import { seoTopicPages, type SeoTopicPage } from '../content/seo-pages';
+import {
+  EPIC_FAN_CONTENT_DISCLAIMER,
+  seoTopicPages,
+  type SeoTopicPage,
+} from '../content/seo-pages';
 
 const websiteLogo = `${import.meta.env.BASE_URL}cupcal-website-logo-transparent.webp`;
 
@@ -181,7 +185,7 @@ export function SeoTopicPageView({ page, androidStoreUrl, iosStoreUrl }: SeoTopi
             <a href="/datenschutz/">Datenschutzerklärung</a>
             <a href="/konto-loeschen/">Konto löschen</a>
           </nav>
-          <div className="footer-note">Community-Projekt · Keine offizielle Verbindung zu Epic Games</div>
+          <div className="footer-note">{EPIC_FAN_CONTENT_DISCLAIMER}</div>
         </div>
       </footer>
     </div>

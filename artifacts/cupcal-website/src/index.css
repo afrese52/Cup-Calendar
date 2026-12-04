@@ -223,7 +223,8 @@ h1, h2, h3, p { margin-top: 0; }
 .disclaimer { color: #64707e; font: 9px var(--app-font-mono); margin-top: 25px; }
 .footer { border-top: 1px solid #252e38; padding: 25px 0; }
 .footer-inner { display: flex; justify-content: space-between; align-items: center; gap: 22px; }
-.footer-copy { color: #727e8b; font-size: 10px; }.footer-note { color: #596573; font: 8px var(--app-font-mono); text-transform: uppercase; letter-spacing: .08em; text-align: right; }
+.footer-copy { color: #727e8b; font-size: 10px; }
+.footer-note { color: #7f8996; font-size: 10px; line-height: 1.5; text-align: right; max-width: 58ch; }
 .topic-directory { padding-block: 84px; border-top: 1px solid #252e38; }
 .topic-directory > .section-intro { margin-bottom: 26px; }
 .topic-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 14px; }
