@@ -306,6 +306,125 @@ function assertLayout(browserName, route, viewport, result) {
   );
 }
 
+async function inspectKeyboardFocus(page, browserName, route, viewport) {
+  const targetSelector = route.path === '/'
+    ? '.home-topbar .brand, .home-topbar .nav-links a[href], .home-topbar .nav-cta[href], ' +
+      '.hero-actions a[href]'
+    : '.topic-shell .brand, nav[aria-label="CupCal-Themen"] a[href], .topic-shell .nav-cta[href], ' +
+      'nav[aria-label="Brotkrumennavigation"] a[href], .topic-store-ctas a[href]';
+  const targets = await page.evaluate((selector) => {
+    document.documentElement.style.scrollBehavior = 'auto';
+    const visible = (element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return style.display !== 'none'
+        && style.visibility !== 'hidden'
+        && Number(style.opacity) > 0
+        && rect.width > 0
+        && rect.height > 0
+        && element.tabIndex >= 0;
+    };
+    return Array.from(document.querySelectorAll(selector))
+      .filter(visible)
+      .map((element, index) => {
+        element.setAttribute('data-cross-browser-focus-index', String(index));
+        return {
+          index,
+          name: (element.getAttribute('aria-label') || element.innerText || element.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        };
+      });
+  }, targetSelector);
+  assert.ok(
+    targets.length > 0,
+    `${browserName} · ${route.path} · ${viewport.label}: Keine Navigation oder Aktion für den Fokus-Test gefunden.`,
+  );
+
+  const focusedTargets = new Map();
+  for (let pressCount = 0; pressCount < 100 && focusedTargets.size < targets.length; pressCount += 1) {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(60);
+    const target = await page.evaluate(() => {
+      const element = document.activeElement;
+      const index = element?.getAttribute('data-cross-browser-focus-index');
+      if (index === null || index === undefined) return null;
+
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const outlineWidth = Number.parseFloat(style.outlineWidth) || 0;
+      const outlineOffset = Number.parseFloat(style.outlineOffset) || 0;
+      const ringExtent = outlineWidth + Math.max(0, outlineOffset);
+      const ring = {
+        left: rect.left - ringExtent,
+        right: rect.right + ringExtent,
+        top: rect.top - ringExtent,
+        bottom: rect.bottom + ringExtent,
+      };
+      const clippedBy = [];
+      for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        const ancestorStyle = getComputedStyle(ancestor);
+        const ancestorRect = ancestor.getBoundingClientRect();
+        const clipsX = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowX);
+        const clipsY = ['hidden', 'clip', 'auto', 'scroll'].includes(ancestorStyle.overflowY);
+        if (
+          (clipsX && (ring.left < ancestorRect.left - 1 || ring.right > ancestorRect.right + 1))
+          || (clipsY && (ring.top < ancestorRect.top - 1 || ring.bottom > ancestorRect.bottom + 1))
+        ) {
+          clippedBy.push(ancestor.className?.toString() || ancestor.tagName.toLowerCase());
+        }
+      }
+
+      return {
+        index: Number(index),
+        focusVisible: element.matches(':focus-visible'),
+        outlineVisible: style.outlineStyle === 'solid' && outlineWidth >= 3,
+        ringInsideViewport: ring.left >= -1
+          && ring.right <= innerWidth + 1
+          && ring.top >= -1
+          && ring.bottom <= innerHeight + 1,
+        ring,
+        viewport: { width: innerWidth, height: innerHeight },
+        clippedBy,
+        contentFits: element.scrollWidth <= element.clientWidth + 1
+          && element.scrollHeight <= element.clientHeight + 1,
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: innerWidth,
+      };
+    });
+    if (target) focusedTargets.set(target.index, target);
+  }
+
+  assert.equal(
+    focusedTargets.size,
+    targets.length,
+    `${browserName} · ${route.path} · ${viewport.label}: Nur ${focusedTargets.size} von ` +
+      `${targets.length} Navigations- und Aktionszielen wurden per Tab erreicht.`,
+  );
+  for (const target of targets) {
+    const focused = focusedTargets.get(target.index);
+    const label = target.name || `Ziel ${target.index + 1}`;
+    assert.ok(
+      focused.focusVisible && focused.outlineVisible,
+      `${browserName} · ${route.path} · ${viewport.label}: Fokusrahmen für „${label}“ ist nicht sichtbar.`,
+    );
+    assert.ok(
+      focused.ringInsideViewport && focused.clippedBy.length === 0,
+      `${browserName} · ${route.path} · ${viewport.label}: Fokusrahmen für „${label}“ liegt außerhalb des Bildschirms oder wird abgeschnitten: ` +
+        `${JSON.stringify({ ringInsideViewport: focused.ringInsideViewport, ring: focused.ring, viewport: focused.viewport, clippedBy: focused.clippedBy })}.`,
+    );
+    assert.ok(
+      focused.contentFits,
+      `${browserName} · ${route.path} · ${viewport.label}: Text des fokussierten Ziels „${label}“ wird abgeschnitten.`,
+    );
+    assert.ok(
+      focused.documentWidth <= focused.viewportWidth + 1,
+      `${browserName} · ${route.path} · ${viewport.label}: Tastaturfokus erzeugt horizontalen Seitenüberlauf bei „${label}“.`,
+    );
+  }
+  return targets.length;
+}
+
 async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
   let browser;
   let closeAuxiliary = async () => {};
@@ -350,6 +469,9 @@ async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
             new Promise((resolve) => setTimeout(resolve, 5_000)),
           ]));
           const result = await inspectLayout(page);
+          const keyboardFocusTargets = viewport.width === 320
+            ? await inspectKeyboardFocus(page, browserName, route, viewport)
+            : 0;
           if (blockWebFonts) {
             assert.ok(
               blockedFontRequests > 0,
@@ -367,7 +489,10 @@ async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
             `${browserName} · ${route.path} · ${viewport.label}: „${result.headings[0]?.text}“; ` +
             (blockWebFonts
               ? `Ersatzschriften aktiv; ${blockedFontRequests} Schriftanfragen blockiert.`
-              : `${result.loadedFonts.join(' und ')} geladen.`),
+              : `${result.loadedFonts.join(' und ')} geladen.`) +
+            (keyboardFocusTargets > 0
+              ? ` Tastaturfokus auf ${keyboardFocusTargets} Navigation-/Aktionszielen sichtbar.`
+              : ''),
           );
         } finally {
           await page.close();
