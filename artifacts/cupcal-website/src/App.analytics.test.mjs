@@ -520,6 +520,13 @@ test('Inhaltsereignisse aller CupCal-Themenseiten enthalten Seite und Bereich', 
 test('Startseite verlinkt alle Themenseiten und erfasst Ziel sowie Platzierung', async () => {
   const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
   await renderApp('/');
+  const accessibleNames = [];
+  const topicDirectory = dom.window.document.querySelector('.topic-directory');
+  const topicFooter = dom.window.document.querySelector('.topic-footer-links');
+
+  assert.ok(topicDirectory, 'Der Themenbereich der Startseite muss vorhanden sein');
+  assert.ok(topicFooter, 'Die Themenlinks im Footer müssen vorhanden sein');
+  assert.equal(topicFooter.getAttribute('aria-label'), 'Weitere CupCal-Themen');
 
   for (const page of seoTopicPages) {
     const directoryLink = dom.window.document.querySelector(`[data-testid="link-topic-${page.slug}"]`);
@@ -528,7 +535,17 @@ test('Startseite verlinkt alle Themenseiten und erfasst Ziel sowie Platzierung',
     assert.equal(directoryLink.tagName, 'A', `Themenseite ${page.slug} muss ein echter Link sein`);
     assert.equal(directoryLink.tabIndex, 0, `Themenseite ${page.slug} muss per Tastatur erreichbar sein`);
     assert.ok(directoryLink.textContent.trim(), `Themenseite ${page.slug} braucht sichtbaren Linktext`);
-    assert.ok(directoryLink.getAttribute('aria-label')?.trim(), `Themenseite ${page.slug} braucht einen zugänglichen Namen`);
+    const expectedCardName = `${page.eyebrow}: ${page.h1}`;
+    assert.equal(
+      directoryLink.getAttribute('aria-label'),
+      expectedCardName,
+      `Der Kartenname für ${page.slug} muss Bezeichnung und vollständige Überschrift enthalten`,
+    );
+    assert.ok(
+      directoryLink.textContent.includes(page.h1),
+      `Die vollständige Überschrift für ${page.slug} muss auch sichtbar bleiben`,
+    );
+    accessibleNames.push(expectedCardName);
 
     trackedEvents.length = 0;
     directoryLink.addEventListener('click', (event) => event.preventDefault(), { once: true });
@@ -542,7 +559,12 @@ test('Startseite verlinkt alle Themenseiten und erfasst Ziel sowie Platzierung',
     assert.equal(footerLink.getAttribute('href'), page.path);
     assert.equal(footerLink.tagName, 'A', `Footerlink ${page.slug} muss ein echter Link sein`);
     assert.equal(footerLink.tabIndex, 0, `Footerlink ${page.slug} muss per Tastatur erreichbar sein`);
-    assert.ok(footerLink.textContent.trim(), `Footerlink ${page.slug} braucht sichtbaren Linktext`);
+    assert.equal(
+      footerLink.textContent.trim(),
+      page.eyebrow,
+      `Footerlink ${page.slug} muss einen vollständigen, verständlichen Namen haben`,
+    );
+    accessibleNames.push(footerLink.textContent.trim());
 
     trackedEvents.length = 0;
     footerLink.addEventListener('click', (event) => event.preventDefault(), { once: true });
@@ -551,6 +573,23 @@ test('Startseite verlinkt alle Themenseiten und erfasst Ziel sowie Platzierung',
       ['site_navigation_click', { destination: page.slug, placement: 'footer' }],
     ]);
   }
+
+  assert.deepEqual(
+    [...topicDirectory.querySelectorAll('a')].map((link) => link.getAttribute('href')),
+    seoTopicPages.map((page) => page.path),
+    'Die Startseiten-Themenlinks müssen in der Reihenfolge der Themenziele stehen',
+  );
+  assert.deepEqual(
+    [...topicFooter.querySelectorAll('a')].map((link) => link.getAttribute('href')),
+    seoTopicPages.map((page) => page.path),
+    'Die Footer-Themenlinks müssen in derselben verständlichen Reihenfolge stehen',
+  );
+  assert.ok(accessibleNames.every((name) => name.length > 0), 'Kein Themenlink darf einen leeren Namen haben');
+  assert.equal(
+    new Set(accessibleNames).size,
+    accessibleNames.length,
+    'Alle Themenlinks auf Startseite und im Footer müssen unterscheidbare Namen haben',
+  );
   dom.window.sessionStorage.clear();
 });
 
