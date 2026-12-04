@@ -189,6 +189,7 @@ try {
       confirmedStoreLinks,
       createSoftwareApplicationSchema,
       createStoreSearchMetadata,
+      HOME_PAGE_H1,
       getOfficialStoreUrl,
       homePageDescription,
       SEO_DESCRIPTION_MAX_LENGTH,
@@ -302,7 +303,7 @@ try {
     return { html: pageHtml, renderedLength: renderedApp.length };
   }
 
-  const home = renderPage('/', 'Dein ', null);
+  const home = renderPage('/', HOME_PAGE_H1.split(' für ')[0], null);
   await fs.writeFile(
     path.join(outputRoot, 'index.html'),
     withHomeMetadata(

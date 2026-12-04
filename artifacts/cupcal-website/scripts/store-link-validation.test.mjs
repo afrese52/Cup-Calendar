@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import {
   createSoftwareApplicationSchema,
   createStoreSearchMetadata,
+  HOME_PAGE_DESCRIPTION,
   getOfficialStoreUrl,
+  SEO_DESCRIPTION_MAX_LENGTH,
+  SEO_DESCRIPTION_MIN_LENGTH,
 } from '../src/content/seo-pages.ts';
 import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
 
@@ -212,16 +215,20 @@ test('spiegelt alle Android- und iOS-Freigabekombinationen in Suchtexten und Ang
       'https://cupcal.app',
     );
 
-    assert.match(homePageDescription, /Android/);
-    assert.match(homePageDescription, /iOS/);
+    assert.equal(
+      homePageDescription,
+      HOME_PAGE_DESCRIPTION,
+      'Die Startseitenbeschreibung muss den Produktnutzen und den aktuellen Beispieldaten-Status nennen.',
+    );
+    assert.match(homePageDescription, /Fortnite-Turnierkalender/);
+    assert.match(homePageDescription, /Inoffizielles Fanprojekt/);
+    assert.match(homePageDescription, /Beispieldaten/);
+    assert.match(homePageDescription, /noch ohne Live-Termine/);
     assert.match(calendarAppDescription, /Android/);
     assert.match(calendarAppDescription, /iOS/);
-    if (!links.android) {
-      assert.match(homePageDescription, /Android geplant am 30\.12\.2026/);
-      assert.match(calendarAppDescription, /Android geplant am 30\.12\.2026/);
-    }
     assert.ok(
-      homePageDescription.length >= 150 && homePageDescription.length <= 160,
+      homePageDescription.length >= SEO_DESCRIPTION_MIN_LENGTH
+        && homePageDescription.length <= SEO_DESCRIPTION_MAX_LENGTH,
       `Die Startseiten-Suchbeschreibung hat ${homePageDescription.length} Zeichen.`,
     );
     assert.ok(

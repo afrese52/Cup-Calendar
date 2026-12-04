@@ -3,6 +3,14 @@
 Statische Prüfung: 26. November 2026.
 Ergänzende Auswertung der Android-Gerätenachweise: 27. November 2026.
 
+Nachprüfung der Zertifikatsablehnung: 4. Dezember 2026.
+**Blockiert, kein bestandener Zertifikatstest:** Ein steuerbares
+Release-Testgerät und ein ausdrücklich freigegebenes isoliertes Testnetz
+sind nicht nachgewiesen. Die beiden Negativfälle und der zugehörige
+HTTPS-Vergleich wurden nicht durchgeführt. Details, Freigabevoraussetzungen
+und Ergebnismatrix stehen im
+[Zertifikatsprüfbericht](./ANDROID-CERTIFICATE-VALIDATION-DE.md).
+
 ## Geprüfte Datei
 
 - Fertiges AAB aus dem zuvor abgeschlossenen EAS-Produktionsbuild, nicht

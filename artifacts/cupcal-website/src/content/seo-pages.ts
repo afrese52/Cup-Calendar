@@ -1,6 +1,12 @@
 export const SITE_ORIGIN = 'https://cupcal.af-software.app';
 export const SEO_DESCRIPTION_MIN_LENGTH = 145;
 export const SEO_DESCRIPTION_MAX_LENGTH = 165;
+export const HOME_PAGE_TITLE = 'Inoffizieller Fortnite-Turnierkalender | CupCal';
+export const HOME_PAGE_H1 = 'CupCal: der inoffizielle Kalender für Fortnite-Cups und Ligen';
+export const HOME_PAGE_DESCRIPTION =
+  'Fortnite-Turnierkalender für Cups und Ligen: CupCal bietet Filter und Favoriten. Inoffizielles Fanprojekt mit Beispieldaten, noch ohne Live-Termine.';
+export const EPIC_FAN_CONTENT_DISCLAIMER =
+  'Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.';
 export const ANDROID_RELEASE_DATE = '30. Dezember 2026';
 export const ANDROID_RELEASE_DATE_COMPACT = '30.12.2026';
 export const ANDROID_PLANNED_STATUS = {
@@ -69,15 +75,9 @@ function getDownloadEnding(availablePlatforms: number) {
 export function createStoreSearchMetadata(links: ConfirmedStoreLinks) {
   const status = getStoreStatus(links);
   const statusText = `${status.android}; ${status.ios}.`;
-  const homeEnding = status.count === 2
-    ? 'Beide Links führen direkt zum Download.'
-    : status.count === 1
-      ? 'Der bestätigte Link führt zum Store.'
-      : 'Offizielle Store-Links folgen nach Freigabe.';
 
   return {
-    homePageDescription:
-      `Turniere, Ligen und Qualifikationen im CupCal-Kalender. ${statusText} ${homeEnding}`,
+    homePageDescription: HOME_PAGE_DESCRIPTION,
     calendarAppDescription:
       `Cups, Ligen und Trainingsrunden in CupCal. ${statusText} ${getDownloadEnding(status.count)}`,
   };

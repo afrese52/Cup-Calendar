@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { getSupabaseUrlConfigurationError, normalizeSupabaseBaseUrl } from './supabaseUrl.ts';
 import {
   getRateLimitRetryAfterSeconds,
   SESSION_PERSISTENCE_ERROR_CODE,
@@ -16,6 +17,10 @@ export function createCupCalSupabaseClient(
   storage: SessionStorage,
   fetchImpl?: typeof fetch,
 ) {
+  const baseUrl = normalizeSupabaseBaseUrl(url);
+  const configurationError = getSupabaseUrlConfigurationError(baseUrl);
+  if (configurationError) throw new Error(configurationError);
+
   const sessionStorage: SessionStorage = {
     ...storage,
     setItem: async (key, value) => {
@@ -85,7 +90,7 @@ export function createCupCalSupabaseClient(
     return response;
   };
 
-  return createClient(url, publishableKey, {
+  return createClient(baseUrl, publishableKey, {
     auth: {
       storage: sessionStorage,
       autoRefreshToken: true,

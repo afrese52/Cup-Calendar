@@ -4,7 +4,7 @@ import {
   AccountDeletionConfirmation,
   AccountDeletionRequestForm,
 } from '../components/account-deletion-web';
-import { SITE_ORIGIN } from '../content/seo-pages';
+import { EPIC_FAN_CONTENT_DISCLAIMER, SITE_ORIGIN } from '../content/seo-pages';
 import type { LegalPageMetadata } from '../content/legal-pages';
 
 function LegalShell({
@@ -50,7 +50,7 @@ function LegalShell({
             <a href="/konto-loeschen/">Konto löschen</a>
             <a href="/">CupCal-Startseite</a>
           </nav>
-          <div className="footer-note">Community-Projekt · Keine offizielle Verbindung zu Epic Games</div>
+          <div className="footer-note">{EPIC_FAN_CONTENT_DISCLAIMER}</div>
         </div>
       </footer>
     </div>

@@ -183,7 +183,160 @@ Werbe-ID-Verstoß. Für die Fortsetzung genügt ein lesender Console-Zugang
 oder eine aktuelle Dokumentation der obigen Console-Ansichten und der
 Bundle-Zuordnung; es wird kein Schlüssel im Chat benötigt.
 
-## Quellen und Prüfgrenzen
+## Lokaler Berechtigungscheck vor künftigen Store-Uploads
+
+Für jedes **separat freigegebene** neue Release das tatsächlich vorgesehene,
+bereits fertige AAB lokal prüfen. Im Repository-Hauptverzeichnis:
+
+```sh
+python3 -B artifacts/cupcal-mobile/scripts/check-aab-ad-permissions.py /pfad/zum/release.aab
+```
+
+Alternativ aus `artifacts/cupcal-mobile`:
+
+```sh
+pnpm run validate:aab-ad-permissions /pfad/zum/release.aab
+pnpm run test:aab-ad-permissions
+```
+
+Voraussetzung: Python 3.9 oder neuer mit Standardbibliothek; kein Java,
+Bundletool, Android-SDK, Netzwerkzugriff oder zusätzliches Python-Paket nötig.
+Der Check liest jedes `<modul>/manifest/AndroidManifest.xml` direkt aus dem
+AAB-ZIP und dekodiert AAPT2-Protobuf-XML, einschließlich Feature-Modulen und
+SDK-begrenzter `uses-permission`-Deklarationen. Er prüft **nicht nur `app.json`**.
+Text-XML oder unlesbare/fehlende/doppelte Modulmanifeste werden nicht als
+unauffällig durchgewunken. Pro Manifest gilt eine Sicherheitsgrenze von 16 MiB.
+
+Geprüft werden `com.google.android.gms.permission.AD_ID` sowie ergänzend
+sämtliche `android.permission.*`-Namen mit `ADSERVICES` oder `AD_SERVICES`
+(auch künftig hinzukommende Rechte dieser Namensfamilie).
+Jeder Treffer wird mit Manifestpfad und vollständigem Berechtigungsnamen als
+**neuer Fund gegenüber dem berechtigungsfreien Audit** oben gemeldet. Es
+gibt keine automatische Erlaubnisliste; wiederholte Prüfungen melden denselben
+Fund erneut. Diese Einordnung bedeutet nicht, dass die Nutzung bewiesen ist.
+
+| Exit-Code | Bedeutung / nächster Schritt |
+| --- | --- |
+| `0` | Alle Modulmanifeste gelesen, keine gesuchte Berechtigung; übrige Release-Prüfungen bleiben nötig. |
+| `1` | Mindestens ein Fund: Upload anhalten, Modul/Abhängigkeit und tatsächliche Nutzung untersuchen; weitere Schritte separat freigeben. |
+| `2` | Prüfung technisch fehlgeschlagen oder Aufruf ungültig: keine Freigabe, Ursache beheben und erneut prüfen. |
+
+Für den Release-Nachweis Ausgabe einschließlich AAB-Pfad, SHA-256,
+aller geprüften Module und Exit-Code festhalten. Der Check liest ausschließlich:
+Er entfernt keine Rechte, verändert weder AAB noch App-Konfiguration oder
+Console-Antwort und startet weder Build noch Upload. Fehlende Rechte beweisen
+keine fehlende Laufzeitnutzung; DEX-/SDK- und aktive Play-Track-Prüfungen aus
+diesem Audit werden dadurch nicht ersetzt.
+
+Die kleinen positiven und negativen XML-Fixtures liegen unter
+`scripts/fixtures/aab-ad-permissions/`. Die Tests kodieren sie zu binären
+AAPT2-Protobuf-Manifesten und packen temporäre AAB-ZIPs, darunter ein
+unauffälliges Basismodul mit ausschließlich im Feature-Modul vorhandenen
+Werberechten. Zusätzlich werden unter anderem beschädigte Module,
+fehlendes Basismodul, doppelte Manifestpfade und die CLI-Exit-Codes geprüft.
+
+## Separater DEX-/SDK-Check für künftig vorhandene AAB-Dateien
+
+Dieser ergänzende, rein lokale Release-Prüfschritt ist **unabhängig von
+AD_ID-Berechtigungen**. Er ändert weder das historische Audit-Ergebnis oben
+noch die gespeicherte Console-Erklärung. Insbesondere auf älteren
+Android-Versionen ist ein Werbe-ID-Zugriff auch ohne AD_ID-Deklaration möglich.
+Für jedes bereits vorhandene, vorgesehene Release-AAB **beide** Prüfungen
+ausführen; ein erfolgreicher Manifestcheck ersetzt den SDK-Check nicht:
+
+```sh
+# Aus dem Repository-Hauptverzeichnis, ohne Build oder Download:
+python3 -B artifacts/cupcal-mobile/scripts/check-aab-ad-permissions.py /pfad/zum/release.aab
+python3 -B artifacts/cupcal-mobile/scripts/check-aab-ad-sdks.py /pfad/zum/release.aab
+```
+
+Alternativ aus `artifacts/cupcal-mobile`:
+
+```sh
+pnpm run validate:aab-ad-sdks /pfad/zum/release.aab
+pnpm run test:aab-ad-sdks
+```
+
+Voraussetzung bleibt Python 3.9+ mit Standardbibliothek, ohne Android-SDK,
+Java, Zusatzpakete oder Netzwerk. Es gibt bewusst keinen automatischen
+Build-/Upload-Hook. Der Dateipfad muss ausdrücklich angegeben werden.
+
+### Untersuchter Inhalt und Ausgabe
+
+- Jede `<modul>/dex/*.dex`, einschließlich Multidex und Feature-Modulen:
+  vollständige String-ID-Tabelle anhand von Header und Offsets, nicht bloß
+  druckbare Bytes. DEX 035 und 037–040, Little Endian, einschließlich
+  Modified-UTF-8, Prüfsumme und Signatur werden unterstützt. Andere Formate
+  (auch DEX-041-Container) führen zu einem technischen Fehler statt zu
+  einem unauffälligen Ergebnis.
+- Enthaltene `BUNDLE-METADATA/**/dependencies.pb`: Textfelder werden aus
+  den Maven-Koordinaten des Android-Gradle-Plugin-Protobuf-Formats
+  (`AppDependencies.library.maven_library`) gelesen. Binäre Prüfsummen und
+  gepackte Abhängigkeitsindizes werden nicht als Text oder Unter-Nachrichten
+  fehlinterpretiert. Unbekannte Bibliotheksformate ohne lesbare Maven-Koordinaten
+  führen zu `2`, nicht zu einer Negativaussage. Zusätzlich werden enthaltene
+  `**/META-INF/maven/**/pom.properties` und `pom.xml` untersucht.
+  Maven-Gruppen und Artefaktnamen werden gemeinsam auf konkrete SDK-Kennungen
+  geprüft. Fehlende optionale Metadaten werden ausdrücklich ausgewiesen;
+  sie gelten nicht als negativer SDK-Nachweis.
+- Marker umfassen `AdvertisingIdClient`, `getAdvertisingIdInfo`,
+  `advertisingId`/`advertising_id`, AndroidX Advertising ID, Android
+  AdServices Ad ID, Google Mobile Ads, Firebase Analytics/Measurement,
+  Meta Audience Network, AppLovin, Unity Ads, ironSource, Vungle/Liftoff,
+  InMobi, AppsFlyer und Adjust. Klassenpfade in Punkt- und Slash-Schreibweise
+  sowie konkrete Maven-Artefaktnamen werden erkannt. Die explizite
+  Markerliste steht im Skript und ist nicht vollständig für alle SDKs.
+- Allgemeine Google-Standort-/Basis-/Task-Bibliotheken, Firebase Components
+  und Facebook React Native/Fresco/Hermes werden **nicht** allein aufgrund
+  ihres Herstellers als Werbung eingestuft.
+
+Die Ausgabe enthält AAB-Pfad, SHA-256, jeden untersuchten Dateipfad,
+Dateianzahlen und pro Fund Markergruppe samt passender Zeichenfolge.
+Jeder Treffer ist ein **neuer Fund gegenüber dem SDK-markerfreien
+historischen Audit**, auch ohne AD_ID; es gibt keine automatisch wachsende
+Erlaubnisliste. Wiederholte Prüfungen melden denselben Fund erneut.
+
+| Exit-Code | Bedeutung / nächster Schritt |
+| --- | --- |
+| `0` | Alle ausgewählten Dateien gelesen, keine bekannten Marker; keine Aussage über fehlende Laufzeitnutzung und keine Release-Freigabe. |
+| `1` | Mindestens ein Marker: Upload anhalten, konkrete Abhängigkeit und tatsächlichen Zugriff untersuchen, auch auf älteren Android-Versionen. |
+| `2` | Prüfung unvollständig/technisch fehlgeschlagen oder Aufruf ungültig; Ursache beheben und erneut prüfen, keine Freigabe. |
+
+Beschädigte/unlesbare DEX- oder Metadaten-Dateien, doppelte Prüfpfade,
+fehlendes Basismodul oder vollständig fehlende DEX-Dateien führen zu `2`.
+Sicherheitsgrenzen: 256 MiB pro Datei, 1 GiB Prüfdaten insgesamt,
+maximal fünf Millionen Strings je DEX. Der Metadatenparser liest nur die
+festen Ebenen bis zu den Maven-Koordinaten, ohne beliebige Rekursion.
+Der Manifestinhalt wird in diesem Schritt nicht ausgewertet; dafür dient
+weiterhin der separate Berechtigungscheck.
+
+**Keine Nutzung erfinden:** Ein Klassen- oder Abhängigkeitsmarker kann
+ungenutzten Code oder Analytics ohne Werbe-ID-Nutzung bezeichnen. Ein Fund
+beweist weder einen tatsächlichen ID-Zugriff noch eine Datenübertragung oder
+die Anzeige von Werbung und ändert keine Play-Antwort automatisch.
+Umgekehrt kann die statische Suche verschleierte, dynamisch nachgeladene,
+reflektierte, rein native oder bislang unbekannte Zugriffe übersehen.
+JavaScript-/Hermes-Bundles, native `.so`-Dateien und nicht eingebettete
+Abhängigkeiten sind nicht Gegenstand dieses Prüfschritts.
+Aktive Play-Tracks und Laufzeitverhalten bleiben separat zu prüfen.
+
+Für den Release-Nachweis die Ausgabe **beider** Checks samt Exit-Codes und
+SHA-256 aufbewahren. Das AAB wird ausschließlich gelesen, nicht verändert;
+kein Build, Download, Upload, Console-Schreibzugriff oder Release wird ausgelöst.
+Die kleinen JSON-Fixtures unter `scripts/fixtures/aab-ad-sdks/` werden in den
+Tests zu DEX-Stringtabellen und Protobuf-Abhängigkeitsmetadaten in temporären
+AAB-ZIPs kodiert. Sie prüfen insbesondere `AdvertisingIdClient` ohne AD_ID,
+Metadaten- und Feature-only-Funde sowie die harmlosen Standort-/React-Bibliotheken.
+Es handelt sich um reduzierte Parser-Fixtures, nicht um ausführbare Android-Builds.
+
+Zusätzlich wurde der neue SDK-Check rein lesend gegen das oben identifizierte,
+lokal bereits vorhandene Release-AAB mit SHA-256
+`6bfa80281bbdce52d4c9e1f6956b7ba4fcad76997b8dc3e0f67362b8c3d2e3ce`
+ausgeführt: eine DEX-Datei und eine Abhängigkeitsmetadaten-Datei vollständig
+geprüft, keine bekannten Marker, Exit-Code `0`. Das ist eine Gegenprobe des
+Prüfskripts am historischen Artefakt, keine neue Play-Zuordnung oder Freigabe.
+
+## Quellen und Prüfgrenzen (historisches Audit)
 
 - [Google Play: Werbe-ID](https://support.google.com/googleplay/android-developer/answer/6048248?hl=de),
   am Prüfdatum gelesen: AD_ID-Anforderung bei Ziel-Android 13 oder höher,

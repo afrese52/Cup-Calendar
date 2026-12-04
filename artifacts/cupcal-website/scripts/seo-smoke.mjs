@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url';
 
 import { createStaticServer } from '../server/serve.js';
 import {
+  EPIC_FAN_CONTENT_DISCLAIMER,
+  HOME_PAGE_DESCRIPTION,
+  HOME_PAGE_H1,
+  HOME_PAGE_TITLE,
   ANDROID_RELEASE_DATE,
   ANDROID_RELEASE_DATE_COMPACT,
   confirmedStoreLinks,
@@ -430,7 +434,6 @@ async function runSmokeTest() {
     assert.equal(extractCanonical(homepageHtml), homepageUrl, 'Die Canonical-URL der Startseite muss der Domainwurzel entsprechen.');
     if (remoteUrl) {
       assertPublishedReleaseStatus(homepageHtml, 'Die Startseite', {
-        checkSearchDescription: true,
         androidAvailable: confirmedStoreLinks.android !== null,
         iosAvailable: confirmedStoreLinks.ios !== null,
       });
@@ -489,6 +492,10 @@ async function runSmokeTest() {
       const html = await response.text();
       const isHomePage = sitemapPageUrl.pathname === '/';
       const isCalendarAppPage = sitemapPageUrl.pathname === '/turnierkalender-app/';
+      assert.ok(
+        html.includes(EPIC_FAN_CONTENT_DISCLAIMER),
+        `${sitemapPageUrl.pathname} muss den vorgeschriebenen Epic-Fan-Content-Hinweis enthalten.`,
+      );
       const anchors = extractAnchors(html);
       pageAnchorsByPath.set(sitemapPageUrl.pathname, anchors);
       if (isHomePage || isCalendarAppPage) {
@@ -496,7 +503,7 @@ async function runSmokeTest() {
           html,
           isHomePage ? 'Die Startseite' : 'Die Kalender-App-Themenseite',
           {
-            checkSearchDescription: true,
+            checkSearchDescription: isCalendarAppPage,
             androidAvailable: confirmedStoreLinks.android !== null,
             iosAvailable: confirmedStoreLinks.ios !== null,
           },
@@ -515,6 +522,16 @@ async function runSmokeTest() {
 
       const title = extractTitle(html);
       assert.ok(title, `${sitemapPageUrl.pathname} hat keinen Seitentitel.`);
+      if (isHomePage) {
+        assert.equal(title, HOME_PAGE_TITLE, 'Der Seitentitel der Startseite muss den inoffiziellen Fortnite-Kalender nennen.');
+        assert.equal(extractMetaDescription(html), HOME_PAGE_DESCRIPTION);
+        assert.equal(extractHeadings(html)[0], HOME_PAGE_H1);
+        assert.match(
+          extractRenderedText(html),
+          /Die Kalenderansicht zeigt derzeit Beispieldaten; Live-Turniertermine sind noch nicht angebunden\./,
+          'Die Startseite muss klar sagen, dass sie noch keine Live-Turnierdaten enthält.',
+        );
+      }
       assert.ok(!observedTitles.has(title), `Doppelter Seitentitel: ${title}`);
       observedTitles.add(title);
 
@@ -622,7 +639,7 @@ async function runSmokeTest() {
           confirmedStoreLinks,
         });
         const expectedDescription = isHomePage ? homePageDescription : topicPage?.description;
-        if (remoteUrl) {
+        if (remoteUrl && !isHomePage) {
           assertPlatformAvailability(
             application.description ?? '',
             'android',
@@ -746,26 +763,11 @@ async function runSmokeTest() {
         );
         assert.equal(website.name, 'CupCal', 'Der Google-Seitenname muss mit dem sichtbaren Markennamen übereinstimmen.');
         assert.equal(website.url, `${sitemapOrigin}/`, 'Die WebSite muss auf die CupCal-Startseite verweisen.');
-        if (remoteUrl) {
-          assertPlatformAvailability(
-            website.description ?? '',
-            'android',
-            confirmedStoreLinks.android !== null,
-            'WebSite-Beschreibung',
-          );
-          assertPlatformAvailability(
-            website.description ?? '',
-            'ios',
-            confirmedStoreLinks.ios !== null,
-            'WebSite-Beschreibung',
-          );
-        } else {
-          assert.equal(
-            website.description,
-            homePageDescription,
-            'Die strukturierte WebSite-Beschreibung muss zum bestätigten Store-Status passen.',
-          );
-        }
+        assert.equal(
+          website.description,
+          homePageDescription,
+          'Die strukturierte WebSite-Beschreibung muss dem aktuellen Startseitentext entsprechen.',
+        );
         assert.equal(website.publisher?.['@id'], organization['@id'], 'Die WebSite muss CupCal als Herausgeber referenzieren.');
         assert.equal(
           organization.logo,
