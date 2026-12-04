@@ -383,7 +383,7 @@ paths:
               $ref: "#/components/schemas/SearchConsoleReportRequest"
       responses:
         "200":
-          description: Indexstatus, tägliche oder wöchentliche Klicks und Impressionen sowie Zeitraumvergleiche
+          description: Indexstatus und Search-Console-Suchleistung als Tages- oder Wochenverlauf sowie sichtbare Suchbegriffe
           content:
             application/json:
               schema:

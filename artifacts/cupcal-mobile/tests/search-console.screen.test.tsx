@@ -190,7 +190,7 @@ async function renderCanonicalReport(
     .mockResolvedValueOnce(Response.json({
       property: 'https://cupcal.af-software.app/',
       data: [{
-        url: 'https://cupcal.af-software.app/',
+        url: 'https://cupcal.af-software.app/turnierkalender-app/',
         indexing: {
           verdict: 'PASS',
           coverageState: 'Indexiert',
@@ -1032,7 +1032,7 @@ test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
   const view = await renderCanonicalReport(canonical, canonical);
 
   expect(await view.findByText('Canonical-Adressen stimmen überein')).toBeTruthy();
-  expect(view.getAllByText(canonical)).toHaveLength(2);
+  expect(view.getAllByText(canonical)).toHaveLength(3);
   expect(view.getByTestId('website-canonical-value').props.accessibilityLabel).toBe(
     `Website-Canonical: \u2068${canonical}\u2069`,
   );
