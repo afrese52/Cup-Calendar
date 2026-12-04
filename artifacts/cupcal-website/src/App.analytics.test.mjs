@@ -139,6 +139,57 @@ for (const { testId, placement } of availabilityCtas) {
   });
 }
 
+test('Status-CTA bleibt bei blockiertem Sitzungsspeicher klickbar und wird gemessen', async () => {
+  await renderApp('/');
+  const cta = dom.window.document.querySelector('[data-testid="button-download-status"]');
+  const originalSetItem = Object.getOwnPropertyDescriptor(dom.window.Storage.prototype, 'setItem');
+  const uncaughtErrors = [];
+  let clickReachedDocument = false;
+  let navigationWasPreventedBeforeTestCleanup;
+  const onWindowError = (event) => {
+    uncaughtErrors.push(event.error ?? event.message);
+    event.preventDefault();
+  };
+
+  assert.ok(cta, 'Der Status-CTA muss auf der Startseite vorhanden sein');
+  dom.window.sessionStorage.clear();
+  trackedEvents.length = 0;
+  dom.window.addEventListener('error', onWindowError);
+  dom.window.document.addEventListener('click', (event) => {
+    if (event.target !== cta) return;
+    clickReachedDocument = true;
+    navigationWasPreventedBeforeTestCleanup = event.defaultPrevented;
+    event.preventDefault();
+  }, { once: true });
+  Object.defineProperty(dom.window.Storage.prototype, 'setItem', {
+    configurable: true,
+    value() {
+      throw new Error('Sitzungsspeicher ist blockiert');
+    },
+  });
+
+  try {
+    await assert.doesNotReject(
+      async () => act(async () => cta.click()),
+      'Der Status-CTA darf trotz blockiertem Sitzungsspeicher keinen Fehler auslösen',
+    );
+  } finally {
+    Object.defineProperty(dom.window.Storage.prototype, 'setItem', originalSetItem);
+    dom.window.removeEventListener('error', onWindowError);
+  }
+
+  assert.equal(clickReachedDocument, true, 'Der CTA-Klick muss den normalen Browserablauf erreichen');
+  assert.equal(
+    navigationWasPreventedBeforeTestCleanup,
+    false,
+    'Analytics darf die normale Navigation nicht abbrechen',
+  );
+  assert.deepEqual(trackedEvents, [
+    ['availability_cta_click', { placement: 'header', destination: 'availability_status' }],
+  ]);
+  assert.deepEqual(uncaughtErrors, [], 'Der Speicherfehler darf keinen ungefangenen Browserfehler erzeugen');
+});
+
 test('Brand-Link und Hauptnavigation melden Ereignis, Ziel und Platzierung', async () => {
   await renderApp('/');
 
