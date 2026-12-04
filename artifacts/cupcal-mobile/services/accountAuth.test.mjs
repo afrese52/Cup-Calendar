@@ -656,6 +656,28 @@ test('liest eine verlässliche Wartezeit aus Supabase-Fehlerdetails', async (t) 
       response: { headers: new Headers({ 'Retry-After': new Date(now + 90_000).toUTCString() }) },
     }, 90],
     ['Supabase-Angabe im Fehlertext', { message: 'Please retry after 2 minutes' }, 120],
+    ['überspringt ungültiges retryAfter zugunsten des Headers', {
+      retryAfter: 'später',
+      headers: { 'retry-after': '45' },
+    }, 45],
+    ['überspringt Nullwert zugunsten von retry_after', {
+      retryAfter: 0,
+      retry_after: '75',
+    }, 75],
+    ['überspringt ungültiges retry_after zugunsten des Response-Headers', {
+      retry_after: 'später',
+      response: { headers: new Headers({ 'Retry-After': new Date(now + 90_000).toUTCString() }) },
+    }, 90],
+    ['überspringt ungültigen direkten Header zugunsten des Response-Headers', {
+      headers: { 'retry-after': 'später' },
+      response: { headers: { 'Retry-After': '105' } },
+    }, 105],
+    ['überspringt ungültige Felder zugunsten des Fehlertexts', {
+      retryAfter: 'später',
+      retry_after: 0,
+      headers: { 'retry-after': 'ungültig' },
+      message: 'Please retry after 2 minutes',
+    }, 120],
   ];
   for (const [name, error, expected] of cases) {
     await t.test(name, () => {
