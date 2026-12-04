@@ -202,9 +202,11 @@ test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspe
   supabase.auth.exchangeCodeForSession.mockRejectedValue(persistenceError);
   const view = await render(<ConfirmEmailScreen />);
 
-  expect(await view.findByText(
+  const message = await view.findByText(
     'Deine E-Mail-Adresse ist bestätigt, aber die Sitzung konnte auf diesem Gerät nicht dauerhaft gespeichert werden. Du bist nicht angemeldet. Bitte melde dich erneut an.',
-  )).toBeTruthy();
+  );
+  expect(message).toBeTruthy();
+  expect(message.props.accessibilityRole).toBe('alert');
   expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
   expect(view.getByText('Zur Anmeldung')).toBeTruthy();
   expect(view.queryByText(
@@ -214,6 +216,34 @@ test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspe
     'email-confirmation-code',
     { flowId: 'confirmation-flow-id' },
   );
+});
+
+test('meldet nach tokenbasiertem Rückruf einen Speicherfehler ohne Login-Erfolg', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm#access_token=access-token-value&refresh_token=refresh-token-value&type=signup';
+  const persistenceError = Object.assign(
+    new Error('Die Sitzung konnte auf diesem Gerät nicht dauerhaft gespeichert werden.'),
+    { code: 'cupcal_session_persistence_failed' },
+  );
+  supabase.auth.setSession.mockRejectedValue(persistenceError);
+  const view = await render(<ConfirmEmailScreen />);
+
+  const message = await view.findByText(
+    'Deine E-Mail-Adresse ist bestätigt, aber die Sitzung konnte auf diesem Gerät nicht dauerhaft gespeichert werden. Du bist nicht angemeldet. Bitte melde dich erneut an.',
+  );
+  expect(message).toBeTruthy();
+  expect(message.props.accessibilityRole).toBe('alert');
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(view.getByText('Zur Anmeldung')).toBeTruthy();
+  expect(view.queryByText(
+    'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+  )).toBeNull();
+  expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+  expect(supabase.auth.setSession).toHaveBeenCalledWith({
+    access_token: 'access-token-value',
+    refresh_token: 'refresh-token-value',
+  });
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
 });
 
 test('zeigt bei fehlendem PKCE-Verifier auf einem anderen Gerät den richtigen nächsten Schritt', async () => {
