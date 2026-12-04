@@ -1475,8 +1475,24 @@ test.each([
     duration: '59 Sekunden',
   },
   {
+    seconds: 60,
+    duration: '1 Minute',
+  },
+  {
     seconds: 61,
     duration: '1 Minute und 1 Sekunde',
+  },
+  {
+    seconds: 120,
+    duration: '2 Minuten',
+  },
+  {
+    seconds: 121,
+    duration: '2 Minuten und 1 Sekunde',
+  },
+  {
+    seconds: 125,
+    duration: '2 Minuten und 5 Sekunden',
   },
 ])('formatiert eine Wartezeit von $seconds Sekunden passend zur Minutengrenze', async ({ seconds, duration }) => {
   mockSaveNewPassword.mockRejectedValueOnce(
@@ -1502,6 +1518,9 @@ test.each([
     ).toBeTruthy();
     expect(view.getByTestId('reset-password-retry-countdown').props.children.join('')).toBe(
       `Du kannst es in ${duration} erneut versuchen.`,
+    );
+    expect(view.getByTestId('reset-password-retry-countdown').props.accessibilityLabel).toBe(
+      `Wartezeit: Du kannst es in ${duration} erneut versuchen.`,
     );
     expect(view.getByText(`Bitte warten (${duration})`)).toBeTruthy();
   } finally {
