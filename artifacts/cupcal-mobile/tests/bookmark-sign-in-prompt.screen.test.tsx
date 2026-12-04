@@ -701,7 +701,7 @@ test('setzt die Gerätestandort-Region automatisch und lässt globale Turniere s
   });
 });
 
-test('aktualisiert eine automatische Region nach der Rückkehr in die App', async () => {
+test('aktualisiert eine automatische Region nach der Rückkehr genau einmal', async () => {
   mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
     region: 'EU',
     source: 'automatic',
@@ -736,6 +736,11 @@ test('aktualisiert eine automatische Region nach der Rückkehr in die App', asyn
     });
 
     await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      notifyAppStateChange?.('active');
+    });
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2);
+
     await fireEvent.press(view.getByTestId('calendar-filter'));
     expect(view.getByText('Automatisch ermittelt · NAE')).toBeTruthy();
     expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
