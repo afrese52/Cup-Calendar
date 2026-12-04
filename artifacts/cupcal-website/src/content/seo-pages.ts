@@ -1,6 +1,17 @@
 export const SITE_ORIGIN = 'https://cupcal.af-software.app';
 export const SEO_DESCRIPTION_MIN_LENGTH = 145;
 export const SEO_DESCRIPTION_MAX_LENGTH = 165;
+export const ANDROID_RELEASE_DATE = '30. Dezember 2026';
+export const ANDROID_RELEASE_DATE_COMPACT = '30.12.2026';
+export const ANDROID_PLANNED_STATUS = {
+  short: `Android geplant ab ${ANDROID_RELEASE_DATE}`,
+  panel: `Android · geplant ab ${ANDROID_RELEASE_DATE}`,
+  search: `Android geplant am ${ANDROID_RELEASE_DATE_COMPACT}`,
+  homepage:
+    `CupCal ist noch nicht im Google Play Store verfügbar. Die Android-Veröffentlichung ist für den ${ANDROID_RELEASE_DATE} geplant.`,
+  topic:
+    `Die Android-App ist noch nicht im Google Play Store verfügbar; der Start ist für den ${ANDROID_RELEASE_DATE} geplant. Der offizielle Download-Link wird nach Freigabe ergänzt.`,
+} as const;
 
 // Erst nach Betreiberfreigabe mit offiziellen CupCal-Store-Seiten befüllen.
 export interface ConfirmedStoreLinks {
@@ -37,7 +48,7 @@ function getStoreStatus(links: ConfirmedStoreLinks) {
   return {
     android: links.android
       ? 'Android bei Google Play verfügbar'
-      : 'Android geplant am 30.12.2026',
+      : ANDROID_PLANNED_STATUS.search,
     ios: links.ios
       ? 'iOS im App Store verfügbar'
       : 'iOS noch nicht verfügbar',
@@ -157,7 +168,7 @@ export const seoTopicPages: SeoTopicPage[] = [
         paragraphs: [
           confirmedStoreLinks.android
             ? 'Die Android-App ist jetzt im offiziellen Google Play Store verfügbar.'
-            : 'Die Android-App ist noch nicht im Google Play Store verfügbar; der Start ist für den 30. Dezember 2026 geplant. Der offizielle Download-Link wird nach Freigabe ergänzt.',
+            : ANDROID_PLANNED_STATUS.topic,
           confirmedStoreLinks.ios
             ? 'Die iOS-App ist jetzt im offiziellen App Store verfügbar.'
             : 'Die iOS-App ist noch nicht im App Store verfügbar; ein Veröffentlichungstermin steht noch nicht fest.',

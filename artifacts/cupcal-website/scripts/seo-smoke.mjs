@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createStaticServer } from '../server/serve.js';
 import {
+  ANDROID_RELEASE_DATE,
+  ANDROID_RELEASE_DATE_COMPACT,
   confirmedStoreLinks,
   homePageDescription,
   SEO_DESCRIPTION_MAX_LENGTH,
@@ -168,10 +170,32 @@ function assertPublishedReleaseStatus(
   const text = extractRenderedText(html);
   assertPlatformAvailability(text, 'android', androidAvailable, pageLabel);
   assertPlatformAvailability(text, 'ios', iosAvailable, pageLabel);
+  if (!androidAvailable) {
+    assert.ok(
+      text.includes(ANDROID_RELEASE_DATE),
+      `${pageLabel} zeigt nicht den aktuellen Android-Termin ${ANDROID_RELEASE_DATE}.`,
+    );
+    assert.doesNotMatch(
+      text,
+      /30\.\s*November\s+2026|30\.11\.2026/i,
+      `${pageLabel} enthält noch den abgelaufenen Android-Termin vom 30. November 2026.`,
+    );
+  }
   if (checkSearchDescription) {
     const description = extractMetaDescription(html);
     assertPlatformAvailability(description, 'android', androidAvailable, `${pageLabel}: Suchbeschreibung`);
     assertPlatformAvailability(description, 'ios', iosAvailable, `${pageLabel}: Suchbeschreibung`);
+    if (!androidAvailable) {
+      assert.ok(
+        description.includes(`Android geplant am ${ANDROID_RELEASE_DATE_COMPACT}`),
+        `${pageLabel}: Suchbeschreibung nennt nicht den aktuellen Android-Termin ${ANDROID_RELEASE_DATE_COMPACT}.`,
+      );
+      assert.doesNotMatch(
+        description,
+        /30\.\s*November\s+2026|30\.11\.2026/i,
+        `${pageLabel}: Suchbeschreibung enthält noch den abgelaufenen Android-Termin vom 30. November 2026.`,
+      );
+    }
   }
 }
 
