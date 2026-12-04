@@ -300,6 +300,8 @@ h1, h2, h3, p { margin-top: 0; }
 .topic-footer-home { white-space: nowrap; }
 @media (max-width: 820px) {
   .nav-links { display: none; }
+  .offline-inner { align-items: flex-start; flex-direction: column; }
+  .offline-inner .button-dark { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .home-topbar { height: auto; min-height: 70px; flex-wrap: wrap; gap: 10px; padding-block: 10px; }
   .home-topbar .nav-links {
     display: flex; flex: 0 0 100%; flex-wrap: wrap; order: 3; width: 100%;
@@ -361,6 +363,8 @@ h1, h2, h3, p { margin-top: 0; }
   .legal-section { padding: 19px; }
   .legal-section h2 { font-size: 22px; }
   .deletion-form .legal-action { width: 100%; justify-content: center; }
+  .calendar-month { flex-wrap: wrap; gap: 8px; }
+  .calendar-month small { max-width: 100%; overflow-wrap: anywhere; }
   .legal-footer-links { gap: 10px 14px; }
   .legal-footer-links a { min-height: 28px; display: inline-flex; align-items: center; }
 }
