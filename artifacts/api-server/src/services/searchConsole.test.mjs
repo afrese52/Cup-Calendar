@@ -255,6 +255,15 @@ test("uses the readonly OAuth scope and maps index and search performance data",
             ],
         });
       }
+      if (body.dimensions[0] === "date") {
+        assert.equal(body.rowLimit, 500);
+        return Response.json({
+          rows: [
+            { keys: ["2026-11-21"], clicks: 0, impressions: 4 },
+            { keys: ["2026-11-20"], clicks: 3, impressions: 17 },
+          ],
+        });
+      }
       assert.deepEqual(body.dimensions, ["page"]);
       return Response.json({ rows: [{ clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 }] });
     },
