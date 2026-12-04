@@ -523,6 +523,7 @@ export default function SettingsScreen() {
     const normalizedEmail = email.trim();
     const submittedMode = authMode;
     const submittedRecoveryEmailRevision = recoveryEmailRevisionRef.current;
+    const submittedSessionSwitchRevision = sessionSwitchRevisionRef.current;
     if (!normalizedEmail || (authMode !== 'forgot-password' && !password)) {
       reportAuthError(
         authMode === 'forgot-password'
@@ -545,8 +546,13 @@ export default function SettingsScreen() {
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
     setAuthMessage(null);
-    const preserveConfirmedRegistrationSession = () => {
-      if (submittedMode !== 'sign-up' || !sessionRef.current) return false;
+    const preserveConfirmedSession = () => {
+      if (
+        (submittedMode !== 'sign-in' && submittedMode !== 'sign-up')
+        || !sessionRef.current
+        || sessionSwitchRevisionRef.current === submittedSessionSwitchRevision
+      ) return false;
+      setAuthError(null);
       setAuthMessage('Du bist angemeldet.');
       setRegistrationConfirmationEmail(null);
       setPassword('');
@@ -565,7 +571,7 @@ export default function SettingsScreen() {
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
       ) return;
-      if (preserveConfirmedRegistrationSession()) return;
+      if (preserveConfirmedSession()) return;
       if (result.ok) {
         if (submittedMode === 'sign-up') {
           pendingRegistrationConfirmationLoadRevisionRef.current += 1;
@@ -609,7 +615,7 @@ export default function SettingsScreen() {
         );
       }
     } catch (error) {
-      if (preserveConfirmedRegistrationSession()) return;
+      if (preserveConfirmedSession()) return;
       if (
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
