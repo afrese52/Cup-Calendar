@@ -21,6 +21,7 @@ import {
 import { deletionConfirmationPage, legalPages } from '../src/content/legal-pages.ts';
 import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
 import { assertSoftwareApplicationSchema } from './schema-org-validation.mjs';
+import { assertSocialTitlesMatch } from './social-title-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
@@ -276,8 +277,6 @@ async function assertSocialPreviewMetadata(html, pageUrl, title, description, ba
   const twitterDescription = extractMetaContentByAttribute(html, 'name', 'twitter:description');
   const ogUrl = extractMetaContentByAttribute(html, 'property', 'og:url');
 
-  assert.equal(ogTitle, title, `${pathname} Open-Graph-Titel muss dem Seitentitel entsprechen.`);
-  assert.equal(twitterTitle, title, `${pathname} Twitter-Titel muss dem Seitentitel entsprechen.`);
   assert.equal(ogDescription, description, `${pathname} Open-Graph-Beschreibung weicht von der Seite ab.`);
   assert.equal(twitterDescription, description, `${pathname} Twitter-Beschreibung weicht von der Seite ab.`);
   assert.equal(ogUrl, pageUrl, `${pathname} Open-Graph-URL muss der Canonical-Seite entsprechen.`);
@@ -522,6 +521,12 @@ async function runSmokeTest() {
 
       const title = extractTitle(html);
       assert.ok(title, `${sitemapPageUrl.pathname} hat keinen Seitentitel.`);
+      assertSocialTitlesMatch(
+        sitemapPageUrl.pathname,
+        title,
+        extractMetaContentByAttribute(html, 'property', 'og:title'),
+        extractMetaContentByAttribute(html, 'name', 'twitter:title'),
+      );
       if (isHomePage) {
         assert.equal(title, HOME_PAGE_TITLE, 'Der Seitentitel der Startseite muss den inoffiziellen Fortnite-Kalender nennen.');
         assert.equal(extractMetaDescription(html), HOME_PAGE_DESCRIPTION);
