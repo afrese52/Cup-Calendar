@@ -2624,6 +2624,43 @@ test.each([
   },
 );
 
+test.each([
+  ['Erfolg', null],
+  ['Fehler', new Error('Email rate limit exceeded')],
+] as const)(
+  'verwirft eine verspätete Registrierungsantwort (%s) nach Wechsel des Routenmodus',
+  async (_resultType, error) => {
+    type SignUpResult = { data: { session: null }; error: Error | null };
+    let finishSignUp!: (result: SignUpResult) => void;
+    auth.signUp.mockImplementation(
+      () => new Promise((resolve) => { finishSignUp = resolve; }),
+    );
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+    mockRouteParams.authMode = 'forgot-password';
+    await view.rerender(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(view.queryByTestId('auth-success-message')).toBeNull();
+    });
+
+    await act(async () => finishSignUp({ data: { session: null }, error }));
+
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+  },
+);
+
 test('verwirft den alten Erfolg nach erneutem Öffnen und erlaubt eine neue Passwortlink-Anfrage', async () => {
   let finishOldRequest!: (result: { error: Error | null }) => void;
   let finishNewRequest!: (result: { error: Error | null }) => void;

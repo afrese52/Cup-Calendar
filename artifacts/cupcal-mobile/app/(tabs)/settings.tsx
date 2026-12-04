@@ -124,6 +124,7 @@ export default function SettingsScreen() {
   const previousAuthModeRef = useRef(authMode);
   const authModeFocusGenerationRef = useRef(0);
   const previousRequestedAuthModeRef = useRef(requestedAuthMode);
+  const authModeRouteRevisionRef = useRef(0);
   const [email, setEmail] = useState('');
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
@@ -361,7 +362,10 @@ export default function SettingsScreen() {
     const previousRequestedAuthMode = previousRequestedAuthModeRef.current;
     previousRequestedAuthModeRef.current = requestedAuthMode;
     const routeModeChanged = previousRequestedAuthMode !== requestedAuthMode;
-    if (routeModeChanged) recoveryEmailRevisionRef.current += 1;
+    if (routeModeChanged) {
+      authModeRouteRevisionRef.current += 1;
+      recoveryEmailRevisionRef.current += 1;
+    }
 
     if (requestedAuthMode === 'forgot-password') {
       setAuthMode('forgot-password');
@@ -522,6 +526,7 @@ export default function SettingsScreen() {
     };
     const normalizedEmail = email.trim();
     const submittedMode = authMode;
+    const submittedAuthModeRouteRevision = authModeRouteRevisionRef.current;
     const submittedRecoveryEmailRevision = recoveryEmailRevisionRef.current;
     const submittedSessionSwitchRevision = sessionSwitchRevisionRef.current;
     if (!normalizedEmail || (authMode !== 'forgot-password' && !password)) {
@@ -572,6 +577,10 @@ export default function SettingsScreen() {
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
       ) return;
       if (preserveConfirmedSession()) return;
+      if (
+        submittedMode === 'sign-up'
+        && authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision
+      ) return;
       if (result.ok) {
         if (submittedMode === 'sign-up') {
           pendingRegistrationConfirmationLoadRevisionRef.current += 1;
@@ -616,6 +625,10 @@ export default function SettingsScreen() {
       }
     } catch (error) {
       if (preserveConfirmedSession()) return;
+      if (
+        submittedMode === 'sign-up'
+        && authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision
+      ) return;
       if (
         submittedMode === 'forgot-password'
         && recoveryEmailRevisionRef.current !== submittedRecoveryEmailRevision
