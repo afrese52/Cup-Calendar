@@ -194,6 +194,59 @@ test('verarbeitet denselben Bestätigungslink nach einem anderen Link nicht erne
   });
 });
 
+test('tauscht einen erneut zugestellten Link nach einem anderen gültigen Link nicht erneut aus', async () => {
+  const firstLink =
+    'cupcal-android://auth/confirm?code=account-a-repeat-code&flow_id=account-a-repeat-flow';
+  mockInitialUrl.current = firstLink;
+  supabase.auth.exchangeCodeForSession.mockImplementation(async (code: string) => {
+    const session = {
+      user: { id: code === 'account-a-repeat-code' ? 'account-a' : 'account-b' },
+    };
+    mockPersistedSession = session;
+    return { data: { session }, error: null };
+  });
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(mockPersistedSession?.user.id).toBe('account-a');
+  });
+
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=account-b-code&flow_id=account-b-flow',
+    });
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(2);
+    expect(mockPersistedSession?.user.id).toBe('account-b');
+  });
+
+  await act(async () => {
+    mockUrlListener.current?.({ url: firstLink });
+    mockUrlListener.current?.({ url: firstLink });
+    await Promise.resolve();
+  });
+
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(2);
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+    1,
+    'account-a-repeat-code',
+    { flowId: 'account-a-repeat-flow' },
+  );
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+    2,
+    'account-b-code',
+    { flowId: 'account-b-flow' },
+  );
+  expect(mockPersistedSession?.user.id).toBe('account-b');
+  expect(view.getByText(
+    'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+  )).toBeTruthy();
+  expect(view.queryByText('Bestätigung fehlgeschlagen')).toBeNull();
+});
+
 test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspeicher ohne Login-Erfolg', async () => {
   mockInitialUrl.current =
     'https://cupcal.example/auth/confirm?code=email-confirmation-code&flow_id=confirmation-flow-id';
