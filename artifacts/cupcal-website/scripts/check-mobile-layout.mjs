@@ -897,6 +897,7 @@ async function inspectForcedColors(send) {
       const topicDirectory = document.querySelector('.topic-directory');
       const topicCards = Array.from(topicDirectory?.querySelectorAll('.topic-card') ?? []);
       const footerTopicLinks = Array.from(document.querySelectorAll('.footer .topic-footer-links a'));
+      const footerLegalLinks = Array.from(document.querySelectorAll('.footer .legal-footer-links a'));
       const styles = (element) => {
         const style = getComputedStyle(element);
         return {
@@ -911,6 +912,18 @@ async function inspectForcedColors(send) {
       const describeTopicLink = (element) => {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
+        const textParts = Array.from(element.querySelectorAll(
+          '.topic-card-label, strong, .topic-card-description, .topic-card-link',
+        )).map((part) => {
+          const partStyle = getComputedStyle(part);
+          const partRect = part.getBoundingClientRect();
+          return {
+            text: (part.innerText || part.textContent || '').replace(/\\s+/g, ' ').trim(),
+            visible: partStyle.display !== 'none' && partStyle.visibility !== 'hidden' &&
+              Number(partStyle.opacity) > 0 && partRect.width > 0 && partRect.height > 0,
+            color: partStyle.color,
+          };
+        });
         return {
           href: element.getAttribute('href'),
           label: (element.getAttribute('aria-label') || element.innerText || element.textContent || '')
@@ -922,6 +935,7 @@ async function inspectForcedColors(send) {
           borderColor: style.borderTopColor,
           borderWidth: style.borderTopWidth,
           textDecorationLine: style.textDecorationLine,
+          textParts,
         };
       };
       const focusAndDescribe = (element) => {
@@ -949,14 +963,9 @@ async function inspectForcedColors(send) {
       const breadcrumbFocusVisible = Boolean(breadcrumbLink?.matches(':focus-visible'));
       const breadcrumbFocus = breadcrumbLink ? styles(breadcrumbLink) : null;
       document.documentElement.style.scrollBehavior = 'auto';
-      const topicCard = topicCards[0];
-      topicCard?.focus();
-      const topicCardFocusVisible = Boolean(topicCard?.matches(':focus-visible'));
-      const topicCardFocus = topicCard ? styles(topicCard) : null;
-      const footerTopicLink = footerTopicLinks[0];
-      footerTopicLink?.focus();
-      const footerTopicLinkFocusVisible = Boolean(footerTopicLink?.matches(':focus-visible'));
-      const footerTopicLinkFocus = footerTopicLink ? styles(footerTopicLink) : null;
+      const homepageTopicCardFocus = topicCards.map(focusAndDescribe);
+      const homepageFooterTopicLinkFocus = footerTopicLinks.map(focusAndDescribe);
+      const homepageFooterLegalLinkFocus = footerLegalLinks.map(focusAndDescribe);
       return {
         forcedColorsActive: matchMedia('(forced-colors: active)').matches,
         homepageHeaderLinks,
@@ -975,10 +984,10 @@ async function inspectForcedColors(send) {
         homepageTopicDirectoryVisible: Boolean(topicDirectory && topicDirectory.getBoundingClientRect().width > 0),
         homepageTopicCards: topicCards.map(describeTopicLink),
         homepageFooterTopicLinks: footerTopicLinks.map(describeTopicLink),
-        homepageTopicCardFocusVisible: topicCardFocusVisible,
-        homepageTopicCardFocus: topicCardFocus,
-        homepageFooterTopicLinkFocusVisible: footerTopicLinkFocusVisible,
-        homepageFooterTopicLinkFocus: footerTopicLinkFocus,
+        homepageFooterLegalLinks: footerLegalLinks.map(describeTopicLink),
+        homepageTopicCardFocus,
+        homepageFooterTopicLinkFocus,
+        homepageFooterLegalLinkFocus,
       };
     })()`,
     returnByValue: true,
@@ -1248,7 +1257,10 @@ function assertForcedColors(page, result) {
         !card || !card.visible || !card.label || !isOpaque(card.color) ||
         !isOpaque(card.backgroundColor) || card.color === card.backgroundColor ||
         !isOpaque(card.borderColor) || Number.parseFloat(card.borderWidth) < 1 ||
-        !card.textDecorationLine.includes('underline')
+        !card.textDecorationLine.includes('underline') ||
+        card.textParts.length !== 4 || card.textParts.some((part) =>
+          !part.visible || !part.text || !isOpaque(part.color) || part.color === card.backgroundColor
+        )
       ) {
         issues.push(`Themenkarte ${expectedPath} ist im Kontrastmodus nicht gut erkennbar`);
       }
@@ -1264,11 +1276,26 @@ function assertForcedColors(page, result) {
         issues.push(`Footerlink ${expectedPath} ist im Kontrastmodus nicht gut erkennbar`);
       }
     }
-    if (!hasFocusOutline(result.homepageTopicCardFocusVisible, result.homepageTopicCardFocus)) {
-      issues.push('Fokusrahmen der Startseiten-Themenkarte ist nicht sichtbar');
+    if (result.homepageFooterLegalLinks.length !== 2) {
+      issues.push('Footer zeigt nicht alle rechtlichen Links');
     }
-    if (!hasFocusOutline(result.homepageFooterTopicLinkFocusVisible, result.homepageFooterTopicLinkFocus)) {
-      issues.push('Fokusrahmen des Footer-Themenlinks ist nicht sichtbar');
+    for (const link of result.homepageFooterLegalLinks) {
+      if (!link.visible || !link.label || !isOpaque(link.color) ||
+        !link.textDecorationLine.includes('underline')
+      ) {
+        issues.push(`Rechtlicher Footerlink ${link.href} ist im Kontrastmodus nicht gut erkennbar`);
+      }
+    }
+    for (const [group, targets] of [
+      ['Themenkarte', result.homepageTopicCardFocus],
+      ['Footer-Themenlink', result.homepageFooterTopicLinkFocus],
+      ['rechtlicher Footerlink', result.homepageFooterLegalLinkFocus],
+    ]) {
+      if (targets.length === 0 || targets.some((target) =>
+        !hasFocusOutline(target.focusVisible, target)
+      )) {
+        issues.push(`Fokusrahmen für mindestens einen ${group} ist nicht sichtbar`);
+      }
     }
   } else {
     if (!result.navVisible || !result.navLink) issues.push('Themennavigation ist nicht sichtbar');
