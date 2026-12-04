@@ -216,6 +216,9 @@ export function friendlyAuthError(
   ) {
     return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
   }
+  if (code === SESSION_PERSISTENCE_ERROR_CODE) {
+    return 'Die Anmeldung konnte auf diesem Gerät nicht gespeichert werden. Du bist nicht angemeldet. Prüfe den Gerätespeicher und versuche es erneut.';
+  }
   if (message.includes('passwortwechsel läuft bereits')) {
     return 'Der Passwortwechsel läuft bereits. Bitte warte, bis er abgeschlossen ist.';
   }

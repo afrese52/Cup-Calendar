@@ -588,6 +588,98 @@ test('meldet eine bestätigte E-Mail ohne dauerhaft speicherbare Sitzung', async
   }
 });
 
+test('ermöglicht nach fehlgeschlagener Passwort-Sitzungsablage einen dauerhaften erneuten Login', async () => {
+  const storage = createPersistentStorage();
+  const projectRef = 'password-login-storage-recovery';
+  const storageKey = `sb-${projectRef}-auth-token`;
+  const serverResponse = {
+    access_token: accessToken,
+    refresh_token: 'password-login-refresh-token',
+    token_type: 'bearer',
+    expires_in: 3600,
+    user: {
+      id: testUserId,
+      email: testEmail,
+      aud: 'authenticated',
+      role: 'authenticated',
+      app_metadata: {},
+      user_metadata: {},
+      created_at: new Date(0).toISOString(),
+    },
+  };
+  let failNextSessionSave = true;
+  let passwordGrantRequests = 0;
+  const failingStorage = {
+    ...storage,
+    setItem: async (key, value) => {
+      await storage.setItem(key, value);
+      if (key === storageKey && failNextSessionSave) {
+        failNextSessionSave = false;
+        throw new Error('Device storage failed after writing');
+      }
+    },
+  };
+  const passwordFetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/token') && url.searchParams.get('grant_type') === 'password') {
+      passwordGrantRequests += 1;
+      return new Response(JSON.stringify(serverResponse), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return fakeUserFetch(input, init);
+  };
+  const url = `https://${projectRef}.supabase.co`;
+  const client = createCupCalSupabaseClient(
+    url,
+    'test-publishable-key',
+    failingStorage,
+    passwordFetch,
+  );
+  const signInOptions = {
+    mode: 'sign-in',
+    email: testEmail,
+    password: 'confirmed-account-password',
+    requestPasswordReset: async () => {},
+  };
+  let restartedClient;
+
+  try {
+    assert.deepEqual(await submitAccountAuth(client.auth, signInOptions), {
+      ok: false,
+      error: 'Die Anmeldung konnte auf diesem Gerät nicht gespeichert werden. Du bist nicht angemeldet. Prüfe den Gerätespeicher und versuche es erneut.',
+    });
+    assert.equal(passwordGrantRequests, 1);
+    assert.equal(await storage.getItem(storageKey), null);
+    assert.equal((await client.auth.getSession()).data.session, null);
+
+    assert.deepEqual(await submitAccountAuth(client.auth, signInOptions), {
+      ok: true,
+      message: 'Du bist angemeldet.',
+    });
+    assert.equal(passwordGrantRequests, 2);
+    const signedIn = await client.auth.getSession();
+    assert.equal(signedIn.error, null);
+    assert.equal(signedIn.data.session?.user.id, testUserId);
+    assert.equal(signedIn.data.session?.user.email, testEmail);
+
+    restartedClient = createCupCalSupabaseClient(
+      url,
+      'test-publishable-key',
+      storage,
+      fakeUserFetch,
+    );
+    const restored = await restartedClient.auth.getSession();
+    assert.equal(restored.error, null);
+    assert.equal(restored.data.session?.user.id, testUserId);
+    assert.equal(restored.data.session?.user.email, testEmail);
+  } finally {
+    await client.auth.dispose();
+    await restartedClient?.auth.dispose();
+  }
+});
+
 test('ordnet zwei offene Registrierungslinks den Konten zu und meldet zuletzt das zweite an', async () => {
   const storage = createPersistentStorage();
   const signUpRedirects = [];
