@@ -2661,6 +2661,49 @@ test.each([
   },
 );
 
+test.each(['Erfolg', 'Fehler'] as const)(
+  'verwirft die verspätete Bestätigungsversand-Antwort (%s) nach Wechsel des Routenmodus',
+  async (resultType) => {
+    const mockedSupabase = jest.requireMock('@/services/supabase') as {
+      requestEmailConfirmation: jest.Mock;
+    };
+    let finishResend!: (error?: Error) => void;
+    mockedSupabase.requestEmailConfirmation.mockImplementationOnce(
+      () => new Promise<void>((resolve, reject) => {
+        finishResend = (error) => (error ? reject(error) : resolve());
+      }),
+    );
+
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    const resendButton = await view.findByTestId('registration-resend-confirmation-button');
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    mockRouteParams.authMode = 'forgot-password';
+    await view.rerender(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(view.queryByTestId('auth-success-message')).toBeNull();
+    });
+
+    await act(async () => {
+      finishResend(resultType === 'Fehler' ? new Error('Email rate limit exceeded') : undefined);
+    });
+
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+  },
+);
+
 test('verwirft den alten Erfolg nach erneutem Öffnen und erlaubt eine neue Passwortlink-Anfrage', async () => {
   let finishOldRequest!: (result: { error: Error | null }) => void;
   let finishNewRequest!: (result: { error: Error | null }) => void;
