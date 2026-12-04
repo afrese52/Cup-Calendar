@@ -643,6 +643,36 @@ test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehl
   });
 });
 
+test('übergibt sb_flow_id aus Routenparametern nach fehlgeschlagener Start-URL', async () => {
+  const initialUrl = deferred<string | null>();
+  mockInitialUrlPromise.current = initialUrl.promise;
+  mockRouteParams.current = {
+    code: 'route-alias-confirmation-code',
+    sb_flow_id: 'route-alias-confirmation-flow',
+  };
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    initialUrl.reject(new Error('Start-URL konnte nicht gelesen werden.'));
+    await initialUrl.promise.catch(() => undefined);
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith(
+      'route-alias-confirmation-code',
+      { flowId: 'route-alias-confirmation-flow' },
+    );
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+});
+
 test('bestätigt Routenparameter, wenn die Start-URL erfolgreich leer ist', async () => {
   mockInitialUrlPromise.current = Promise.resolve(null);
   mockRouteParams.current = {
