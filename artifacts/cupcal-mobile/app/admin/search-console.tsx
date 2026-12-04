@@ -564,7 +564,7 @@ export default function SearchConsoleScreen() {
               colors={colors}
             />
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
-              SUCHLEISTUNG IM AKTUELLEN ZEITRAUM
+              BERICHTETE MESSWERTE IM AKTUELLEN ZEITRAUM
             </Text>
             <Text style={[styles.resultValue, { color: colors.foreground }]}>
               {result.performance.clicks} Klicks · {result.performance.impressions} Impressionen
@@ -574,6 +574,28 @@ export default function SearchConsoleScreen() {
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               {loadedPeriods ? comparisonPeriodLabel(loadedPeriods) : ''}
+            </Text>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 14 }]}>
+              SEO-EINORDNUNG
+            </Text>
+            <Text
+              testID="search-performance-assessment"
+              accessibilityRole="text"
+              style={[
+                styles.notice,
+                {
+                  color: result.performance.recommendationBasis.status === 'limited'
+                    ? colors.warning
+                    : colors.success,
+                  borderColor: result.performance.recommendationBasis.status === 'limited'
+                    ? colors.warning
+                    : colors.success,
+                },
+              ]}
+            >
+              {result.performance.recommendationBasis.status === 'limited'
+                ? `Geringe Datenbasis: Google hat im ausgewählten Zeitraum nur ${result.performance.impressions} Impressionen gemeldet. Das sind berichtete Messwerte, keine belastbare SEO-Empfehlung. Ändere Titel oder Beschreibung nicht allein aufgrund dieser kleinen Stichprobe. Eine erste Richtungsbewertung ist ab ${result.performance.recommendationBasis.minimumImpressions} Impressionen möglich.`
+                : `Die Schwelle für eine erste Richtungsbewertung ist mit ${result.performance.impressions} Impressionen erreicht. Das sind weiterhin berichtete Messwerte, keine automatische SEO-Empfehlung; prüfe für Änderungen an Titel oder Beschreibung zusätzlich den Seitenkontext.`}
             </Text>
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
               LÄNDER IM ZEITRAUMVERGLEICH

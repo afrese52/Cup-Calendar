@@ -135,6 +135,7 @@ async function renderCanonicalReport(
   pageFetchState: string | null = null,
   robotsTxtState: string | null = null,
   indexingState: string | null = 'INDEXING_ALLOWED',
+  impressions = 0,
 ) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -157,7 +158,16 @@ async function renderCanonicalReport(
           userCanonical,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
+        performance: {
+          clicks: 0,
+          impressions,
+          ctr: 0,
+          position: null,
+          recommendationBasis: {
+            status: impressions >= 100 ? 'directional' : 'limited',
+            minimumImpressions: 100,
+          },
+        },
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -195,7 +205,13 @@ async function renderShareableNativeReport() {
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 12, impressions: 80, ctr: 0.15, position: 4.2 },
+        performance: {
+          clicks: 12,
+          impressions: 80,
+          ctr: 0.15,
+          position: 4.2,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -272,7 +288,13 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
             lastChangedAt: '2026-11-20T10:36:01Z',
           },
         },
-        performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
+        performance: {
+          clicks: 12,
+          impressions: 340,
+          ctr: 0.035,
+          position: 8.2,
+          recommendationBasis: { status: 'directional', minimumImpressions: 100 },
+        },
         countries: [
           { country: 'DEU', clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
           { country: 'USA', clicks: 2, impressions: 15, ctr: 0.133, position: 5.2 },
@@ -619,7 +641,13 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 },
+        performance: {
+          clicks: 7,
+          impressions: 41,
+          ctr: 0.17,
+          position: 3.5,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -685,7 +713,13 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
         userCanonical: url,
         canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
       },
-      performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+      performance: {
+        clicks: 1,
+        impressions: 2,
+        ctr: 0.5,
+        position: 3,
+        recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+      },
       countries: [],
       countryComparisons: [],
       devices: [],
@@ -767,7 +801,13 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       userCanonical: url,
       canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
     },
-    performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+    performance: {
+      clicks: 1,
+      impressions: 2,
+      ctr: 0.5,
+      position: 3,
+      recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+    },
     queries: [],
     queryComparisons: [{
       query,
@@ -1055,7 +1095,13 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
+        performance: {
+          clicks: 0,
+          impressions: 0,
+          ctr: 0,
+          position: null,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -1092,4 +1138,29 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
   expect(view.getByText(
     'Google hat für diese Seite in keinem der beiden Zeiträume Gerätedaten geliefert.',
   )).toBeTruthy();
+});
+
+test('kennzeichnet drei Impressionen als zu geringe Grundlage für SEO-Änderungen', async () => {
+  const view = await renderCanonicalReport(null, null, null, null, 'INDEXING_ALLOWED', 3);
+
+  expect(await view.findByText('0 Klicks · 3 Impressionen')).toBeTruthy();
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain('Geringe Datenbasis');
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Ändere Titel oder Beschreibung nicht allein aufgrund dieser kleinen Stichprobe.',
+  );
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Eine erste Richtungsbewertung ist ab 100 Impressionen möglich.',
+  );
+});
+
+test('kennzeichnet 100 Impressionen als Grundlage für eine erste Richtungsbewertung', async () => {
+  const view = await renderCanonicalReport(null, null, null, null, 'INDEXING_ALLOWED', 100);
+
+  expect(await view.findByText('0 Klicks · 100 Impressionen')).toBeTruthy();
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Die Schwelle für eine erste Richtungsbewertung ist mit 100 Impressionen erreicht.',
+  );
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'keine automatische SEO-Empfehlung',
+  );
 });

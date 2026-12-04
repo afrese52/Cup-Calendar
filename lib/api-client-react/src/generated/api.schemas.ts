@@ -617,12 +617,30 @@ export type SearchConsoleReportItemIndexing = {
   canonicalHistory: SearchConsoleReportItemIndexingCanonicalHistory;
 };
 
+export type SearchConsoleReportItemPerformanceRecommendationBasisStatus = typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus[keyof typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus];
+
+
+export const SearchConsoleReportItemPerformanceRecommendationBasisStatus = {
+  limited: 'limited',
+  directional: 'directional',
+} as const;
+
+/**
+ * Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung.
+ */
+export type SearchConsoleReportItemPerformanceRecommendationBasis = {
+  status: SearchConsoleReportItemPerformanceRecommendationBasisStatus;
+  minimumImpressions: 100;
+};
+
 export type SearchConsoleReportItemPerformance = {
   clicks: number;
   impressions: number;
   ctr: number;
   /** @nullable */
   position: number | null;
+  /** Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung. */
+  recommendationBasis: SearchConsoleReportItemPerformanceRecommendationBasis;
 };
 
 /**

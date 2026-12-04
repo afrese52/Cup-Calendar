@@ -53,6 +53,8 @@ export * from './searchConsoleReportItem';
 export * from './searchConsoleReportItemIndexing';
 export * from './searchConsoleReportItemIndexingCanonicalHistory';
 export * from './searchConsoleReportItemPerformance';
+export * from './searchConsoleReportItemPerformanceRecommendationBasis';
+export * from './searchConsoleReportItemPerformanceRecommendationBasisStatus';
 export * from './searchConsoleReportItemQueryLimitReached';
 export * from './searchConsoleReportRequest';
 export * from './searchConsoleReportResponse';

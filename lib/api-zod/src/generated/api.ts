@@ -316,7 +316,11 @@ export const GetSearchConsoleReportResponse = zod.object({
   "clicks": zod.number(),
   "impressions": zod.number(),
   "ctr": zod.number(),
-  "position": zod.number().nullable()
+  "position": zod.number().nullable(),
+  "recommendationBasis": zod.object({
+  "status": zod.enum(['limited', 'directional']),
+  "minimumImpressions": zod.literal(100)
+}).describe('Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung.')
 }),
   "queries": zod.array(zod.object({
   "query": zod.string(),

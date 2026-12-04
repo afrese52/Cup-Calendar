@@ -6,6 +6,16 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE_URL = "https://searchconsole.googleapis.com";
 const MAX_REPORT_DAYS = 16 * 31;
 const SEARCH_QUERY_ROW_LIMIT = 100;
+export const SEARCH_CONSOLE_MIN_IMPRESSIONS_FOR_DIRECTIONAL_ASSESSMENT = 100;
+
+export function getSearchConsoleRecommendationBasis(impressions: number) {
+  return {
+    status: impressions >= SEARCH_CONSOLE_MIN_IMPRESSIONS_FOR_DIRECTIONAL_ASSESSMENT
+      ? "directional" as const
+      : "limited" as const,
+    minimumImpressions: SEARCH_CONSOLE_MIN_IMPRESSIONS_FOR_DIRECTIONAL_ASSESSMENT,
+  };
+}
 
 export type SearchConsoleReportRequest = {
   urls: string[];
@@ -33,6 +43,10 @@ export type SearchConsoleReportItem = {
     impressions: number;
     ctr: number;
     position: number | null;
+    recommendationBasis: {
+      status: "limited" | "directional";
+      minimumImpressions: number;
+    };
   };
   queries: SearchConsoleQuery[];
   queryComparisons: SearchConsoleQueryComparison[];
@@ -519,6 +533,8 @@ export function createSearchConsoleClient(options: {
 
         const userCanonical = asCanonicalUrl(index["userCanonical"]);
         const googleCanonical = asCanonicalUrl(index["googleCanonical"]);
+        const clicks = asNumber(row["clicks"]);
+        const impressions = asNumber(row["impressions"]);
         const canonicalHistory = await options.canonicalHistoryStore?.({
           url,
           userCanonical,
@@ -539,10 +555,11 @@ export function createSearchConsoleClient(options: {
             canonicalHistory,
           },
           performance: {
-            clicks: asNumber(row["clicks"]),
-            impressions: asNumber(row["impressions"]),
+            clicks,
+            impressions,
             ctr: asNumber(row["ctr"]),
             position: typeof position === "number" && Number.isFinite(position) ? position : null,
+            recommendationBasis: getSearchConsoleRecommendationBasis(impressions),
           },
           countries,
           countryComparisons: mergeMetricRows(

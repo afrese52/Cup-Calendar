@@ -4,11 +4,23 @@ import { test } from "node:test";
 import {
   createSearchConsoleClient,
   CUPCAL_SEARCH_CONSOLE_PROPERTY,
+  getSearchConsoleRecommendationBasis,
   hasCanonicalSnapshotChanged,
   SearchConsoleError,
   shouldRecordCanonicalSnapshot,
   validateSearchConsoleReportRequest,
 } from "./searchConsole.ts";
+
+test("classifies search impressions below and at the directional-review threshold", () => {
+  assert.deepEqual(getSearchConsoleRecommendationBasis(99), {
+    status: "limited",
+    minimumImpressions: 100,
+  });
+  assert.deepEqual(getSearchConsoleRecommendationBasis(100), {
+    status: "directional",
+    minimumImpressions: 100,
+  });
+});
 
 const now = new Date("2026-11-21T12:00:00.000Z");
 const validRequest = {
@@ -200,7 +212,13 @@ test("uses the readonly OAuth scope and maps index and search performance data",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
       },
     },
-    performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
+    performance: {
+      clicks: 12,
+      impressions: 340,
+      ctr: 0.035,
+      position: 8.2,
+      recommendationBasis: { status: "directional", minimumImpressions: 100 },
+    },
     countries: [
       { country: "DEU", clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
       { country: "USA", clicks: 2, impressions: 20, ctr: 0.1, position: 6.4 },
@@ -349,7 +367,13 @@ test("returns zeros when Search Console has no performance row", async () => {
   });
 
   const [result] = await client.getReport({ ...validRequest, urls: [validRequest.urls[0]] });
-  assert.deepEqual(result?.performance, { clicks: 0, impressions: 0, ctr: 0, position: null });
+  assert.deepEqual(result?.performance, {
+    clicks: 0,
+    impressions: 0,
+    ctr: 0,
+    position: null,
+    recommendationBasis: { status: "limited", minimumImpressions: 100 },
+  });
   assert.deepEqual(result?.queries, []);
   assert.deepEqual(result?.queryComparisons, []);
   assert.deepEqual(result?.queryLimitReached, { current: false, comparison: false });

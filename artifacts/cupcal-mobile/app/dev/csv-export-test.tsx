@@ -26,7 +26,13 @@ const reportItem = {
     userCanonical: 'https://cupcal.af-software.app/suche/',
     canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
   },
-  performance: { clicks: 2, impressions: 19, ctr: 0.105, position: 4.2 },
+  performance: {
+    clicks: 2,
+    impressions: 19,
+    ctr: 0.105,
+    position: 4.2,
+    recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+  },
   queries: [],
   queryComparisons: [{
     query: 'Mädchen & Fortnite Cup',

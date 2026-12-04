@@ -883,7 +883,14 @@ components:
             impressions: { type: number }
             ctr: { type: number }
             position: { type: ["number", "null"] }
-          required: [clicks, impressions, ctr, position]
+            recommendationBasis:
+              type: object
+              description: Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung.
+              properties:
+                status: { type: string, enum: [limited, directional] }
+                minimumImpressions: { type: integer, const: 100 }
+              required: [status, minimumImpressions]
+          required: [clicks, impressions, ctr, position, recommendationBasis]
         queries:
           type: array
           description: Sichtbare Suchbegriffe; Google kann seltene oder anonymisierte Begriffe ausblenden.
