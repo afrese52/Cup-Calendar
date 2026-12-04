@@ -12,7 +12,7 @@ export const legalPages: LegalPageMetadata[] = [
   {
     slug: 'datenschutz',
     path: '/datenschutz/',
-    title: 'Datenschutzerklärung | CupCal',
+    title: 'Datenschutzerklärung für CupCal: Daten und Nutzerrechte',
     description: 'Datenschutzhinweise zu CupCal: Erfahre, welche Daten wir verarbeiten, wer verantwortlich ist, wie lange sie gespeichert bleiben und welche Rechte du hast.',
     h1: 'Datenschutzerklärung',
     eyebrow: 'Datenschutz',
@@ -20,7 +20,7 @@ export const legalPages: LegalPageMetadata[] = [
   {
     slug: 'konto-loeschen',
     path: '/konto-loeschen/',
-    title: 'CupCal-Konto löschen | CupCal',
+    title: 'CupCal-Konto löschen: Anleitung, Ablauf und Bestätigung',
     description: 'Beantrage die Löschung deines CupCal-Kontos im Browser und bestätige sie sicher per E-Mail. Hier erfährst du, wie der Antrag funktioniert und was du dafür brauchst.',
     h1: 'CupCal-Konto löschen',
     eyebrow: 'Kontolöschung',

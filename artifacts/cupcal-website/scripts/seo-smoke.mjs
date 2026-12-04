@@ -22,6 +22,7 @@ import { deletionConfirmationPage, legalPages } from '../src/content/legal-pages
 import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
 import { assertSoftwareApplicationSchema } from './schema-org-validation.mjs';
 import { assertSocialTitlesMatch } from './social-title-validation.mjs';
+import { assertSeoTitleLength } from './seo-title-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
@@ -534,6 +535,7 @@ async function runSmokeTest() {
 
       const title = extractTitle(html);
       assert.ok(title, `${sitemapPageUrl.pathname} hat keinen Seitentitel.`);
+      assertSeoTitleLength(title, sitemapPageUrl.pathname);
       assertSocialTitlesMatch(
         sitemapPageUrl.pathname,
         title,

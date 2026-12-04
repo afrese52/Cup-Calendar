@@ -1,7 +1,7 @@
 export const SITE_ORIGIN = 'https://cupcal.af-software.app';
 export const SEO_DESCRIPTION_MIN_LENGTH = 145;
 export const SEO_DESCRIPTION_MAX_LENGTH = 165;
-export const HOME_PAGE_TITLE = 'Inoffizieller Fortnite-Turnierkalender | CupCal';
+export const HOME_PAGE_TITLE = 'Inoffizieller Fortnite-Turnierkalender für Cups | CupCal';
 export const HOME_PAGE_H1 = 'CupCal: der inoffizielle Kalender für Fortnite-Cups und Ligen';
 export const HOME_PAGE_DESCRIPTION =
   'Fortnite-Turnierkalender für Cups und Ligen: CupCal bietet Filter und Favoriten. Inoffizielles Fanprojekt mit Beispieldaten, noch ohne Live-Termine.';

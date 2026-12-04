@@ -5,6 +5,8 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { createServer } from 'vite';
 
+import { assertSeoTitleLength } from './seo-title-validation.mjs';
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const builtHtmlPath = path.join(projectRoot, 'dist/public/index.html');
 const prerenderTemplatePath = path.join(projectRoot, 'dist/seo-prerender-template.html');
@@ -22,10 +24,10 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;');
 }
 
-function extractDocumentTitle(html) {
+function extractDocumentTitle(html, pathname = '/') {
   const match = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   if (!match) {
-    throw new Error('HTML-Vorlage enthält keinen Seitentitel.');
+    throw new Error(`${pathname} enthält keinen Seitentitel.`);
   }
   return match[1]
     .trim()
@@ -304,6 +306,7 @@ try {
   }
 
   const home = renderPage('/', HOME_PAGE_H1.split(' für ')[0], null);
+  assertSeoTitleLength(extractDocumentTitle(home.html), '/');
   await fs.writeFile(
     path.join(outputRoot, 'index.html'),
     withHomeMetadata(
@@ -321,9 +324,7 @@ try {
       : page)
     : seoTopicPages;
   for (const page of renderedSeoTopicPages) {
-    if (page.title.length < 45 || page.title.length > 65) {
-      throw new Error(`Der Seitentitel für ${page.path} ist zu kurz oder zu lang.`);
-    }
+    assertSeoTitleLength(page.title, page.path);
     if (!page.description) {
       throw new Error(`Die Meta-Beschreibung für ${page.path} fehlt.`);
     }
@@ -347,6 +348,7 @@ try {
   }
 
   for (const page of legalPages) {
+    assertSeoTitleLength(page.title, page.path);
     const { html: renderedHtml, renderedLength } = renderPage(page.path, page.h1, null, true);
     const html = withLegalMetadata(renderedHtml, page);
     const outputPath = path.join(
