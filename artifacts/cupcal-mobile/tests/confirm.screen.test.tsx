@@ -1,7 +1,8 @@
 import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { act, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
+const mockRouterReplace = jest.fn();
 const mockRouteParams: { current: Record<string, string | string[]> } = { current: {} };
 const mockInitialUrl: { current: string | null } = { current: null };
 const mockInitialUrlPromise: { current: Promise<string | null> | null } = { current: null };
@@ -70,7 +71,7 @@ jest.mock('expo-linking', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockRouteParams.current,
-  router: { replace: jest.fn() },
+  router: { replace: mockRouterReplace },
 }));
 jest.mock('react-native-safe-area-context', () => {
   const { View } = require('react-native');
@@ -123,6 +124,7 @@ beforeEach(() => {
   mockInitialUrlPromise.current = null;
   mockUrlListener.current = null;
   mockRemoveUrlListener.mockReset();
+  mockRouterReplace.mockReset();
   mockDeletionConfirm.mockReset().mockResolvedValue(undefined);
   removeBookmarksForDeletedUser.mockReset().mockResolvedValue(undefined);
   mockPersistedSession = null;
@@ -216,6 +218,9 @@ test('meldet nach erfolgreichem Codeaustausch einen fehlgeschlagenen Sitzungsspe
     'email-confirmation-code',
     { flowId: 'confirmation-flow-id' },
   );
+
+  await fireEvent.press(view.getByTestId('email-confirmation-return-button'));
+  expect(mockRouterReplace).toHaveBeenCalledWith('/(tabs)/settings');
 });
 
 test('meldet nach tokenbasiertem Rückruf einen Speicherfehler ohne Login-Erfolg', async () => {
