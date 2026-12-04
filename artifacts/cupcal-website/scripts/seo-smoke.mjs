@@ -245,7 +245,7 @@ async function fetchSeoResource(url, options = {}) {
   return fetch(url, { ...options, headers });
 }
 
-async function assertSocialPreviewMetadata(html, pageUrl, title, description, baseUrl) {
+async function assertSocialPreviewMetadata(html, pageUrl, description, baseUrl) {
   const pathname = new URL(pageUrl).pathname;
   const requiredTags = [
     ['property', 'og:title'],
@@ -271,8 +271,6 @@ async function assertSocialPreviewMetadata(html, pageUrl, title, description, ba
     );
   }
 
-  const ogTitle = extractMetaContentByAttribute(html, 'property', 'og:title');
-  const twitterTitle = extractMetaContentByAttribute(html, 'name', 'twitter:title');
   const ogDescription = extractMetaContentByAttribute(html, 'property', 'og:description');
   const twitterDescription = extractMetaContentByAttribute(html, 'name', 'twitter:description');
   const ogUrl = extractMetaContentByAttribute(html, 'property', 'og:url');
@@ -305,7 +303,12 @@ async function assertSocialPreviewMetadata(html, pageUrl, title, description, ba
     `${pathname} Open-Graph- und Twitter-Vorschaubilder müssen übereinstimmen.`,
   );
 
-  const ogImageUrl = new URL(ogImageValue);
+  let ogImageUrl;
+  try {
+    ogImageUrl = new URL(ogImageValue);
+  } catch (error) {
+    assert.fail(`${pathname} Open-Graph-Vorschaubild ist keine gültige URL: ${error.message}`);
+  }
   assert.equal(ogImageUrl.protocol, 'https:', `${pathname} Vorschaubild muss über HTTPS geladen werden.`);
   assert.equal(
     ogImageUrl.origin,
@@ -334,10 +337,20 @@ async function assertSocialPreviewMetadata(html, pageUrl, title, description, ba
 
   let dimensions = socialImageDimensions.get(ogImageValue);
   if (!dimensions) {
-    const imageResponse = await fetchSeoResource(`${baseUrl}${ogImageUrl.pathname}`);
+    let imageResponse;
+    try {
+      imageResponse = await fetchSeoResource(`${baseUrl}${ogImageUrl.pathname}`);
+    } catch (error) {
+      assert.fail(`${pathname} Open-Graph-Vorschaubild konnte nicht abgerufen werden: ${error.message}`);
+    }
     assert.equal(imageResponse.status, 200, `${pathname} Vorschaubild muss erreichbar sein.`);
-    assertContentType(imageResponse, 'image/png', 'Das Open-Graph-Vorschaubild');
-    const imageBytes = Buffer.from(await imageResponse.arrayBuffer());
+    assertContentType(imageResponse, 'image/png', `${pathname} Open-Graph-Vorschaubild`);
+    let imageBytes;
+    try {
+      imageBytes = Buffer.from(await imageResponse.arrayBuffer());
+    } catch (error) {
+      assert.fail(`${pathname} Open-Graph-Vorschaubild konnte nicht vollständig gelesen werden: ${error.message}`);
+    }
     assert.equal(
       imageBytes.subarray(0, 8).toString('hex'),
       '89504e470d0a1a0a',
@@ -554,15 +567,7 @@ async function runSmokeTest() {
         description,
         `Twitter-Beschreibung weicht auf ${sitemapPageUrl.pathname} von der Meta-Beschreibung ab.`,
       );
-      if (isHomePage || topicPagesByUrl.has(sitemapUrl)) {
-        await assertSocialPreviewMetadata(
-          html,
-          sitemapUrl,
-          title,
-          description,
-          baseUrl,
-        );
-      }
+      await assertSocialPreviewMetadata(html, sitemapUrl, description, baseUrl);
       assert.doesNotMatch(
         extractRobotsDirectives(html).join(' '),
         /\b(?:noindex|none)\b/i,
