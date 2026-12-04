@@ -1638,6 +1638,58 @@ test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sit
   expect(view.getByTestId('sign-out-button')).toBeTruthy();
 });
 
+test.each(['ios', 'android'] as const)(
+  'behält die bestätigte Anmeldung auf %s trotz verspätetem Netzwerkfehler',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    let rejectSignIn!: (error: Error) => void;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    auth.signInWithPassword.mockImplementation(
+      () => new Promise((_resolve, reject) => { rejectSignIn = reject; }),
+    );
+
+    try {
+      const view = await openSettings();
+      await enterCredentials(view);
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      await waitFor(() => expect(rejectSignIn).toBeDefined());
+
+      await act(async () => {
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession);
+      });
+      expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+      expect(view.getByTestId('sign-out-button').props.accessibilityState).toMatchObject({
+        disabled: true,
+        busy: false,
+      });
+
+      await act(async () => {
+        rejectSignIn(new TypeError('Network request failed'));
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(view.getByTestId('sign-out-button').props.accessibilityState).toMatchObject({
+          disabled: false,
+          busy: false,
+        });
+      });
+
+      expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+      expect(view.getByText('test@example.invalid')).toBeTruthy();
+      expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
+      expect(view.queryByTestId('auth-error-message')).toBeNull();
+      expect(view.queryByText(
+        'Keine Verbindung möglich. Prüfe deine Internetverbindung und versuche es erneut.',
+      )).toBeNull();
+      expect(view.getByTestId('sign-out-button')).toBeTruthy();
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      expect(auth.signUp).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test.each([
   ['iOS', 'Anmeldung', 'ios', 'sign-in'],
   ['Android', 'Anmeldung', 'android', 'sign-in'],
