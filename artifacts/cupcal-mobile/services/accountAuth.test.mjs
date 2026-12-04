@@ -7,6 +7,7 @@ import {
   friendlyAuthError,
   getRateLimitRetryAfterSeconds,
   resendAccountConfirmation,
+  SESSION_PERSISTENCE_ERROR_CODE,
   signOutAccount,
   submitAccountAuth,
   watchAuthSession,
@@ -279,6 +280,26 @@ test('zeigt einen verständlichen Fehler bei abgelehnter Anmeldung', async () =>
   assert.deepEqual(result, {
     ok: false,
     error: 'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+  });
+});
+
+test('meldet bei fehlgeschlagener Sitzungsablage keine erfolgreiche Passwortanmeldung', async () => {
+  const persistenceError = Object.assign(
+    new Error('Die Sitzung konnte nicht gespeichert werden.'),
+    { code: SESSION_PERSISTENCE_ERROR_CODE },
+  );
+  const result = await submitAccountAuth(createAuth({
+    signInWithPassword: async () => { throw persistenceError; },
+  }), {
+    mode: 'sign-in',
+    email: 'test@example.invalid',
+    password: 'test-password',
+    requestPasswordReset: async () => {},
+  });
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'Die Anmeldung konnte auf diesem Gerät nicht gespeichert werden. Du bist nicht angemeldet. Prüfe den Gerätespeicher und versuche es erneut.',
   });
 });
 
