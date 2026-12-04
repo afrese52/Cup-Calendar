@@ -115,6 +115,11 @@ router.post("/v1/account/deletion/confirm", async (req, res): Promise<void> => {
   try {
     const { error } = await getSupabaseAdmin().auth.admin.deleteUser(resolution.user.id);
     if (error) {
+      if (error.status === 404) {
+        // A concurrent confirmation may already have deleted this account.
+        res.status(204).end();
+        return;
+      }
       req.log.error(
         { authStatus: error.status, authCode: error.code },
         "Supabase could not delete the confirmed account",

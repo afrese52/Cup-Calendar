@@ -9,10 +9,12 @@ const currentSigningKey = "current-test-signing-key-for-account-deletion";
 const previousSigningKey = "previous-test-signing-key-for-account-deletion";
 const authenticatedUserId = "123e4567-e89b-12d3-a456-426614174000";
 const secondAuthenticatedUserId = "123e4567-e89b-12d3-a456-426614174001";
+const thirdAuthenticatedUserId = "123e4567-e89b-12d3-a456-426614174002";
 const accountIdsByAccessToken = new Map([
   ["test-user-access-token", authenticatedUserId],
   ["account-a-access-token", authenticatedUserId],
   ["account-b-access-token", secondAuthenticatedUserId],
+  ["account-c-access-token", thirdAuthenticatedUserId],
 ]);
 
 function saveEnvironmentValue(name) {
@@ -50,13 +52,25 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     saveEnvironmentValue("CUPCAL_ACCOUNT_DELETION_PREVIOUS_SIGNING_KEY"),
   ];
   const deletionRequests = [];
-  const mockAccounts = new Set([authenticatedUserId, secondAuthenticatedUserId]);
+  const mockAccounts = new Set([
+    authenticatedUserId,
+    secondAuthenticatedUserId,
+    thirdAuthenticatedUserId,
+  ]);
   const mockFavoritesByAccount = new Map([
     [authenticatedUserId, ["favorite-a-one", "favorite-a-two"]],
     [secondAuthenticatedUserId, ["favorite-b-one"]],
+    [thirdAuthenticatedUserId, ["favorite-c-one"]],
   ]);
   let failNextDeleteWithNetworkError = false;
   let rejectDeletedAccountSessions = false;
+  let concurrentDeleteTarget = null;
+  let concurrentDeleteArrivals = 0;
+  let releaseConcurrentDeletes;
+  const concurrentDeleteBarrier = new Promise((resolve) => {
+    releaseConcurrentDeletes = resolve;
+  });
+  let effectiveConcurrentDeletions = 0;
   const captureMockState = () => ({
     accounts: [...mockAccounts].sort(),
     favorites: [...mockFavoritesByAccount.entries()]
@@ -80,6 +94,20 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
         const requestedAccountId = decodeURIComponent(adminUserMatch[1]);
         if (method === "DELETE") {
           deletionRequests.push(url);
+          if (requestedAccountId === concurrentDeleteTarget) {
+            concurrentDeleteArrivals += 1;
+            if (concurrentDeleteArrivals === 2) releaseConcurrentDeletes();
+            await concurrentDeleteBarrier;
+            if (!mockAccounts.delete(requestedAccountId)) {
+              return Response.json(
+                { code: "user_not_found", message: "User not found" },
+                { status: 404 },
+              );
+            }
+            effectiveConcurrentDeletions += 1;
+            mockFavoritesByAccount.delete(requestedAccountId);
+            return new Response(null, { status: 204 });
+          }
           if (failNextDeleteWithNetworkError) {
             failNextDeleteWithNetworkError = false;
             throw new TypeError("fetch failed");
@@ -239,6 +267,7 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
 
     const accountAHeaders = { Authorization: "Bearer account-a-access-token" };
     const accountBHeaders = { Authorization: "Bearer account-b-access-token" };
+    const accountCHeaders = { Authorization: "Bearer account-c-access-token" };
     const parallelResponses = await Promise.all([
       originalFetch(`${baseUrl}/request`, { method: "POST", headers: accountAHeaders }),
       originalFetch(`${baseUrl}/request`, { method: "POST", headers: accountBHeaders }),
@@ -296,6 +325,53 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       captureMockState(),
       stateBeforeForeignConfirmations,
       "Abgelehnte fremde Links müssen beide Konten und alle Favoriten unverändert lassen.",
+    );
+
+    const concurrentToken = createAccountDeletionToken(thirdAuthenticatedUserId, currentSigningKey);
+    const deletionsBeforeConcurrentConfirmations = deletionRequests.length;
+    const stateBeforeConcurrentConfirmations = captureMockState();
+    concurrentDeleteTarget = thirdAuthenticatedUserId;
+    const concurrentConfirmations = await Promise.all([
+      originalFetch(`${baseUrl}/confirm`, {
+        method: "POST",
+        headers: { ...accountCHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmationToken: concurrentToken.token }),
+      }),
+      originalFetch(`${baseUrl}/confirm`, {
+        method: "POST",
+        headers: { ...accountCHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmationToken: concurrentToken.token }),
+      }),
+    ]);
+    concurrentDeleteTarget = null;
+
+    assert.deepEqual(
+      concurrentConfirmations.map((response) => response.status),
+      [204, 204],
+      "Parallele Bestätigungen desselben Links müssen beide als erledigt gelten.",
+    );
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeConcurrentConfirmations + 2,
+      "Der Test muss beide parallelen Aufrufe des Admin-Endpunkts tatsächlich erreicht haben.",
+    );
+    assert.equal(
+      effectiveConcurrentDeletions,
+      1,
+      "Der parallele Wiederholungsversuch darf die Kontolöschung nur einmal wirksam ausführen.",
+    );
+    assert.equal(mockAccounts.has(thirdAuthenticatedUserId), false);
+    assert.deepEqual(
+      captureMockState(),
+      {
+        accounts: stateBeforeConcurrentConfirmations.accounts.filter(
+          (accountId) => accountId !== thirdAuthenticatedUserId,
+        ),
+        favorites: stateBeforeConcurrentConfirmations.favorites.filter(
+          ([accountId]) => accountId !== thirdAuthenticatedUserId,
+        ),
+      },
+      "Die Kontolöschung und der Favoritenabgleich müssen trotz paralleler Bestätigung genau einmal wirksam sein.",
     );
 
     const replayHeaders = {
