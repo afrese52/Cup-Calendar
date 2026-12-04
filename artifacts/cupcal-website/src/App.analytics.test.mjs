@@ -100,6 +100,16 @@ async function renderApp(pathname, clearEvents = true) {
   });
 }
 
+async function reloadApp(pathname) {
+  await act(async () => {
+    root.unmount();
+  });
+  root = createRoot(dom.window.document.getElementById('root'));
+  await act(async () => {
+    root.render(createElement(App, { pathname }));
+  });
+}
+
 async function click(testId) {
   const element = dom.window.document.querySelector(`[data-testid="${testId}"]`);
   assert.ok(element, `Element mit data-testid="${testId}" muss vorhanden sein`);
@@ -385,6 +395,53 @@ test('Wiederholte Bereichsansichten zählen nur einmal und bleiben ohne CTA-Zuor
       ['content_section_view', { section: 'availability', page: '/vor-dem-klick/' }],
       ['content_section_view', { section: 'availability', page: '/nach-dem-klick/', cta_placement: 'header' }],
     ],
+  );
+
+  autoIntersect = true;
+});
+
+test('CTA-Platzierung bleibt nach einem Neuladen im selben Tab zugeordnet', async () => {
+  autoIntersect = false;
+  dom.window.sessionStorage.clear();
+  await renderApp('/');
+
+  await click('button-availability');
+  assert.equal(
+    dom.window.sessionStorage.getItem('cupcal:availability-cta-placement'),
+    'hero',
+    'Der CTA-Klick muss seine Platzierung in der Browser-Sitzung speichern',
+  );
+
+  trackedEvents.length = 0;
+  await reloadApp('/');
+  await viewAvailabilitySection();
+
+  assert.deepEqual(
+    trackedEvents.filter(([name]) => name === 'content_section_view'),
+    [
+      ['content_section_view', { section: 'availability', page: '/', cta_placement: 'hero' }],
+    ],
+    'Die neu erstellte App muss die CTA-Platzierung aus derselben Browser-Sitzung lesen',
+  );
+
+  autoIntersect = true;
+});
+
+test('Neuladen ohne vorherigen CTA lässt die Verfügbarkeitsansicht unverknüpft', async () => {
+  autoIntersect = false;
+  dom.window.sessionStorage.clear();
+  await renderApp('/');
+  trackedEvents.length = 0;
+
+  await reloadApp('/');
+  await viewAvailabilitySection();
+
+  assert.deepEqual(
+    trackedEvents.filter(([name]) => name === 'content_section_view'),
+    [
+      ['content_section_view', { section: 'availability', page: '/' }],
+    ],
+    'Ohne gespeicherten CTA darf das Ansichtsereignis keine CTA-Platzierung enthalten',
   );
 
   autoIntersect = true;
