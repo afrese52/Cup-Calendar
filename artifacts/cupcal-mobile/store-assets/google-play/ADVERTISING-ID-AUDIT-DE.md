@@ -183,7 +183,59 @@ Werbe-ID-Verstoß. Für die Fortsetzung genügt ein lesender Console-Zugang
 oder eine aktuelle Dokumentation der obigen Console-Ansichten und der
 Bundle-Zuordnung; es wird kein Schlüssel im Chat benötigt.
 
-## Quellen und Prüfgrenzen
+## Lokaler Berechtigungscheck vor künftigen Store-Uploads
+
+Für jedes **separat freigegebene** neue Release das tatsächlich vorgesehene,
+bereits fertige AAB lokal prüfen. Im Repository-Hauptverzeichnis:
+
+```sh
+python3 -B artifacts/cupcal-mobile/scripts/check-aab-ad-permissions.py /pfad/zum/release.aab
+```
+
+Alternativ aus `artifacts/cupcal-mobile`:
+
+```sh
+pnpm run validate:aab-ad-permissions /pfad/zum/release.aab
+pnpm run test:aab-ad-permissions
+```
+
+Voraussetzung: Python 3.9 oder neuer mit Standardbibliothek; kein Java,
+Bundletool, Android-SDK, Netzwerkzugriff oder zusätzliches Python-Paket nötig.
+Der Check liest jedes `<modul>/manifest/AndroidManifest.xml` direkt aus dem
+AAB-ZIP und dekodiert AAPT2-Protobuf-XML, einschließlich Feature-Modulen und
+SDK-begrenzter `uses-permission`-Deklarationen. Er prüft **nicht nur `app.json`**.
+Text-XML oder unlesbare/fehlende/doppelte Modulmanifeste werden nicht als
+unauffällig durchgewunken. Pro Manifest gilt eine Sicherheitsgrenze von 16 MiB.
+
+Geprüft werden `com.google.android.gms.permission.AD_ID` sowie ergänzend
+sämtliche `android.permission.*`-Namen mit `ADSERVICES` oder `AD_SERVICES`
+(auch künftig hinzukommende Rechte dieser Namensfamilie).
+Jeder Treffer wird mit Manifestpfad und vollständigem Berechtigungsnamen als
+**neuer Fund gegenüber dem berechtigungsfreien Audit** oben gemeldet. Es
+gibt keine automatische Erlaubnisliste; wiederholte Prüfungen melden denselben
+Fund erneut. Diese Einordnung bedeutet nicht, dass die Nutzung bewiesen ist.
+
+| Exit-Code | Bedeutung / nächster Schritt |
+| --- | --- |
+| `0` | Alle Modulmanifeste gelesen, keine gesuchte Berechtigung; übrige Release-Prüfungen bleiben nötig. |
+| `1` | Mindestens ein Fund: Upload anhalten, Modul/Abhängigkeit und tatsächliche Nutzung untersuchen; weitere Schritte separat freigeben. |
+| `2` | Prüfung technisch fehlgeschlagen oder Aufruf ungültig: keine Freigabe, Ursache beheben und erneut prüfen. |
+
+Für den Release-Nachweis Ausgabe einschließlich AAB-Pfad, SHA-256,
+aller geprüften Module und Exit-Code festhalten. Der Check liest ausschließlich:
+Er entfernt keine Rechte, verändert weder AAB noch App-Konfiguration oder
+Console-Antwort und startet weder Build noch Upload. Fehlende Rechte beweisen
+keine fehlende Laufzeitnutzung; DEX-/SDK- und aktive Play-Track-Prüfungen aus
+diesem Audit werden dadurch nicht ersetzt.
+
+Die kleinen positiven und negativen XML-Fixtures liegen unter
+`scripts/fixtures/aab-ad-permissions/`. Die Tests kodieren sie zu binären
+AAPT2-Protobuf-Manifesten und packen temporäre AAB-ZIPs, darunter ein
+unauffälliges Basismodul mit ausschließlich im Feature-Modul vorhandenen
+Werberechten. Zusätzlich werden unter anderem beschädigte Module,
+fehlendes Basismodul, doppelte Manifestpfade und die CLI-Exit-Codes geprüft.
+
+## Quellen und Prüfgrenzen (historisches Audit)
 
 - [Google Play: Werbe-ID](https://support.google.com/googleplay/android-developer/answer/6048248?hl=de),
   am Prüfdatum gelesen: AD_ID-Anforderung bei Ziel-Android 13 oder höher,
