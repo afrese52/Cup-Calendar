@@ -16,6 +16,7 @@ import {
   confirmEmailCode,
   emailConfirmationLinkError,
   friendlyAuthError,
+  SESSION_PERSISTENCE_ERROR_CODE,
 } from '@/services/accountAuth';
 import { supabase } from '@/services/supabase';
 
@@ -161,16 +162,17 @@ export default function ConfirmEmailScreen() {
         const errorDetails = typeof error === 'object' && error !== null
           ? error as { code?: unknown; message?: unknown }
           : {};
+        const errorCode = typeof errorDetails.code === 'string' ? errorDetails.code : undefined;
+        const errorDescription = error instanceof Error
+          ? error.message
+          : typeof errorDetails.message === 'string'
+            ? errorDetails.message
+            : undefined;
         const confirmationError = isDeletion
-          ? null
-          : emailConfirmationLinkError(
-            typeof errorDetails.code === 'string' ? errorDetails.code : undefined,
-            error instanceof Error
-              ? error.message
-              : typeof errorDetails.message === 'string'
-                ? errorDetails.message
-                : undefined,
-          );
+          ? errorCode === SESSION_PERSISTENCE_ERROR_CODE
+            ? 'Die Bestätigungssitzung konnte auf diesem Gerät nicht gespeichert werden. Dein CupCal-Konto wurde nicht gelöscht. Melde dich erneut an und fordere danach einen neuen Löschlink an.'
+            : null
+          : emailConfirmationLinkError(errorCode, errorDescription);
         setMessage(
           confirmationError ?? friendlyAuthError(
             error,
