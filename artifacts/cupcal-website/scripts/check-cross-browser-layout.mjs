@@ -11,6 +11,7 @@ import { seoTopicPages } from '../src/content/seo-pages.ts';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(projectRoot, 'dist/public');
+const blockWebFonts = process.argv.includes('--block-web-fonts');
 const viewports = [
   { label: '320×844 Hochformat', width: 320, height: 844 },
   { label: '360×800 Hochformat', width: 360, height: 800 },
@@ -276,10 +277,13 @@ function assertLayout(browserName, route, viewport, result) {
   if (result.headings.length === 0) {
     issues.push('Keine sichtbare Überschrift gefunden');
   }
-  if (!result.loadedFonts.includes('Barlow Condensed')) {
+  if (blockWebFonts && result.loadedFonts.length > 0) {
+    issues.push(`Trotz Schriftsperre wurden Webschriften geladen: ${result.loadedFonts.join(', ')}`);
+  }
+  if (!blockWebFonts && !result.loadedFonts.includes('Barlow Condensed')) {
     issues.push('Webschrift „Barlow Condensed“ wurde nicht geladen');
   }
-  if (!result.loadedFonts.includes('DM Sans')) {
+  if (!blockWebFonts && !result.loadedFonts.includes('DM Sans')) {
     issues.push('Webschrift „DM Sans“ wurde nicht geladen');
   }
   for (const heading of result.headings) {
@@ -326,6 +330,13 @@ async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
       for (const viewport of viewports) {
         const page = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height } });
         try {
+          let blockedFontRequests = 0;
+          if (blockWebFonts) {
+            await page.route(/^https:\/\/fonts\.(?:googleapis|gstatic)\.com\//, (request) => {
+              blockedFontRequests += 1;
+              return request.abort();
+            });
+          }
           const pageErrors = [];
           page.on('pageerror', (error) => pageErrors.push(error.message));
           const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -339,6 +350,12 @@ async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
             new Promise((resolve) => setTimeout(resolve, 5_000)),
           ]));
           const result = await inspectLayout(page);
+          if (blockWebFonts) {
+            assert.ok(
+              blockedFontRequests > 0,
+              `${browserName} · ${route.path} · ${viewport.label}: Keine externe Schriftanfrage blockiert; Ersatzschriftprüfung nicht belegt.`,
+            );
+          }
           assertLayout(browserName, route, viewport, result);
           assert.deepEqual(
             pageErrors,
@@ -348,7 +365,9 @@ async function runBrowser(browserName, browserType, baseUrl, basePath, pages) {
           passed += 1;
           console.log(
             `${browserName} · ${route.path} · ${viewport.label}: „${result.headings[0]?.text}“; ` +
-            `${result.loadedFonts.join(' und ')} geladen.`,
+            (blockWebFonts
+              ? `Ersatzschriften aktiv; ${blockedFontRequests} Schriftanfragen blockiert.`
+              : `${result.loadedFonts.join(' und ')} geladen.`),
           );
         } finally {
           await page.close();
@@ -382,7 +401,8 @@ async function run() {
     totalPassed += await runBrowser('Firefox', firefox, baseUrl, basePath, pages);
     totalPassed += await runBrowser('WebKit (Safari-Engine)', webkit, baseUrl, basePath, pages);
     console.log(
-      `Cross-Browser-Layoutcheck bestanden: ${totalPassed} Kombinationen aus Browser, Seite und Viewport.`,
+      `Cross-Browser-Layoutcheck bestanden: ${totalPassed} Kombinationen aus Browser, Seite und Viewport` +
+      `${blockWebFonts ? ' mit Ersatzschriften' : ''}.`,
     );
   } finally {
     await closeServer(server);

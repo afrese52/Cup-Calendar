@@ -157,3 +157,17 @@ Nach dem Produktionsbuild ausführen:
 pnpm --filter @workspace/cupcal-website exec playwright install webkit firefox
 pnpm --filter @workspace/cupcal-website run test:cross-browser-layout
 ```
+
+Die identischen 48 Kombinationen (zwei Browser, vier Seiten und sechs
+Bildschirmgrößen) lassen sich mit gezielt blockierten Webschriften prüfen:
+
+```sh
+pnpm --filter @workspace/cupcal-website run test:cross-browser-layout --block-web-fonts
+```
+
+Die Sperre wird vor dem Seitenaufruf für `fonts.googleapis.com` und
+`fonts.gstatic.com` eingerichtet. Jeder Aufruf muss mindestens eine blockierte
+Schriftanfrage nachweisen und darf keine geladene Webschrift enthalten.
+Überschriften, Navigation und Fließtext müssen auch mit Ersatzschriften ohne
+Abschneiden, Überlappung oder horizontalen Seitenüberlauf lesbar bleiben.
+Fehler nennen weiterhin Browser, Seite, Bildschirmgröße und betroffenen Text.
