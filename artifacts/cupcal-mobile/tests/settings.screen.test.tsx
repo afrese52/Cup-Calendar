@@ -2624,6 +2624,63 @@ test.each([
   },
 );
 
+test('verwirft den alten Erfolg nach erneutem Öffnen und erlaubt eine neue Passwortlink-Anfrage', async () => {
+  let finishOldRequest!: (result: { error: Error | null }) => void;
+  let finishNewRequest!: (result: { error: Error | null }) => void;
+  auth.resetPasswordForEmail
+    .mockImplementationOnce(
+      () => new Promise((resolve) => { finishOldRequest = resolve; }),
+    )
+    .mockImplementationOnce(
+      () => new Promise((resolve) => { finishNewRequest = resolve; }),
+    );
+  mockRouteParams.authMode = 'forgot-password';
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+  expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+    disabled: true,
+    busy: true,
+  });
+
+  mockRouteParams.authMode = undefined;
+  await view.rerender(<SettingsScreen />);
+  await waitFor(() => {
+    expect(view.getByText('Bei CupCal anmelden')).toBeTruthy();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+  });
+
+  mockRouteParams.authMode = 'forgot-password';
+  await view.rerender(<SettingsScreen />);
+  await waitFor(() => {
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+  });
+
+  await act(async () => finishOldRequest({ error: null }));
+  await waitFor(() => {
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+      disabled: false,
+      busy: false,
+    });
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+  });
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+  expect(view.getByTestId('auth-submit-button').props.accessibilityState).toMatchObject({
+    disabled: true,
+    busy: true,
+  });
+
+  await act(async () => finishNewRequest({ error: null }));
+  const successMessage = await view.findByTestId('auth-success-message');
+  expect(successMessage.props.children).toContain('erhältst du in Kürze einen Wiederherstellungslink.');
+  expect(view.getAllByTestId('auth-success-message')).toHaveLength(1);
+});
+
 test('zeigt im direkt geöffneten Wiederherstellungsmodus den Fehler einer neuen Linkanfrage verständlich an', async () => {
   mockRouteParams.authMode = 'forgot-password';
   auth.resetPasswordForEmail.mockResolvedValue({
