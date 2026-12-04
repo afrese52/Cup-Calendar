@@ -1529,6 +1529,84 @@ test.each([
   }
 });
 
+test('hält lange Drosselungstexte bei schmaler Breite lesbar und den gesperrten Button erreichbar', async () => {
+  const originalWindow = ReactNative.Dimensions.get('window');
+  const originalScreen = ReactNative.Dimensions.get('screen');
+  const narrowDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  ReactNative.Dimensions.set({
+    window: narrowDimensions,
+    screen: narrowDimensions,
+  });
+  mockSaveNewPassword.mockRejectedValueOnce(
+    Object.assign(new Error('Too many requests'), {
+      code: 'over_request_rate_limit',
+      status: 429,
+      retryAfter: 3_665,
+    }),
+  );
+  let view: Awaited<ReturnType<typeof render>> | undefined;
+
+  try {
+    const rendered = await render(<ResetPasswordScreen />);
+    view = rendered;
+    await waitFor(() => expect(rendered.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(rendered.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+    await fireEvent.changeText(rendered.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+    jest.useFakeTimers({ now: Date.now() });
+    await fireEvent.press(rendered.getByTestId('reset-password-submit-button'));
+
+    const scrollView = rendered.getByTestId('reset-password-scroll-view');
+    const error = rendered.getByText(
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 61 Minuten und 5 Sekunden und versuche es dann erneut.',
+    );
+    const countdown = rendered.getByTestId('reset-password-retry-countdown');
+    const countdownText = rendered.getByText('Du kannst es in 61 Minuten und 5 Sekunden erneut versuchen.');
+    const button = rendered.getByTestId('reset-password-submit-button');
+    const buttonText = rendered.getByText('Bitte warten (61 Minuten und 5 Sekunden)');
+
+    expect(ReactNative.Dimensions.get('window').width).toBe(320);
+    expect(scrollView.props.scrollEnabled).toBe(true);
+    expect(ReactNative.StyleSheet.flatten(scrollView.props.style).flex).toBe(1);
+    expect(countdown.props.accessibilityLabel).toBe(
+      'Wartezeit: Du kannst es in 61 Minuten und 5 Sekunden erneut versuchen.',
+    );
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    expect(buttonText.props.children).toBe('Bitte warten (61 Minuten und 5 Sekunden)');
+
+    for (const text of [error, countdown, countdownText, buttonText]) {
+      expect(text.props.numberOfLines).toBeUndefined();
+      expect(text.props.ellipsizeMode).toBeUndefined();
+      expect(text.props.allowFontScaling).not.toBe(false);
+    }
+    expect(ReactNative.StyleSheet.flatten(error.props.style).lineHeight).toBe(36);
+    expect(ReactNative.StyleSheet.flatten(countdown.props.style).lineHeight).toBe(36);
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 800 },
+        contentSize: { width: 320, height: 1_600 },
+        layoutMeasurement: { width: 320, height: 320 },
+      },
+    });
+    expect(rendered.getByText(
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 61 Minuten und 5 Sekunden und versuche es dann erneut.',
+    )).toBeTruthy();
+    expect(rendered.getByTestId('reset-password-retry-countdown')).toBeTruthy();
+    expect(rendered.getByText('Bitte warten (61 Minuten und 5 Sekunden)')).toBeTruthy();
+    expect(rendered.getByTestId('reset-password-submit-button').props.accessibilityState)
+      .toMatchObject({ disabled: true, busy: false });
+  } finally {
+    if (view) await act(async () => view?.unmount());
+    jest.useRealTimers();
+    await act(async () => {
+      ReactNative.Dimensions.set({
+        window: originalWindow,
+        screen: originalScreen,
+      });
+    });
+  }
+});
+
 test.each([
   ['fehlender Wert', undefined],
   ['Nullwert', null],
