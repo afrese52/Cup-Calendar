@@ -297,6 +297,43 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     );
     assert.ok(parallelLinks.every((link) => Number.isFinite(Date.parse(link.expiresAt))));
 
+    const deletionsBeforeMixedSessionRequests = deletionRequests.length;
+    const stateBeforeMixedSessionRequests = captureMockState();
+    const mixedSessionResponses = await Promise.all([
+      originalFetch(`${baseUrl}/request`, {
+        method: "POST",
+        headers: accountBHeaders,
+      }),
+      originalFetch(`${baseUrl}/request`, {
+        method: "POST",
+        headers: { Authorization: "Bearer invalid-session-token" },
+      }),
+    ]);
+    assert.deepEqual(
+      mixedSessionResponses.map((response) => response.status),
+      [200, 401],
+      "Eine ungültige Sitzung darf die gleichzeitige gültige Linkanforderung nicht blockieren.",
+    );
+    const [validSessionLink, invalidSessionBody] = await Promise.all(
+      mixedSessionResponses.map((response) => response.json()),
+    );
+    assert.equal(
+      verifyAccountDeletionToken(validSessionLink.confirmationToken, currentSigningKey)?.sub,
+      secondAuthenticatedUserId,
+      "Der gültige Link muss ausschließlich dem Konto seiner Sitzung gehören.",
+    );
+    assert.ok(Number.isFinite(Date.parse(validSessionLink.expiresAt)));
+    assert.deepEqual(invalidSessionBody, {
+      error: "Bitte melde dich zuerst an.",
+    });
+    assert.equal(
+      Object.hasOwn(invalidSessionBody, "confirmationToken"),
+      false,
+      "Eine ungültige Sitzung darf keinen Bestätigungslink erhalten.",
+    );
+    assert.equal(deletionRequests.length, deletionsBeforeMixedSessionRequests);
+    assert.deepEqual(captureMockState(), stateBeforeMixedSessionRequests);
+
     const deletionsBeforeForeignConfirmations = deletionRequests.length;
     const stateBeforeForeignConfirmations = captureMockState();
     const foreignConfirmations = await Promise.all([
