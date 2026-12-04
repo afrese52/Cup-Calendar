@@ -131,6 +131,42 @@ HTTPS-URL des API-Servers im Supabase-Dashboard eingetragen und der Hook dort
 aktiviert werden. Bei dieser Prüfung wurde keine Änderung an der App-
 Veröffentlichung oder Auth-Konfiguration vorgenommen.
 
+## Dashboardstatus und empfohlene Konfiguration
+
+Am 4. Dezember 2026 zeigte der bereitgestellte Supabase-Screenshot das Formular
+„Add Send Email hook“ mit noch nicht gespeicherten Einstellungen: „Postgres“
+war ausgewählt, es war keine Funktion gesetzt, und „Create hook“ war noch nicht
+ausgeführt. Der aktivierte Schalter in diesem Entwurfsformular belegt deshalb
+keine gespeicherte oder funktionierende Hook-Aktivierung. Für CupCal ist
+„HTTPS“ statt „Postgres“ erforderlich.
+
+Der produktive API-Endpunkt ist unter
+`https://cupcal.af-software.app/api/v1/hooks/send-email` erreichbar. Die
+Gesundheitsroute antwortete mit HTTP 200. Ein absichtlich ungültiger,
+nicht versendender POST an den Hook antwortete mit HTTP 503, weil
+`SUPABASE_AUTH_SEND_EMAIL_HOOK_SECRET` in der Produktionsumgebung fehlt. Auch
+`IONOS_SMTP_USER` und `IONOS_SMTP_PASSWORD` sind dort nicht hinterlegt. Es
+wurde keine E-Mail versendet; der Hook ist noch nicht versandbereit.
+
+Für eine spätere Aktivierung müssen diese Punkte zusammenpassen:
+
+1. In Supabase **Authentication → Hooks → Send Email** den Hook-Typ **HTTPS**
+   wählen und als URL
+   `https://cupcal.af-software.app/api/v1/hooks/send-email` eintragen.
+2. Das Supabase-Hook-Geheimnis im Format `v1,whsec_…` sicher in Supabase und
+   als Replit-Secret `SUPABASE_AUTH_SEND_EMAIL_HOOK_SECRET` hinterlegen.
+3. Die IONOS-Mailbox als Replit-Produktions-Secrets
+   `IONOS_SMTP_USER` und `IONOS_SMTP_PASSWORD` bereitstellen. Der Endpunkt
+   verwendet `smtp.ionos.de` mit SSL/TLS auf Port 465.
+4. Den Hook erst aktivieren, wenn alle drei Secrets vorhanden sind und ein
+   entbehrliches Testkonto mit zugänglichem Postfach für einen kontrollierten
+   Versand bereitsteht. Das Aktivieren ersetzt Supabases eingebauten Versand
+   für alle Auth-E-Mailtypen, nicht nur für Kontolöschungen.
+
+Secrets dürfen weder in Chatnachrichten noch in Screenshots oder Quellcode
+eingetragen werden. Der Test muss den Versand in einem Testpostfach bestätigen;
+ein erfolgreicher API-Healthcheck oder HTTP-Status allein genügt dafür nicht.
+
 ## Sicherheitsprüfungen ohne echte Kontolöschung
 
 Die lokalen Tests prüfen:
