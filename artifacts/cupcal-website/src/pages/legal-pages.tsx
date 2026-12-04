@@ -110,7 +110,7 @@ export function LegalPageView({ page }: { page: LegalPageMetadata }) {
 
   return (
     <LegalShell page={page}>
-      <p className="legal-updated">Stand: 23. November 2026</p>
+      <p className="legal-updated">Stand: 4. Dezember 2026</p>
       <p className="legal-lead">
         Diese Erklärung beschreibt, welche personenbezogenen Daten CupCal verarbeitet, zu welchen Zwecken und wie lange.
       </p>
@@ -201,10 +201,11 @@ export function LegalPageView({ page }: { page: LegalPageMetadata }) {
           </li>
           <li>
             <strong>Replit:</strong> Hosting der CupCal-Website und API über die veröffentlichte
-            Autoscale-Bereitstellung unter cupcal.af-software.app. Die verfügbaren Bereitstellungsdaten
-            enthalten keine geografische Region; der Hosting- und Verarbeitungsort ist daher nicht
-            bestätigt. Replit-Analytics war in der Live-Prüfung vom 27. November 2026 in den geprüften
-            Website-Antworten eingebunden.
+            Autoscale-Bereitstellung unter cupcal.af-software.app. In Publishing &gt; Advanced ist
+            „Europe EU“ als Hostingregion dieser Bereitstellung angegeben. Das bestätigt den
+            Replit-Hostingstandort der Website und API, nicht jedoch den Verarbeitungsort von
+            Replit-Analytics oder anderer externer Dienste. Replit-Analytics war in der Live-Prüfung
+            vom 27. November 2026 in den geprüften Website-Antworten eingebunden.
             Weitere Informationen:{' '}
             <a href="https://replit.com/privacy" target="_blank" rel="noopener noreferrer">Datenschutz bei Replit</a>.
           </li>
