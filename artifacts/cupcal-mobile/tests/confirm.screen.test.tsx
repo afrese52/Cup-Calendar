@@ -643,6 +643,27 @@ test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehl
   });
 });
 
+test('bestätigt Routenparameter, wenn die Start-URL erfolgreich leer ist', async () => {
+  mockInitialUrlPromise.current = Promise.resolve(null);
+  mockRouteParams.current = {
+    code: 'route-confirmation-code',
+    flow_id: 'route-confirmation-flow',
+  };
+  const view = await render(<ConfirmEmailScreen />);
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith(
+      'route-confirmation-code',
+      { flowId: 'route-confirmation-flow' },
+    );
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+  });
+});
+
 test('verarbeitet nach URL-Lesefehler Routenparameter und zwei wartende Links in Empfangsreihenfolge', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
