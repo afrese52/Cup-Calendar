@@ -745,6 +745,82 @@ test('aktualisiert eine automatische Region nach der Rückkehr in die App', asyn
   }
 });
 
+test('behält eine manuelle Region bei, wenn die Ortung nach der Rückkehr verspätet endet', async () => {
+  let savedPreference: { region: string; source: 'automatic' | 'manual' } = {
+    region: 'EU',
+    source: 'automatic',
+  };
+  mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue(savedPreference as never);
+  mockRegionPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+    savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
+  });
+
+  const automaticRegion = {
+    status: 'ready',
+    region: 'EU',
+    permission: {
+      granted: true,
+      status: 'granted',
+      canAskAgain: true,
+      expires: 'never',
+    },
+  };
+  let resolveDelayedRegion: ((region: typeof automaticRegion) => void) | undefined;
+  mockDeviceRegion.resolveDeviceRegion
+    .mockResolvedValueOnce(automaticRegion as never)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDelayedRegion = resolve;
+        }) as never,
+    );
+
+  let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    (eventName, listener) => {
+      if (eventName === 'change') notifyAppStateChange = listener;
+      return { remove: jest.fn() };
+    },
+  );
+
+  try {
+    const view = await render(<CalendarScreen />);
+    await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(savedPreference).toEqual({ region: 'EU', source: 'automatic' }),
+    );
+
+    await act(async () => {
+      notifyAppStateChange?.('background');
+      notifyAppStateChange?.('active');
+    });
+    await waitFor(() => {
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2);
+      expect(resolveDelayedRegion).toBeDefined();
+    });
+
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+    await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+    await waitFor(() => {
+      expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' });
+      expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+        .toBe(true);
+    });
+
+    await act(async () => {
+      resolveDelayedRegion?.(automaticRegion);
+    });
+
+    expect(view.getByText('Manuell ausgewählt · NAE')).toBeTruthy();
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(savedPreference).toEqual({ region: 'NAE', source: 'manual' });
+    expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledTimes(2);
+  } finally {
+    addAppStateListener.mockRestore();
+  }
+}, 15000);
+
 test.each(['android', 'ios'] as const)(
   'führt nach der Freigabe in den Geräteeinstellungen den Standortcheck auf %s fort',
   async (platform) => {
