@@ -37,21 +37,33 @@ function parseRetryAfter(value: unknown, now: number): number | null {
   return seconds > 0 && seconds <= 86_400 ? seconds : null;
 }
 
+function readPropertySafely(target: unknown, key: string): unknown {
+  if (
+    target === null
+    || (typeof target !== 'object' && typeof target !== 'function')
+  ) {
+    return undefined;
+  }
+  try {
+    return (target as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function getRetryAfterHeader(headers: unknown): unknown {
   if (!headers || typeof headers !== 'object') return undefined;
-  const headerBag = headers as {
-    get?: (name: string) => unknown;
-    [key: string]: unknown;
-  };
-  if (typeof headerBag.get === 'function') {
+  const get = readPropertySafely(headers, 'get');
+  if (typeof get === 'function') {
     try {
-      const value = headerBag.get('retry-after');
+      const value = Reflect.apply(get, headers, ['retry-after']);
       if (value !== null && value !== undefined) return value;
     } catch {
-      // Some response-like objects expose a throwing headers getter.
+      // Keep checking plain header properties when response.get() fails.
     }
   }
-  return headerBag['retry-after'] ?? headerBag['Retry-After'];
+  return readPropertySafely(headers, 'retry-after')
+    ?? readPropertySafely(headers, 'Retry-After');
 }
 
 export function getRateLimitRetryAfterSeconds(
@@ -68,18 +80,21 @@ export function getRateLimitRetryAfterSeconds(
   };
 
   const candidates = [
-    details.retryAfter,
-    details.retry_after,
-    getRetryAfterHeader(details.headers),
-    getRetryAfterHeader(details.response?.headers),
+    readPropertySafely(details, 'retryAfter'),
+    readPropertySafely(details, 'retry_after'),
+    getRetryAfterHeader(readPropertySafely(details, 'headers')),
+    getRetryAfterHeader(
+      readPropertySafely(readPropertySafely(details, 'response'), 'headers'),
+    ),
   ];
   for (const candidate of candidates) {
     const seconds = parseRetryAfter(candidate, now);
     if (seconds !== null) return seconds;
   }
 
-  if (typeof details.message === 'string') {
-    const match = details.message.match(
+  const message = readPropertySafely(details, 'message');
+  if (typeof message === 'string') {
+    const match = message.match(
       /\b(?:retry|try again|wait)\s+(?:after|in|for)?\s*(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?)\b/i,
     );
     if (match) {

@@ -695,6 +695,62 @@ test('liest eine verlässliche Wartezeit aus Supabase-Fehlerdetails', async (t) 
     assert.equal(getRateLimitRetryAfterSeconds({ retryAfter: '1e100' }, now), null);
     assert.equal(getRateLimitRetryAfterSeconds({ retryAfter: 90_000 }, now), null);
   });
+  await t.test('fällt bei werfenden direkten und verschachtelten Headern sicher zurück', async (t) => {
+    const expected =
+      'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.';
+    const throwHeaderRead = () => {
+      throw new Error('Header können nicht gelesen werden.');
+    };
+    const throwingHeaders = {
+      get(name) {
+        assert.equal(name, 'retry-after');
+        throwHeaderRead();
+      },
+    };
+    const throwingGetProperty = Object.defineProperty({}, 'get', {
+      get: throwHeaderRead,
+    });
+    const throwingRetryAfterProperty = Object.defineProperty({}, 'retry-after', {
+      get: throwHeaderRead,
+    });
+    const throwingResponseHeaders = Object.defineProperty({}, 'headers', {
+      get: throwHeaderRead,
+    });
+    const makeRateLimitError = () => Object.assign(new Error('Too many requests'), {
+      code: 'over_request_rate_limit',
+    });
+    const cases = [
+      ['direkte headers.get()-Methode', () => Object.assign(makeRateLimitError(), {
+        headers: throwingHeaders,
+      })],
+      ['verschachtelte headers.get()-Methode', () => Object.assign(makeRateLimitError(), {
+        response: { headers: throwingHeaders },
+      })],
+      ['werfende get-Property', () => Object.assign(makeRateLimitError(), {
+        headers: throwingGetProperty,
+      })],
+      ['werfendes Retry-After-Feld', () => Object.assign(makeRateLimitError(), {
+        headers: throwingRetryAfterProperty,
+      })],
+      ['werfende response.headers-Property', () => Object.assign(makeRateLimitError(), {
+        response: throwingResponseHeaders,
+      })],
+      ['werfende error.headers-Property', () => {
+        const error = makeRateLimitError();
+        Object.defineProperty(error, 'headers', { get: throwHeaderRead });
+        return error;
+      }],
+    ];
+
+    for (const [name, createError] of cases) {
+      await t.test(name, () => {
+        const error = createError();
+
+        assert.equal(getRateLimitRetryAfterSeconds(error, now), null);
+        assert.equal(friendlyAuthError(error), expected);
+      });
+    }
+  });
   await t.test('zeigt konkrete Sekunden im verständlichen Hinweis an', () => {
     assert.equal(
       friendlyAuthError(Object.assign(new Error('Too many requests'), {
