@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SearchConsoleReportItemPerformanceRecommendationBasis } from './searchConsoleReportItemPerformanceRecommendationBasis';
 
 export type SearchConsoleReportItemPerformance = {
   clicks: number;
@@ -12,4 +13,6 @@ export type SearchConsoleReportItemPerformance = {
   ctr: number;
   /** @nullable */
   position: number | null;
+  /** Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung. */
+  recommendationBasis: SearchConsoleReportItemPerformanceRecommendationBasis;
 };

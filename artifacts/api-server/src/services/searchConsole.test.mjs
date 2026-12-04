@@ -3,12 +3,25 @@ import { generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
 import {
   createSearchConsoleClient,
+  buildSearchConsolePerformanceTrend,
   CUPCAL_SEARCH_CONSOLE_PROPERTY,
+  getSearchConsoleRecommendationBasis,
   hasCanonicalSnapshotChanged,
   SearchConsoleError,
   shouldRecordCanonicalSnapshot,
   validateSearchConsoleReportRequest,
 } from "./searchConsole.ts";
+
+test("classifies search impressions below and at the directional-review threshold", () => {
+  assert.deepEqual(getSearchConsoleRecommendationBasis(99), {
+    status: "limited",
+    minimumImpressions: 100,
+  });
+  assert.deepEqual(getSearchConsoleRecommendationBasis(100), {
+    status: "directional",
+    minimumImpressions: 100,
+  });
+});
 
 const now = new Date("2026-11-21T12:00:00.000Z");
 const validRequest = {
@@ -82,6 +95,61 @@ test("speichert nur vollständige und veränderte Canonical-Zustände in der His
   }), false);
 });
 
+test("aggregates weekly trends and leaves unreported periods unknown", () => {
+  const trend = buildSearchConsolePerformanceTrend([
+    { keys: ["2026-10-01"], clicks: 2, impressions: 11 },
+    { keys: ["2026-10-03"], clicks: 1, impressions: 7 },
+    { keys: ["2026-10-10"], clicks: 4, impressions: 20 },
+    { keys: ["2026-10-10"], clicks: 99, impressions: 99 },
+    { keys: ["2027-01-01"], clicks: 8, impressions: 30 },
+  ], "2026-10-01", "2026-12-31", Date.parse("2027-01-10T12:00:00Z"));
+
+  assert.equal(trend.granularity, "week");
+  assert.equal(trend.status, "partial");
+  assert.equal(trend.possiblyDelayed, false);
+  assert.equal(trend.latestReportedDate, "2026-10-10");
+  assert.deepEqual(trend.points.slice(0, 3), [
+    {
+      startDate: "2026-10-01",
+      endDate: "2026-10-04",
+      clicks: 3,
+      impressions: 18,
+      reportedDays: 2,
+      periodDays: 4,
+    },
+    {
+      startDate: "2026-10-05",
+      endDate: "2026-10-11",
+      clicks: 4,
+      impressions: 20,
+      reportedDays: 1,
+      periodDays: 7,
+    },
+    {
+      startDate: "2026-10-12",
+      endDate: "2026-10-18",
+      clicks: null,
+      impressions: null,
+      reportedDays: 0,
+      periodDays: 7,
+    },
+  ]);
+});
+
+test("markiert leere aktuelle Zeiträume als möglicherweise verspätet", () => {
+  const trend = buildSearchConsolePerformanceTrend(
+    [],
+    "2026-11-19",
+    "2026-11-21",
+    now.getTime(),
+  );
+
+  assert.equal(trend.status, "empty");
+  assert.equal(trend.possiblyDelayed, true);
+  assert.equal(trend.latestReportedDate, null);
+  assert.ok(trend.points.every((point) => point.clicks === null && point.impressions === null));
+});
+
 test("uses the readonly OAuth scope and maps index and search performance data", async () => {
   const calls = [];
   const historySnapshots = [];
@@ -150,6 +218,15 @@ test("uses the readonly OAuth scope and maps index and search performance data",
       const comparisonPeriod = body.startDate === validRequest.comparisonStartDate;
       assert.equal(body.startDate, comparisonPeriod ? validRequest.comparisonStartDate : validRequest.startDate);
       assert.equal(body.endDate, comparisonPeriod ? validRequest.comparisonEndDate : validRequest.endDate);
+      if (body.dimensions[0] === "date") {
+        assert.equal(body.rowLimit, 500);
+        return Response.json({
+          rows: [
+            { keys: ["2026-11-19"], clicks: 2, impressions: 11 },
+            { keys: ["2026-11-21"], clicks: 4, impressions: 21 },
+          ],
+        });
+      }
       if (body.dimensions[0] === "country") {
         assert.equal(body.rowLimit, 250);
         return Response.json({
@@ -184,7 +261,8 @@ test("uses the readonly OAuth scope and maps index and search performance data",
   });
 
   const result = await client.getReport({ ...validRequest, urls: [validRequest.urls[0]] });
-  assert.deepEqual(result[0], {
+  const { performanceTrend, ...reportWithoutTrend } = result[0];
+  assert.deepEqual(reportWithoutTrend, {
     url: validRequest.urls[0],
     indexing: {
       verdict: "PASS",
@@ -200,7 +278,13 @@ test("uses the readonly OAuth scope and maps index and search performance data",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
       },
     },
-    performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
+    performance: {
+      clicks: 12,
+      impressions: 340,
+      ctr: 0.035,
+      position: 8.2,
+      recommendationBasis: { status: "directional", minimumImpressions: 100 },
+    },
     countries: [
       { country: "DEU", clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
       { country: "USA", clicks: 2, impressions: 20, ctr: 0.1, position: 6.4 },
@@ -317,12 +401,46 @@ test("uses the readonly OAuth scope and maps index and search performance data",
     ],
     queryLimitReached: { current: false, comparison: false },
   });
+  assert.deepEqual(performanceTrend, {
+    startDate: validRequest.startDate,
+    endDate: validRequest.endDate,
+    granularity: "day",
+    status: "partial",
+    possiblyDelayed: true,
+    latestReportedDate: "2026-11-21",
+    points: performanceTrend.points,
+  });
+  assert.equal(performanceTrend.points.length, 28);
+  assert.deepEqual(performanceTrend.points.find(({ startDate }) => startDate === "2026-11-19"), {
+    startDate: "2026-11-19",
+    endDate: "2026-11-19",
+    clicks: 2,
+    impressions: 11,
+    reportedDays: 1,
+    periodDays: 1,
+  });
+  assert.deepEqual(performanceTrend.points.find(({ startDate }) => startDate === "2026-11-20"), {
+    startDate: "2026-11-20",
+    endDate: "2026-11-20",
+    clicks: null,
+    impressions: null,
+    reportedDays: 0,
+    periodDays: 1,
+  });
+  assert.deepEqual(performanceTrend.points.find(({ startDate }) => startDate === "2026-11-21"), {
+    startDate: "2026-11-21",
+    endDate: "2026-11-21",
+    clicks: 4,
+    impressions: 21,
+    reportedDays: 1,
+    periodDays: 1,
+  });
   assert.deepEqual(historySnapshots, [{
     url: validRequest.urls[0],
     userCanonical: "https://www.cupcal.af-software.app/",
     googleCanonical: "https://cupcal.af-software.app/",
   }]);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
   assert.ok(calls.slice(1).every(({ init }) => init.headers.authorization === "Bearer mock-access-token"));
   assert.ok(calls.slice(1).every(({ init }) => init.method === "POST"));
   for (const { init } of calls.slice(2)) {
@@ -349,7 +467,13 @@ test("returns zeros when Search Console has no performance row", async () => {
   });
 
   const [result] = await client.getReport({ ...validRequest, urls: [validRequest.urls[0]] });
-  assert.deepEqual(result?.performance, { clicks: 0, impressions: 0, ctr: 0, position: null });
+  assert.deepEqual(result?.performance, {
+    clicks: 0,
+    impressions: 0,
+    ctr: 0,
+    position: null,
+    recommendationBasis: { status: "limited", minimumImpressions: 100 },
+  });
   assert.deepEqual(result?.queries, []);
   assert.deepEqual(result?.queryComparisons, []);
   assert.deepEqual(result?.queryLimitReached, { current: false, comparison: false });
@@ -531,6 +655,7 @@ test("sendet identische, überlappende, jahresübergreifende und Schalttag-Zeitr
     };
     const expectedRequests = [
       { dimension: "page", ...currentPeriod },
+      { dimension: "date", ...currentPeriod },
       { dimension: "query", ...currentPeriod },
       { dimension: "query", ...comparisonPeriod },
       { dimension: "country", ...currentPeriod },

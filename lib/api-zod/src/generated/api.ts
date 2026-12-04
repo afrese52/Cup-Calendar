@@ -280,7 +280,7 @@ export const GetSearchConsoleStatusResponse = zod.object({
 
 /**
  * Ausschließlich lesender Abruf für HTTPS-URLs der fest konfigurierten CupCal-Property.
- * @summary Lädt CupCal-Seitenberichte und vergleicht Suchbegriffe aus zwei Zeiträumen
+ * @summary Lädt CupCal-Seitenberichte mit Suchverlauf und Zeitraumvergleich
  */
 export const getSearchConsoleReportBodyUrlsMax = 10;
 
@@ -293,6 +293,11 @@ export const GetSearchConsoleReportBody = zod.object({
   "comparisonStartDate": zod.coerce.date(),
   "comparisonEndDate": zod.coerce.date()
 })
+
+export const getSearchConsoleReportResponseDataItemPerformanceTrendPointsItemReportedDaysMin = 0;
+
+
+
 
 export const GetSearchConsoleReportResponse = zod.object({
   "property": zod.literal("https://cupcal.af-software.app/"),
@@ -316,8 +321,28 @@ export const GetSearchConsoleReportResponse = zod.object({
   "clicks": zod.number(),
   "impressions": zod.number(),
   "ctr": zod.number(),
-  "position": zod.number().nullable()
+  "position": zod.number().nullable(),
+  "recommendationBasis": zod.object({
+  "status": zod.enum(['limited', 'directional']),
+  "minimumImpressions": zod.literal(100)
+}).describe('Ordnet die Datenmenge für eine erste Richtungsbewertung ein; sie ist keine SEO-Empfehlung.')
 }),
+  "performanceTrend": zod.object({
+  "startDate": zod.coerce.date(),
+  "endDate": zod.coerce.date(),
+  "granularity": zod.enum(['day', 'week']),
+  "status": zod.enum(['complete', 'partial', 'empty']),
+  "possiblyDelayed": zod.boolean(),
+  "latestReportedDate": zod.coerce.date().nullable(),
+  "points": zod.array(zod.object({
+  "startDate": zod.coerce.date(),
+  "endDate": zod.coerce.date(),
+  "clicks": zod.number().nullable(),
+  "impressions": zod.number().nullable(),
+  "reportedDays": zod.number().int().min(getSearchConsoleReportResponseDataItemPerformanceTrendPointsItemReportedDaysMin),
+  "periodDays": zod.number().int().min(1)
+}).describe('Eine Tages- oder Wochenperiode; null bedeutet, dass Google für sie keine Zeile gemeldet hat.'))
+}).describe('Verlauf der Suchleistung; fehlende Tageszeilen werden nicht als Nullwerte ausgegeben.'),
   "queries": zod.array(zod.object({
   "query": zod.string(),
   "clicks": zod.number(),

@@ -9,6 +9,7 @@ import type { SearchConsoleCountry } from './searchConsoleCountry';
 import type { SearchConsoleCountryComparison } from './searchConsoleCountryComparison';
 import type { SearchConsoleDevice } from './searchConsoleDevice';
 import type { SearchConsoleDeviceComparison } from './searchConsoleDeviceComparison';
+import type { SearchConsolePerformanceTrend } from './searchConsolePerformanceTrend';
 import type { SearchConsoleQuery } from './searchConsoleQuery';
 import type { SearchConsoleQueryComparison } from './searchConsoleQueryComparison';
 import type { SearchConsoleReportItemIndexing } from './searchConsoleReportItemIndexing';
@@ -19,6 +20,7 @@ export interface SearchConsoleReportItem {
   url: string;
   indexing: SearchConsoleReportItemIndexing;
   performance: SearchConsoleReportItemPerformance;
+  performanceTrend: SearchConsolePerformanceTrend;
   /** Sichtbare Suchbegriffe; Google kann seltene oder anonymisierte Begriffe ausblenden. */
   queries: SearchConsoleQuery[];
   /** Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen. */

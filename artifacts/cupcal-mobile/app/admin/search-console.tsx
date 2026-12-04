@@ -14,7 +14,7 @@ import { useColors } from '@/hooks/useColors';
 import { buildSearchConsoleCsv, type SearchConsoleCsvPeriods } from '@/services/search-console-csv';
 import { shareSearchConsoleCsv } from '@/services/share-search-console-csv';
 
-const DEFAULT_URL = 'https://cupcal.af-software.app/';
+const DEFAULT_URL = 'https://cupcal.af-software.app/turnierkalender-app/';
 
 registerLocale(germanCountryNames);
 
@@ -96,6 +96,21 @@ function formatHistoryDate(value: string) {
         timeStyle: 'short',
         timeZone: 'Europe/Berlin',
       }).format(date);
+}
+
+function formatTrendDate(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('de-DE', {
+        dateStyle: 'short',
+        timeZone: 'UTC',
+      }).format(date);
+}
+
+function formatTrendPeriod(startDate: string, endDate: string) {
+  const start = formatTrendDate(startDate);
+  return startDate === endDate ? start : `${start}–${formatTrendDate(endDate)}`;
 }
 
 function defaultDate(daysAgo: number) {
@@ -391,7 +406,7 @@ export default function SearchConsoleScreen() {
         <Text style={[styles.eyebrow, { color: colors.primary }]}>CUPCAL · ADMIN</Text>
         <Text style={[styles.heading, { color: colors.foreground }]}>Google-Suchdaten</Text>
         <Text style={[styles.intro, { color: colors.mutedForeground }]}>
-          Indexierungsstatus und Suchleistung direkt aus der Google Search Console. Die Abfrage ist nur lesend.
+          Indexierungsstatus und Suchleistung mit Tages- oder Wochenverlauf direkt aus der Google Search Console. Die Abfrage ist nur lesend.
         </Text>
 
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -564,7 +579,7 @@ export default function SearchConsoleScreen() {
               colors={colors}
             />
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
-              SUCHLEISTUNG IM AKTUELLEN ZEITRAUM
+              BERICHTETE MESSWERTE IM AKTUELLEN ZEITRAUM
             </Text>
             <Text style={[styles.resultValue, { color: colors.foreground }]}>
               {result.performance.clicks} Klicks · {result.performance.impressions} Impressionen
@@ -574,6 +589,93 @@ export default function SearchConsoleScreen() {
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               {loadedPeriods ? comparisonPeriodLabel(loadedPeriods) : ''}
+            </Text>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
+              KLICKS UND IMPRESSIONEN IM ZEITVERLAUF
+            </Text>
+            <Text
+              testID="search-console-trend-period"
+              style={[styles.help, { color: colors.foreground }]}
+            >
+              {formatTrendPeriod(result.performanceTrend.startDate, result.performanceTrend.endDate)}
+              {' · '}
+              {result.performanceTrend.granularity === 'day' ? 'täglich' : 'wöchentlich'}
+            </Text>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              Für den Abgleich mit Analytics-Seitenaufrufen denselben Zeitraum wählen. Search-Console-Klicks sind keine Seitenaufrufe.
+            </Text>
+            {result.performanceTrend.status === 'empty' ? (
+              <Text
+                testID="search-console-trend-empty"
+                accessibilityRole="text"
+                style={[styles.notice, { color: colors.warning, borderColor: colors.warning, marginTop: 10 }]}
+              >
+                Google hat im gewählten Zeitraum keine Tageswerte geliefert. Fehlende Zeilen sind nicht automatisch null.
+              </Text>
+            ) : result.performanceTrend.status === 'partial' ? (
+              <Text
+                testID="search-console-trend-partial"
+                accessibilityRole="text"
+                style={[styles.help, { color: colors.mutedForeground, marginTop: 8 }]}
+              >
+                Google hat nicht für alle Tage Werte gemeldet. Fehlende Tageszeilen werden nicht als null gezählt.
+              </Text>
+            ) : null}
+            {result.performanceTrend.possiblyDelayed ? (
+              <Text
+                testID="search-console-trend-delay"
+                accessibilityRole="text"
+                style={[styles.help, { color: colors.warning, marginTop: 6 }]}
+              >
+                Die jüngsten Search-Console-Daten können einige Tage verspätet eintreffen. Prüfe den Zeitraum später erneut.
+              </Text>
+            ) : null}
+            <View testID="search-console-performance-trend" style={styles.trendList}>
+              {result.performanceTrend.points.map((point) => {
+                const periodLabel = formatTrendPeriod(point.startDate, point.endDate);
+                const metricLabel = point.clicks === null || point.impressions === null
+                  ? 'Keine Tageswerte gemeldet'
+                  : `${point.clicks} Klicks · ${point.impressions} Impressionen${
+                      result.performanceTrend.granularity === 'week'
+                        ? ` · ${point.reportedDays} von ${point.periodDays} Tagen gemeldet`
+                        : ''
+                    }`;
+                return (
+                  <View
+                    key={point.startDate}
+                    testID={`search-console-trend-${point.startDate}`}
+                    accessible
+                    accessibilityRole="text"
+                    accessibilityLabel={`${periodLabel}: ${metricLabel}`}
+                    style={[styles.trendRow, { borderColor: colors.border }]}
+                  >
+                    <Text style={[styles.trendDate, { color: colors.foreground }]}>{periodLabel}</Text>
+                    <Text style={[styles.trendMetrics, { color: colors.mutedForeground }]}>{metricLabel}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 14 }]}>
+              SEO-EINORDNUNG
+            </Text>
+            <Text
+              testID="search-performance-assessment"
+              accessibilityRole="text"
+              style={[
+                styles.notice,
+                {
+                  color: result.performance.recommendationBasis.status === 'limited'
+                    ? colors.warning
+                    : colors.success,
+                  borderColor: result.performance.recommendationBasis.status === 'limited'
+                    ? colors.warning
+                    : colors.success,
+                },
+              ]}
+            >
+              {result.performance.recommendationBasis.status === 'limited'
+                ? `Geringe Datenbasis: Google hat im ausgewählten Zeitraum nur ${result.performance.impressions} Impressionen gemeldet. Das sind berichtete Messwerte, keine belastbare SEO-Empfehlung. Ändere Titel oder Beschreibung nicht allein aufgrund dieser kleinen Stichprobe. Eine erste Richtungsbewertung ist ab ${result.performance.recommendationBasis.minimumImpressions} Impressionen möglich.`
+                : `Die Schwelle für eine erste Richtungsbewertung ist mit ${result.performance.impressions} Impressionen erreicht. Das sind weiterhin berichtete Messwerte, keine automatische SEO-Empfehlung; prüfe für Änderungen an Titel oder Beschreibung zusätzlich den Seitenkontext.`}
             </Text>
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 18 }]}>
               LÄNDER IM ZEITRAUMVERGLEICH
@@ -757,6 +859,10 @@ const styles = StyleSheet.create({
   canonicalHistoryText: { fontSize: 11, lineHeight: 16 },
   emptyQueries: { fontSize: 13, lineHeight: 19, marginTop: 10 },
   queryList: { marginTop: 8 },
+  trendList: { marginTop: 6 },
+  trendRow: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 8 },
+  trendDate: { width: 82, fontSize: 11, fontWeight: '700', lineHeight: 16 },
+  trendMetrics: { flex: 1, fontSize: 11, lineHeight: 16, textAlign: 'right' },
   queryRow: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 10 },
   queryText: { fontSize: 13, fontWeight: '700', lineHeight: 18, writingDirection: 'auto' },
   queryMetrics: { fontSize: 11, lineHeight: 16, marginTop: 3 },

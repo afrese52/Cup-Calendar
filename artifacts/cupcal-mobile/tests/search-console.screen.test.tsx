@@ -15,6 +15,50 @@ const mockFetch = jest.fn<typeof fetch>();
 const originalDomain = process.env.EXPO_PUBLIC_DOMAIN;
 const originalPlatformOS = Platform.OS;
 
+function dateDaysAgo(days: number) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+function addDays(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+const reportStartDate = dateDaysAgo(28);
+const reportEndDate = dateDaysAgo(1);
+const emptyPerformanceTrend = {
+  startDate: reportStartDate,
+  endDate: reportEndDate,
+  granularity: 'day' as const,
+  status: 'empty' as const,
+  possiblyDelayed: false,
+  latestReportedDate: null,
+  points: [],
+};
+const samplePerformanceTrend = {
+  startDate: reportStartDate,
+  endDate: reportEndDate,
+  granularity: 'day' as const,
+  status: 'partial' as const,
+  possiblyDelayed: true,
+  latestReportedDate: reportEndDate,
+  points: Array.from({ length: 28 }, (_, index) => {
+    const date = addDays(reportStartDate, index);
+    const hasData = index === 26 || index === 27;
+    return {
+      startDate: date,
+      endDate: date,
+      clicks: hasData ? index - 24 : null,
+      impressions: hasData ? (index - 24) * 10 : null,
+      reportedDays: hasData ? 1 : 0,
+      periodDays: 1,
+    };
+  }),
+};
+
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-file-system', () => {
   const files = new Map<string, { content: string; lastModified: number }>();
@@ -135,6 +179,7 @@ async function renderCanonicalReport(
   pageFetchState: string | null = null,
   robotsTxtState: string | null = null,
   indexingState: string | null = 'INDEXING_ALLOWED',
+  impressions = 0,
 ) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -157,7 +202,17 @@ async function renderCanonicalReport(
           userCanonical,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
+        performance: {
+          clicks: 0,
+          impressions,
+          ctr: 0,
+          position: null,
+          recommendationBasis: {
+            status: impressions >= 100 ? 'directional' : 'limited',
+            minimumImpressions: 100,
+          },
+        },
+        performanceTrend: emptyPerformanceTrend,
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -195,7 +250,14 @@ async function renderShareableNativeReport() {
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 12, impressions: 80, ctr: 0.15, position: 4.2 },
+        performance: {
+          clicks: 12,
+          impressions: 80,
+          ctr: 0.15,
+          position: 4.2,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
+        performanceTrend: emptyPerformanceTrend,
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -272,7 +334,14 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
             lastChangedAt: '2026-11-20T10:36:01Z',
           },
         },
-        performance: { clicks: 12, impressions: 340, ctr: 0.035, position: 8.2 },
+        performance: {
+          clicks: 12,
+          impressions: 340,
+          ctr: 0.035,
+          position: 8.2,
+          recommendationBasis: { status: 'directional', minimumImpressions: 100 },
+        },
+        performanceTrend: samplePerformanceTrend,
         countries: [
           { country: 'DEU', clicks: 9, impressions: 280, ctr: 0.032, position: 8.1 },
           { country: 'USA', clicks: 2, impressions: 15, ctr: 0.133, position: 5.2 },
@@ -365,6 +434,9 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
     comparisonStartDate: view.getByLabelText('Vergleich Startdatum').props.value,
     comparisonEndDate: view.getByLabelText('Vergleich Enddatum').props.value,
   };
+  expect(view.getByLabelText('Seiten-URLs').props.value).toBe(
+    'https://cupcal.af-software.app/turnierkalender-app/',
+  );
   await fireEvent.press(view.getByText('Suchdaten abrufen'));
 
   expect(await view.findByText('Eingereicht und indexiert')).toBeTruthy();
@@ -386,6 +458,13 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(await view.findByText(/Canonical-Werte zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
   expect(view.getByText(/Historie beginnt mit der ersten Abfrage/)).toBeTruthy();
   expect(await view.findByText('12 Klicks · 340 Impressionen')).toBeTruthy();
+  expect(JSON.stringify(view.getByTestId('search-console-trend-period').props.children)).toMatch(/täglich/);
+  expect(view.getByTestId('search-console-trend-partial')).toBeTruthy();
+  expect(view.getByTestId('search-console-trend-delay')).toBeTruthy();
+  expect(view.getByText(/Search-Console-Klicks sind keine Seitenaufrufe/)).toBeTruthy();
+  expect(view.getByTestId(`search-console-trend-${reportEndDate}`).props.accessibilityLabel).toContain(
+    '3 Klicks · 30 Impressionen',
+  );
   expect(await view.findByText(
     `Aktuell (${selectedPeriods.startDate} bis ${selectedPeriods.endDate}) · Vergleich (${selectedPeriods.comparisonStartDate} bis ${selectedPeriods.comparisonEndDate})`,
   )).toBeTruthy();
@@ -423,7 +502,7 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
     expect(new Headers(reportRequest?.headers).get('authorization')).toBe('Bearer cupcal-session-token');
     expect(reportRequest?.method).toBe('POST');
     expect(JSON.parse(String(reportRequest?.body))).toMatchObject({
-      urls: ['https://cupcal.af-software.app/'],
+      urls: ['https://cupcal.af-software.app/turnierkalender-app/'],
       ...selectedPeriods,
     });
   });
@@ -619,7 +698,14 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 7, impressions: 41, ctr: 0.17, position: 3.5 },
+        performance: {
+          clicks: 7,
+          impressions: 41,
+          ctr: 0.17,
+          position: 3.5,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
+        performanceTrend: emptyPerformanceTrend,
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -685,7 +771,14 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
         userCanonical: url,
         canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
       },
-      performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+      performance: {
+        clicks: 1,
+        impressions: 2,
+        ctr: 0.5,
+        position: 3,
+        recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+      },
+      performanceTrend: emptyPerformanceTrend,
       countries: [],
       countryComparisons: [],
       devices: [],
@@ -767,7 +860,14 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       userCanonical: url,
       canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
     },
-    performance: { clicks: 1, impressions: 2, ctr: 0.5, position: 3 },
+    performance: {
+      clicks: 1,
+      impressions: 2,
+      ctr: 0.5,
+      position: 3,
+      recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+    },
+    performanceTrend: emptyPerformanceTrend,
     queries: [],
     queryComparisons: [{
       query,
@@ -1055,7 +1155,14 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
         },
-        performance: { clicks: 0, impressions: 0, ctr: 0, position: null },
+        performance: {
+          clicks: 0,
+          impressions: 0,
+          ctr: 0,
+          position: null,
+          recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+        },
+        performanceTrend: emptyPerformanceTrend,
         countries: [],
         countryComparisons: [],
         devices: [],
@@ -1073,6 +1180,7 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
   expect(await view.findByText(
     'Für diese Seite wurden in beiden Zeiträumen keine sichtbaren Suchbegriffe gemeldet.',
   )).toBeTruthy();
+  expect(await view.findByTestId('search-console-trend-empty')).toBeTruthy();
   expect(await view.findByText(
     'Vergleich nicht möglich: Website-Canonical und Google-Canonical fehlen',
   )).toBeTruthy();
@@ -1092,4 +1200,29 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
   expect(view.getByText(
     'Google hat für diese Seite in keinem der beiden Zeiträume Gerätedaten geliefert.',
   )).toBeTruthy();
+});
+
+test('kennzeichnet drei Impressionen als zu geringe Grundlage für SEO-Änderungen', async () => {
+  const view = await renderCanonicalReport(null, null, null, null, 'INDEXING_ALLOWED', 3);
+
+  expect(await view.findByText('0 Klicks · 3 Impressionen')).toBeTruthy();
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain('Geringe Datenbasis');
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Ändere Titel oder Beschreibung nicht allein aufgrund dieser kleinen Stichprobe.',
+  );
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Eine erste Richtungsbewertung ist ab 100 Impressionen möglich.',
+  );
+});
+
+test('kennzeichnet 100 Impressionen als Grundlage für eine erste Richtungsbewertung', async () => {
+  const view = await renderCanonicalReport(null, null, null, null, 'INDEXING_ALLOWED', 100);
+
+  expect(await view.findByText('0 Klicks · 100 Impressionen')).toBeTruthy();
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'Die Schwelle für eine erste Richtungsbewertung ist mit 100 Impressionen erreicht.',
+  );
+  expect(view.getByTestId('search-performance-assessment').props.children).toContain(
+    'keine automatische SEO-Empfehlung',
+  );
 });
