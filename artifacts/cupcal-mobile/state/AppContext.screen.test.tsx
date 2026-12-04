@@ -1983,6 +1983,108 @@ test.each(['Erfolg', 'Fehler'] as const)(
   },
 );
 
+test('synchronisiert nach mehreren schnellen Kontowechseln nur das zuletzt aktive Konto', async () => {
+  const accountAPreparation = deferred<Record<string, { isFavorite: boolean; updatedAt: string }>>();
+  const accountBPreparation = deferred<Record<string, { isFavorite: boolean; updatedAt: string }>>();
+  let accountAPreparationSettled = false;
+  let accountBPreparationSettled = false;
+  void accountAPreparation.promise.then(
+    () => { accountAPreparationSettled = true; },
+    () => { accountAPreparationSettled = true; },
+  );
+  void accountBPreparation.promise.then(
+    () => { accountBPreparationSettled = true; },
+    () => { accountBPreparationSettled = true; },
+  );
+
+  bookmarkStore.loadBookmarksForUser.mockImplementation((userId: string | null) =>
+    Promise.resolve(userId === 'konto-c' ? ['favorit-c'] : []),
+  );
+  bookmarkStore.prepareBookmarksForSync.mockImplementation((userId: string) => {
+    if (userId === 'konto-a') return accountAPreparation.promise;
+    if (userId === 'konto-b') return accountBPreparation.promise;
+    return Promise.resolve({
+      'favorit-c': {
+        isFavorite: true,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      },
+    });
+  });
+
+  let accountCRemoteBookmark: RemoteBookmark | null = null;
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation((userId: string) =>
+    Promise.resolve(userId === 'konto-c' && accountCRemoteBookmark ? [accountCRemoteBookmark] : []),
+  );
+  mockedSupabase.saveRemoteBookmark.mockImplementation(async (
+    eventId: string,
+    change: { isFavorite: boolean; updatedAt: string },
+  ) => {
+    accountCRemoteBookmark = {
+      event_id: eventId,
+      is_favorite: change.isFavorite,
+      updated_at: change.updatedAt,
+      revision: 1,
+    };
+  });
+
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => expect(bookmarkStore.prepareBookmarksForSync).toHaveBeenCalledWith('konto-a'));
+
+  await emitUser('konto-b');
+  await waitFor(() => expect(bookmarkStore.prepareBookmarksForSync).toHaveBeenCalledWith('konto-b'));
+
+  await emitUser('konto-c');
+  await waitFor(() => expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-c'));
+  await waitFor(() => expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced'));
+
+  expect(accountAPreparationSettled).toBe(false);
+  expect(accountBPreparationSettled).toBe(false);
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledWith('konto-c');
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledWith('favorit-c', {
+    isFavorite: true,
+    updatedAt: '2026-01-03T00:00:00.000Z',
+  });
+
+  const fetchCountAfterAccountC = mockedSupabase.fetchRemoteBookmarks.mock.calls.length;
+  const reconcileCallsAfterAccountC = bookmarkStore.reconcileBookmarks.mock.calls.length;
+  await act(async () => {
+    accountBPreparation.resolve({
+      'favorit-b': {
+        isFavorite: true,
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      },
+    });
+    await accountBPreparation.promise;
+    accountAPreparation.resolve({
+      'favorit-a': {
+        isFavorite: true,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    await accountAPreparation.promise;
+  });
+
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('favorit-c');
+  expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+  expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
+  expect(accountAPreparationSettled).toBe(true);
+  expect(accountBPreparationSettled).toBe(true);
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(fetchCountAfterAccountC);
+  expect(bookmarkStore.reconcileBookmarks).toHaveBeenCalledTimes(reconcileCallsAfterAccountC);
+  expect(mockedSupabase.saveRemoteBookmark.mock.calls).toEqual([[
+    'favorit-c',
+    { isFavorite: true, updatedAt: '2026-01-03T00:00:00.000Z' },
+  ]]);
+  expect(
+    (bookmarkStore.reconcileBookmarks.mock.calls as [string, RemoteBookmark[]][])
+      .every(([userId, remote]) =>
+        userId === 'konto-c' && remote.every((bookmark) => bookmark.event_id === 'favorit-c'),
+      ),
+  ).toBe(true);
+});
+
 test('verwirft verspätetes Favoritenspeichern nach Ab- und erneuter Anmeldung desselben Kontos', async () => {
   const firstSessionSave = deferred<string[]>();
   let accountLoads = 0;
