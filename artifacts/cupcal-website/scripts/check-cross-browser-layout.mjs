@@ -64,7 +64,7 @@ function startVirtualDisplay() {
     let stderr = '';
     let settled = false;
     const timeout = setTimeout(() => {
-      fail(new Error(`Xvfb не запустился за 10 секунд. ${stderr.trim()}`));
+      fail(new Error(`Xvfb ist nicht innerhalb von 10 Sekunden gestartet. ${stderr.trim()}`));
     }, 10_000);
 
     const fail = (error) => {
@@ -76,11 +76,11 @@ function startVirtualDisplay() {
     };
 
     server.once('error', (error) => {
-      fail(new Error(`Не удалось запустить виртуальный экран Xvfb: ${error.message}`));
+      fail(new Error(`Der virtuelle Bildschirm Xvfb konnte nicht gestartet werden: ${error.message}`));
     });
     server.once('exit', (code, signal) => {
       if (!settled) {
-        fail(new Error(`Xvfb завершился при запуске (${signal ?? code}). ${stderr.trim()}`));
+        fail(new Error(`Xvfb wurde beim Start beendet (${signal ?? code}). ${stderr.trim()}`));
       }
     });
     server.stdout.setEncoding('utf8').on('data', (chunk) => {
