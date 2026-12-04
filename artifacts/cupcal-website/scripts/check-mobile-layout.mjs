@@ -31,6 +31,9 @@ const viewports = [
   { label: '568×320 Handy-Querformat', width: 568, height: 320 },
   { label: '667×375 Handy-Querformat', width: 667, height: 375 },
 ];
+const desktopFontComparisonViewports = [
+  { label: 'Desktop 1440×1500', width: 1440, height: 1500, mobile: false },
+];
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function listenOnEphemeralPort(server) {
@@ -1836,8 +1839,53 @@ function fontComparisonSelectors(page) {
   return {
     Überschrift: ['.topic-hero h1', '.legal-article h1'],
     Navigation: ['nav[aria-label="CupCal-Themen"]', '.topbar .nav-cta'],
-    Schaltflächen: ['.topic-store-ctas a', '.legal-action'],
+    Schaltflächen: ['.topic-store-ctas a', '.topic-related .topic-card-link', '.legal-action'],
   };
+}
+
+function assertFontComparisonLayout(page, viewport, result, snapshot) {
+  if (viewport.width < 1200) {
+    assertPageLayout(page, viewport, result);
+    return;
+  }
+
+  const issues = [];
+  if (
+    result.viewportWidth < 1200 ||
+    result.viewportWidth > viewport.width ||
+    viewport.width - result.viewportWidth > 32 ||
+    result.viewportHeight !== viewport.height
+  ) {
+    issues.push('Gemessener CSS-Viewport weicht unerwartet von der Desktopgröße ab');
+  }
+  if (result.documentWidth > viewport.width + 1) {
+    issues.push('Seiteninhalt verursacht horizontales Scrollen');
+  }
+  if (result.headerOverlaps.length > 0) issues.push('Elemente in der Kopfzeile überlappen sich');
+  if (result.offscreenMainElements.length > 0) issues.push('Hauptinhalte ragen seitlich aus dem Viewport heraus');
+  if (result.offscreenControls.length > 0) issues.push('Bedienelemente ragen seitlich aus dem Viewport heraus');
+  if (result.clippingText.length > 0) issues.push('Text wird seitlich abgeschnitten');
+  if (result.clippedElements.length > 0) issues.push('Inhalte werden durch einen Container abgeschnitten');
+  for (const region of ['Überschrift', 'Navigation', 'Schaltflächen']) {
+    const bounds = snapshot.regions[region] ?? [];
+    if (!bounds.length) {
+      issues.push(`Vergleichsbereich „${region}“ ist im Desktopausschnitt nicht sichtbar`);
+      continue;
+    }
+    if (bounds.some((rect) =>
+      rect.left < -1 || rect.right > result.viewportWidth + 1 ||
+      rect.top < -1 || rect.bottom > result.viewportHeight + 1
+    )) {
+      issues.push(`Vergleichsbereich „${region}“ ragt aus dem Desktopausschnitt heraus`);
+    }
+  }
+  assert.deepEqual(
+    issues,
+    [],
+    `${page.path} bei ${viewport.label}: ${issues.join('; ')}\n` +
+      `Messung: ${JSON.stringify(result, null, 2)}\n` +
+      `Vergleichsbereiche: ${JSON.stringify(snapshot.regions, null, 2)}`,
+  );
 }
 
 function comparisonName(page, viewport) {
@@ -1847,7 +1895,7 @@ function comparisonName(page, viewport) {
   return `${pageName}-${viewport.width}x${viewport.height}`;
 }
 
-async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
+async function runFontComparison(devTools, baseUrl, pages, outputDirectory, comparisonViewports) {
   const { send } = devTools;
   const results = [];
   const successfulResponses = devTools.getSuccessfulWebFontResponses;
@@ -1858,7 +1906,7 @@ async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
 
   for (const page of pages) {
     const selectors = fontComparisonSelectors(page);
-    for (const viewport of viewports) {
+    for (const viewport of comparisonViewports) {
       const name = comparisonName(page, viewport);
       await configureViewport(send, viewport);
       await send('Network.setBlockedURLs', { urls: [] });
@@ -1878,7 +1926,7 @@ async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
       const webFontPath = path.join(outputDirectory, `${name}-webfonts.png`);
       const webFontImage = await captureScreenshot(send, webFontPath);
       const webFontLayout = await inspectPage(send, page.path);
-      assertPageLayout(page, viewport, webFontLayout);
+      assertFontComparisonLayout(page, viewport, webFontLayout, webFontSnapshot);
       assert.ok(
         successfulResponses().length > successfulBefore,
         `${page.path} bei ${viewport.label}: Kein erfolgreicher Google-Font-Abruf im Webfont-Lauf.`,
@@ -1896,7 +1944,7 @@ async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
       const fallbackPath = path.join(outputDirectory, `${name}-fallback.png`);
       const fallbackImage = await captureScreenshot(send, fallbackPath);
       const fallbackLayout = await inspectPage(send, page.path);
-      assertPageLayout(page, viewport, fallbackLayout);
+      assertFontComparisonLayout(page, viewport, fallbackLayout, fallbackSnapshot);
       assert.ok(
         blockedFailures().length > blockedBefore,
         `${page.path} bei ${viewport.label}: Die Webfont-Anfragen wurden im Fallback-Lauf nicht blockiert.`,
@@ -1912,6 +1960,10 @@ async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
       const result = {
         page: page.path,
         viewport: { width: viewport.width, height: viewport.height, label: viewport.label },
+        measuredViewport: {
+          width: webFontLayout.viewportWidth,
+          height: webFontLayout.viewportHeight,
+        },
         screenshots: {
           webFonts: path.relative(projectRoot, webFontPath),
           fallback: path.relative(projectRoot, fallbackPath),
@@ -1951,7 +2003,14 @@ async function runFontComparison(devTools, baseUrl, pages, outputDirectory) {
 async function run() {
   const blockWebFonts = process.argv.includes('--block-web-fonts');
   const compareFonts = process.argv.includes('--compare-fonts');
+  const includeDesktopFontComparison = process.argv.includes('--with-desktop');
+  const desktopOnlyComparison = process.argv.includes('--desktop-only');
   assert.ok(!(blockWebFonts && compareFonts), 'Nutze entweder --block-web-fonts oder --compare-fonts, nicht beides.');
+  assert.ok(!includeDesktopFontComparison || compareFonts, 'Nutze --with-desktop nur zusammen mit --compare-fonts.');
+  assert.ok(
+    !desktopOnlyComparison || (compareFonts && includeDesktopFontComparison),
+    'Nutze --desktop-only zusammen mit --compare-fonts und --with-desktop.',
+  );
   const html = await readFile(path.join(publicRoot, 'index.html'), 'utf8').catch(() => {
     throw new Error('Kein Produktionsbuild gefunden. Führe zuerst „pnpm run build“ aus.');
   });
@@ -1978,6 +2037,11 @@ async function run() {
         baseUrl,
         pages,
         path.join(projectRoot, '../../generated-artifacts/cupcal-font-comparison'),
+        desktopOnlyComparison
+          ? desktopFontComparisonViewports
+          : includeDesktopFontComparison
+            ? [...viewports, ...desktopFontComparisonViewports]
+            : viewports,
       );
       return;
     }
