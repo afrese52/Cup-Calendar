@@ -1843,6 +1843,8 @@ function fontComparisonSelectors(page) {
   };
 }
 
+const fontComparisonViewports = [...viewports, ...desktopFontComparisonViewports];
+
 function assertFontComparisonLayout(page, viewport, result, snapshot) {
   if (viewport.width < 1200) {
     assertPageLayout(page, viewport, result);
@@ -2174,7 +2176,11 @@ async function run() {
   }
 }
 
-run().catch((error) => {
-  console.error(`Mobiler Layout-Test fehlgeschlagen: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  run().catch((error) => {
+    console.error(`Mobiler Layout-Test fehlgeschlagen: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+export { fontComparisonSelectors, fontComparisonViewports };
