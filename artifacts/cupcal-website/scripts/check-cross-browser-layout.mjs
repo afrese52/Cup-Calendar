@@ -534,7 +534,11 @@ async function run() {
   }
 }
 
-run().catch((error) => {
-  console.error(`Cross-Browser-Layoutcheck fehlgeschlagen: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  run().catch((error) => {
+    console.error(`Cross-Browser-Layoutcheck fehlgeschlagen: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+export { browserLaunchOptions, launchWebKit };
