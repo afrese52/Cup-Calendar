@@ -765,7 +765,7 @@ async function runSmokeTest() {
             '27. November 2026',
             'i.replit.com/script.js',
             'Autoscale-Bereitstellung',
-            'geografische Region',
+            'Europe EU',
             'window.umami',
           ]) {
             assert.ok(
