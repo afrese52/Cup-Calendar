@@ -590,6 +590,53 @@ export interface SearchConsoleDeviceComparison {
   comparisonPosition: number | null;
 }
 
+/**
+ * Eine Tages- oder Wochenperiode; null bedeutet, dass Google für sie keine Zeile gemeldet hat.
+ */
+export interface SearchConsolePerformanceTrendPoint {
+  startDate: string;
+  endDate: string;
+  /** @nullable */
+  clicks: number | null;
+  /** @nullable */
+  impressions: number | null;
+  /** @minimum 0 */
+  reportedDays: number;
+  /** @minimum 1 */
+  periodDays: number;
+}
+
+export type SearchConsolePerformanceTrendGranularity = typeof SearchConsolePerformanceTrendGranularity[keyof typeof SearchConsolePerformanceTrendGranularity];
+
+
+export const SearchConsolePerformanceTrendGranularity = {
+  day: 'day',
+  week: 'week',
+} as const;
+
+export type SearchConsolePerformanceTrendStatus = typeof SearchConsolePerformanceTrendStatus[keyof typeof SearchConsolePerformanceTrendStatus];
+
+
+export const SearchConsolePerformanceTrendStatus = {
+  complete: 'complete',
+  partial: 'partial',
+  empty: 'empty',
+} as const;
+
+/**
+ * Verlauf der Suchleistung; fehlende Tageszeilen werden nicht als Nullwerte ausgegeben.
+ */
+export interface SearchConsolePerformanceTrend {
+  startDate: string;
+  endDate: string;
+  granularity: SearchConsolePerformanceTrendGranularity;
+  status: SearchConsolePerformanceTrendStatus;
+  possiblyDelayed: boolean;
+  /** @nullable */
+  latestReportedDate: string | null;
+  points: SearchConsolePerformanceTrendPoint[];
+}
+
 export type SearchConsoleReportItemIndexingCanonicalHistory = {
   /** @nullable */
   firstDetectedAt: string | null;
@@ -655,6 +702,7 @@ export interface SearchConsoleReportItem {
   url: string;
   indexing: SearchConsoleReportItemIndexing;
   performance: SearchConsoleReportItemPerformance;
+  performanceTrend: SearchConsolePerformanceTrend;
   /** Sichtbare Suchbegriffe; Google kann seltene oder anonymisierte Begriffe ausblenden. */
   queries: SearchConsoleQuery[];
   /** Sichtbare Suchbegriffe beider Zeiträume; fehlende Zeilen können durch Googles Anonymisierung entstehen. */

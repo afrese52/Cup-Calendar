@@ -33,6 +33,15 @@ const reportItem = {
     position: 4.2,
     recommendationBasis: { status: 'limited', minimumImpressions: 100 },
   },
+  performanceTrend: {
+    startDate: periods.startDate,
+    endDate: periods.endDate,
+    granularity: 'day',
+    status: 'empty',
+    possiblyDelayed: false,
+    latestReportedDate: null,
+    points: [],
+  },
   queries: [],
   queryComparisons: [{
     query: 'Mädchen & Fortnite Cup',

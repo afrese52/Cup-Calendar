@@ -6,6 +6,9 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE_URL = "https://searchconsole.googleapis.com";
 const MAX_REPORT_DAYS = 16 * 31;
 const SEARCH_QUERY_ROW_LIMIT = 100;
+const SEARCH_TREND_ROW_LIMIT = 500;
+const SEARCH_TREND_DAILY_LIMIT = 92;
+const SEARCH_CONSOLE_DELAY_DAYS = 3;
 export const SEARCH_CONSOLE_MIN_IMPRESSIONS_FOR_DIRECTIONAL_ASSESSMENT = 100;
 
 export function getSearchConsoleRecommendationBasis(impressions: number) {
@@ -48,6 +51,7 @@ export type SearchConsoleReportItem = {
       minimumImpressions: number;
     };
   };
+  performanceTrend: SearchConsolePerformanceTrend;
   queries: SearchConsoleQuery[];
   queryComparisons: SearchConsoleQueryComparison[];
   queryLimitReached: {
@@ -58,6 +62,25 @@ export type SearchConsoleReportItem = {
   countryComparisons: SearchConsoleCountryComparison[];
   devices: SearchConsoleDevice[];
   deviceComparisons: SearchConsoleDeviceComparison[];
+};
+
+export type SearchConsolePerformanceTrendPoint = {
+  startDate: string;
+  endDate: string;
+  clicks: number | null;
+  impressions: number | null;
+  reportedDays: number;
+  periodDays: number;
+};
+
+export type SearchConsolePerformanceTrend = {
+  startDate: string;
+  endDate: string;
+  granularity: "day" | "week";
+  status: "complete" | "partial" | "empty";
+  possiblyDelayed: boolean;
+  latestReportedDate: string | null;
+  points: SearchConsolePerformanceTrendPoint[];
 };
 
 export type SearchConsoleCanonicalHistoryInput = {
@@ -219,6 +242,110 @@ function isCalendarDate(value: string): boolean {
   return parsed.getUTCFullYear() === year
     && parsed.getUTCMonth() === month! - 1
     && parsed.getUTCDate() === day;
+}
+
+function addCalendarDays(value: string, count: number): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+}
+
+function startOfIsoWeek(value: string): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - daysSinceMonday);
+  return date.toISOString().slice(0, 10);
+}
+
+function daysBetweenInclusive(startDate: string, endDate: string): number {
+  return Math.floor(
+    (Date.parse(`${endDate}T00:00:00.000Z`) - Date.parse(`${startDate}T00:00:00.000Z`))
+      / (24 * 60 * 60 * 1000),
+  ) + 1;
+}
+
+export function buildSearchConsolePerformanceTrend(
+  rows: unknown[],
+  startDate: string,
+  endDate: string,
+  now = Date.now(),
+): SearchConsolePerformanceTrend {
+  const periodDays = daysBetweenInclusive(startDate, endDate);
+  const granularity = periodDays <= SEARCH_TREND_DAILY_LIMIT ? "day" : "week";
+  const buckets: Array<{
+    startDate: string;
+    endDate: string;
+    clicks: number;
+    impressions: number;
+    reportedDates: Set<string>;
+  }> = [];
+  const bucketsByStartDate = new Map<string, (typeof buckets)[number]>();
+
+  for (let cursor = startDate; cursor <= endDate;) {
+    const weekStart = startOfIsoWeek(cursor);
+    const bucketStart = granularity === "day" || weekStart < startDate ? cursor : weekStart;
+    const weekEnd = addCalendarDays(weekStart, 6);
+    const bucketEnd = granularity === "day" || weekEnd > endDate ? cursor : weekEnd;
+    const bucket = {
+      startDate: bucketStart,
+      endDate: bucketEnd,
+      clicks: 0,
+      impressions: 0,
+      reportedDates: new Set<string>(),
+    };
+    buckets.push(bucket);
+    bucketsByStartDate.set(bucketStart, bucket);
+    cursor = addCalendarDays(bucketEnd, 1);
+  }
+
+  let latestReportedDate: string | null = null;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const data = row as Record<string, unknown>;
+    const keys = data["keys"];
+    const date = Array.isArray(keys) && typeof keys[0] === "string" ? keys[0] : "";
+    if (!isCalendarDate(date) || date < startDate || date > endDate) continue;
+    const weekStart = startOfIsoWeek(date);
+    const bucketStart = granularity === "day"
+      ? date
+      : weekStart < startDate
+        ? startDate
+        : weekStart;
+    const bucket = bucketsByStartDate.get(bucketStart);
+    if (!bucket || bucket.reportedDates.has(date)) continue;
+
+    bucket.reportedDates.add(date);
+    bucket.clicks += asNumber(data["clicks"]);
+    bucket.impressions += asNumber(data["impressions"]);
+    if (latestReportedDate === null || date > latestReportedDate) latestReportedDate = date;
+  }
+
+  const points = buckets.map((bucket): SearchConsolePerformanceTrendPoint => ({
+    startDate: bucket.startDate,
+    endDate: bucket.endDate,
+    clicks: bucket.reportedDates.size ? bucket.clicks : null,
+    impressions: bucket.reportedDates.size ? bucket.impressions : null,
+    reportedDays: bucket.reportedDates.size,
+    periodDays: daysBetweenInclusive(bucket.startDate, bucket.endDate),
+  }));
+  const reportedPoints = points.filter((point) => point.reportedDays > 0);
+  const status = reportedPoints.length === 0
+    ? "empty"
+    : points.every((point) => point.reportedDays === point.periodDays)
+      ? "complete"
+      : "partial";
+  const today = new Date(now).toISOString().slice(0, 10);
+  const daysSinceEnd = daysBetweenInclusive(endDate, today) - 1;
+
+  return {
+    startDate,
+    endDate,
+    granularity,
+    status,
+    possiblyDelayed: daysSinceEnd >= 0 && daysSinceEnd <= SEARCH_CONSOLE_DELAY_DAYS,
+    latestReportedDate,
+    points,
+  };
 }
 
 export function validateSearchConsoleReportRequest(
@@ -401,6 +528,7 @@ export function createSearchConsoleClient(options: {
         const [
           inspection,
           analytics,
+          trendAnalytics,
           queryAnalytics,
           comparisonQueryAnalytics,
           countryAnalytics,
@@ -421,6 +549,15 @@ export function createSearchConsoleClient(options: {
               filters: [{ dimension: "page", operator: "equals", expression: url }],
             }],
             rowLimit: 1,
+          }),
+          googlePost(analyticsEndpoint, token, {
+            startDate: validated.startDate,
+            endDate: validated.endDate,
+            dimensions: ["date"],
+            dimensionFilterGroups: [{
+              filters: [{ dimension: "page", operator: "equals", expression: url }],
+            }],
+            rowLimit: SEARCH_TREND_ROW_LIMIT,
           }),
           googlePost(analyticsEndpoint, token, {
             startDate: validated.startDate,
@@ -486,6 +623,7 @@ export function createSearchConsoleClient(options: {
           ? indexResult as Record<string, unknown>
           : {};
         const rows = Array.isArray(analytics["rows"]) ? analytics["rows"] : [];
+        const trendRows = Array.isArray(trendAnalytics["rows"]) ? trendAnalytics["rows"] : [];
         const row = rows[0] && typeof rows[0] === "object"
           ? rows[0] as Record<string, unknown>
           : {};
@@ -561,6 +699,12 @@ export function createSearchConsoleClient(options: {
             position: typeof position === "number" && Number.isFinite(position) ? position : null,
             recommendationBasis: getSearchConsoleRecommendationBasis(impressions),
           },
+          performanceTrend: buildSearchConsolePerformanceTrend(
+            trendRows,
+            validated.startDate,
+            validated.endDate,
+            now(),
+          ),
           countries,
           countryComparisons: mergeMetricRows(
             countries,

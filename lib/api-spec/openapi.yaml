@@ -371,7 +371,7 @@ paths:
     post:
       operationId: getSearchConsoleReport
       tags: [search-console]
-      summary: Lädt CupCal-Seitenberichte und vergleicht Suchbegriffe aus zwei Zeiträumen
+      summary: Lädt CupCal-Seitenberichte mit Suchverlauf und Zeitraumvergleich
       description: Ausschließlich lesender Abruf für HTTPS-URLs der fest konfigurierten CupCal-Property.
       security:
         - BearerAuth: []
@@ -383,7 +383,7 @@ paths:
               $ref: "#/components/schemas/SearchConsoleReportRequest"
       responses:
         "200":
-          description: Indexstatus, Suchleistung nach Land und Gerät sowie sichtbare Suchbegriffe
+          description: Indexstatus, tägliche oder wöchentliche Klicks und Impressionen sowie Zeitraumvergleiche
           content:
             application/json:
               schema:
@@ -854,6 +854,32 @@ components:
         comparisonCtr: { type: ["number", "null"] }
         comparisonPosition: { type: ["number", "null"] }
       required: [device, currentClicks, currentImpressions, currentCtr, currentPosition, comparisonClicks, comparisonImpressions, comparisonCtr, comparisonPosition]
+    SearchConsolePerformanceTrendPoint:
+      type: object
+      description: Eine Tages- oder Wochenperiode; null bedeutet, dass Google für sie keine Zeile gemeldet hat.
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        clicks: { type: ["number", "null"] }
+        impressions: { type: ["number", "null"] }
+        reportedDays: { type: integer, minimum: 0 }
+        periodDays: { type: integer, minimum: 1 }
+      required: [startDate, endDate, clicks, impressions, reportedDays, periodDays]
+    SearchConsolePerformanceTrend:
+      type: object
+      description: Verlauf der Suchleistung; fehlende Tageszeilen werden nicht als Nullwerte ausgegeben.
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        granularity: { type: string, enum: [day, week] }
+        status: { type: string, enum: [complete, partial, empty] }
+        possiblyDelayed: { type: boolean }
+        latestReportedDate: { type: ["string", "null"], format: date }
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchConsolePerformanceTrendPoint"
+      required: [startDate, endDate, granularity, status, possiblyDelayed, latestReportedDate, points]
     SearchConsoleReportItem:
       type: object
       properties:
@@ -891,6 +917,8 @@ components:
                 minimumImpressions: { type: integer, const: 100 }
               required: [status, minimumImpressions]
           required: [clicks, impressions, ctr, position, recommendationBasis]
+        performanceTrend:
+          $ref: "#/components/schemas/SearchConsolePerformanceTrend"
         queries:
           type: array
           description: Sichtbare Suchbegriffe; Google kann seltene oder anonymisierte Begriffe ausblenden.
@@ -928,7 +956,7 @@ components:
           description: Device metrics for the current and comparison periods; missing rows have null metrics.
           items:
             $ref: "#/components/schemas/SearchConsoleDeviceComparison"
-      required: [url, indexing, performance, queries, queryComparisons, queryLimitReached, countries, countryComparisons, devices, deviceComparisons]
+      required: [url, indexing, performance, performanceTrend, queries, queryComparisons, queryLimitReached, countries, countryComparisons, devices, deviceComparisons]
     SearchConsoleReportResponse:
       type: object
       properties:
