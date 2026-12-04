@@ -659,6 +659,7 @@ export default function SettingsScreen() {
       confirmationResendSecondsLeft > 0
     ) return;
 
+    const submittedAuthModeRouteRevision = authModeRouteRevisionRef.current;
     isResendingConfirmationRef.current = true;
     setSubmittingAction('resend-confirmation');
     setAuthError(null);
@@ -670,6 +671,7 @@ export default function SettingsScreen() {
         emailConfirmationRedirectTo: getEmailConfirmationRedirectUrl(),
         requestEmailConfirmation,
       });
+      if (authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision) return;
       if (result.ok) {
         setAuthMessage(result.message);
         const availableAt = Date.now() + result.resendCooldownSeconds * 1000;
@@ -686,6 +688,7 @@ export default function SettingsScreen() {
         try {
           await saveAccountConfirmationResendAvailableAt(availableAt);
         } catch {
+          if (authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision) return;
           reportAuthError(
             'Die Anfrage wurde gesendet, aber die Wartezeit konnte auf diesem Gerät nicht gespeichert werden. Serverseitige Versandlimits gelten weiterhin.',
           );
