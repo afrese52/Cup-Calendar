@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 const mockRouterReplace = jest.fn();
 const mockRouteParams: { current: Record<string, string | string[]> } = { current: {} };
@@ -937,6 +938,54 @@ test('setzt eine Sitzung aus Zugriffstoken und Refresh-Token genau einmal', asyn
 
   expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
   expect(view.getByText('Bestätigt')).toBeTruthy();
+});
+
+test('verarbeitet Browser-Fragmenttokens genau einmal und speichert die Sitzung', async () => {
+  const originalPlatformOS = Platform.OS;
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      location: {
+        href: 'https://cupcal.example/auth/confirm#access_token=browser-access-token&refresh_token=browser-refresh-token&type=signup',
+      },
+    },
+  });
+  mockInitialUrlPromise.current = Promise.resolve(null);
+  supabase.auth.setSession.mockImplementation(async ({ access_token, refresh_token }: {
+    access_token: string;
+    refresh_token: string;
+  }) => {
+    const session = { user: { id: 'browser-confirmed-account' } };
+    mockPersistedSession = session;
+    return { data: { session }, error: null };
+  });
+
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+
+    await waitFor(() => {
+      expect(supabase.auth.setSession).toHaveBeenCalledTimes(1);
+      expect(supabase.auth.setSession).toHaveBeenCalledWith({
+        access_token: 'browser-access-token',
+        refresh_token: 'browser-refresh-token',
+      });
+      expect(mockPersistedSession?.user.id).toBe('browser-confirmed-account');
+      expect(view.getByText('Bestätigt')).toBeTruthy();
+      expect(view.getByText(
+        'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+      )).toBeTruthy();
+    });
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    } else {
+      delete (globalThis as { window?: Window }).window;
+    }
+  }
 });
 
 test('löst Kontolöschung nach fehlgeschlagener Sitzungsablage nicht aus', async () => {
