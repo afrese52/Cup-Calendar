@@ -11,7 +11,7 @@ import {
   createAccountDeletionRedirectUrl,
   createPasswordResetRedirectUrl,
 } from './authRedirectUrl';
-import { normalizeSupabaseBaseUrl } from './supabaseUrl';
+import { getSupabaseUrlConfigurationError, normalizeSupabaseBaseUrl } from './supabaseUrl';
 import { friendlyAuthError as mapFriendlyAuthError } from './accountAuth';
 export { friendlyAuthError, getRateLimitRetryAfterSeconds } from './accountAuth';
 export { PASSWORD_MIN_LENGTH } from './passwordRecovery';
@@ -30,10 +30,10 @@ const missingVariables = [
   !supabasePublishableKey && 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
 ].filter((variable): variable is string => Boolean(variable));
 
-export const isSupabaseConfigured = missingVariables.length === 0;
-export const supabaseConfigurationMessage = isSupabaseConfigured
-  ? null
-  : `Supabase ist nicht konfiguriert. Bitte setze ${missingVariables.join(' und ')}.`;
+export const supabaseConfigurationMessage = missingVariables.length > 0
+  ? `Supabase ist nicht konfiguriert. Bitte setze ${missingVariables.join(' und ')}.`
+  : getSupabaseUrlConfigurationError(supabaseUrl);
+export const isSupabaseConfigured = supabaseConfigurationMessage === null;
 
 if (supabaseConfigurationMessage) {
   console.warn(`[CupCal] ${supabaseConfigurationMessage}`);
