@@ -197,6 +197,7 @@ function sendNotFound(response, method) {
 export function createStaticServer({
   root = publicRoot,
   basePath = process.env.BASE_PATH || '/',
+  compressHtml = false,
   compress = compressRepresentation,
   getCompressedRepresentation,
   reportCompressionFailure = writeCompressionFailureEvent,
@@ -332,6 +333,7 @@ export function createStaticServer({
     const acceptEncoding = request.headers['accept-encoding'];
     const identityAcceptable = isIdentityAcceptable(acceptEncoding);
     const canCompress =
+      (compressHtml || baseContentType !== 'text/html') &&
       COMPRESSIBLE_TYPES.has(baseContentType) &&
       (original.length >= MINIMUM_COMPRESS_BYTES || !identityAcceptable);
     let encoding = canCompress
@@ -430,11 +432,11 @@ if (isMain) {
 
   const emitCompressionWarningTestOnStart =
     process.env.CUPCAL_EMIT_COMPRESSION_WARNING_TEST_ON_START === '1';
-  createStaticServer({ emitCompressionWarningTestOnStart }).listen(
+  createStaticServer({ compressHtml: false, emitCompressionWarningTestOnStart }).listen(
     port,
     '0.0.0.0',
     () => {
-      console.log(`Serving compressed CupCal website on port ${port}`);
+      console.log(`Serving CupCal website on port ${port}`);
     },
   );
 }

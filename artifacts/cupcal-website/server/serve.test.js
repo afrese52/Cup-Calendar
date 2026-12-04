@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +43,10 @@ function getResponse(
   });
 }
 
+function createCompressionTestServer(options) {
+  return createStaticServer({ compressHtml: true, ...options });
+}
+
 test('selects an accepted compression format by quality', () => {
   assert.equal(chooseContentEncoding('gzip, br'), 'br');
   assert.equal(chooseContentEncoding('br;q=0.2, gzip;q=0.8'), 'gzip');
@@ -56,7 +60,7 @@ test('selects an accepted compression format by quality', () => {
   assert.equal(chooseContentEncoding(''), null);
 });
 
-test('serves compressed content, generated pages, and real 404 responses', async () => {
+test('keeps HTML uncompressed for Replit analytics injection and compresses assets', async () => {
   temporaryRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-'));
   await mkdir(join(temporaryRoot, 'assets'));
   await mkdir(join(temporaryRoot, 'turnierzeiten'));
@@ -81,9 +85,9 @@ test('serves compressed content, generated pages, and real 404 responses', async
     'accept-encoding': 'br, gzip',
   });
   assert.equal(brotliPage.status, 200);
-  assert.equal(brotliPage.headers['content-encoding'], 'br');
+  assert.equal(brotliPage.headers['content-encoding'], undefined);
   assert.equal(brotliPage.headers.vary, 'Accept-Encoding');
-  assert.equal(brotliDecompressSync(brotliPage.body).toString(), page);
+  assert.equal(brotliPage.body.toString(), page);
 
   const brotliHead = await getResponse(
     '/',
@@ -106,10 +110,8 @@ test('serves compressed content, generated pages, and real 404 responses', async
       header,
     );
   }
-  assert.equal(
-    brotliHead.headers['content-length'],
-    String(brotliPage.body.length),
-  );
+  assert.equal(brotliHead.headers['content-encoding'], undefined);
+  assert.equal(brotliHead.headers['content-length'], String(brotliPage.body.length));
   assert.equal(brotliHead.body.length, 0);
 
   const gzipScript = await getResponse('/assets/app.js', {
@@ -157,8 +159,8 @@ test('serves compressed content, generated pages, and real 404 responses', async
     'accept-encoding': 'gzip;q=0, br;q=1',
   });
   assert.equal(gzipExcluded.status, 200);
-  assert.equal(gzipExcluded.headers['content-encoding'], 'br');
-  assert.equal(brotliDecompressSync(gzipExcluded.body).toString(), page);
+  assert.equal(gzipExcluded.headers['content-encoding'], undefined);
+  assert.equal(gzipExcluded.body.toString(), page);
 
   const identityExplicitlyExcluded = await getResponse('/', {
     'accept-encoding': 'identity;q=0, gzip;q=0, br;q=0',
@@ -307,7 +309,7 @@ test('falls back to the original page and asset when compression fails', async (
   const compressionFailureEvents = [];
   const compressionWarnings = [];
 
-  const fallbackServer = createStaticServer({
+  const fallbackServer = createCompressionTestServer({
     root: fallbackRoot,
     basePath: '/',
     reportCompressionFailure: (event) => compressionFailureEvents.push(event),
@@ -456,7 +458,7 @@ test('reports the fallback rate among eligible responses in the same time window
   await writeFile(join(metricsRoot, 'index.html'), original);
   const compressionFailureEvents = [];
   let compressionAttempts = 0;
-  const metricsServer = createStaticServer({
+  const metricsServer = createCompressionTestServer({
     root: metricsRoot,
     reportCompressionFailure: (event) =>
       compressionFailureEvents.push(event),
@@ -547,7 +549,7 @@ test('drops old successful responses and fallbacks together from the rolling rat
   const compressionFailureEvents = [];
   let currentTime = 0;
   let compressionAttempts = 0;
-  const metricsServer = createStaticServer({
+  const metricsServer = createCompressionTestServer({
     root: metricsRoot,
     now: () => currentTime,
     reportCompressionFailure: (event) =>
@@ -638,7 +640,7 @@ test('counts concurrent compression outcomes once when they complete out of orde
   });
   let currentTime = 0;
   let compressionAttempts = 0;
-  const metricsServer = createStaticServer({
+  const metricsServer = createCompressionTestServer({
     root: metricsRoot,
     now: () => currentTime,
     reportCompressionFailure: (event) =>
@@ -734,7 +736,7 @@ test('warns once when compression failures reach the threshold without exposing 
   await writeFile(join(monitoringRoot, 'index.html'), original);
   const compressionWarnings = [];
   let currentTime = 0;
-  const monitoringServer = createStaticServer({
+  const monitoringServer = createCompressionTestServer({
     root: monitoringRoot,
     reportCompressionWarning: (event) => compressionWarnings.push(event),
     now: () => currentTime,
@@ -788,7 +790,7 @@ test('emits a sanitized test warning on startup only when explicitly enabled', a
   const monitoringRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-test-warning-'));
   await writeFile(join(monitoringRoot, 'index.html'), `<main>${'CupCal '.repeat(100)}</main>`);
   const compressionWarnings = [];
-  const monitoringServer = createStaticServer({
+  const monitoringServer = createCompressionTestServer({
     root: monitoringRoot,
     reportCompressionWarning: (event) => compressionWarnings.push(event),
     emitCompressionWarningTestOnStart: true,
@@ -827,7 +829,7 @@ test('does not warn when compression failures are more than 60 seconds apart', a
   await writeFile(join(monitoringRoot, 'index.html'), original);
   const compressionWarnings = [];
   let currentTime = 0;
-  const monitoringServer = createStaticServer({
+  const monitoringServer = createCompressionTestServer({
     root: monitoringRoot,
     reportCompressionWarning: (event) => compressionWarnings.push(event),
     now: () => currentTime,
@@ -865,7 +867,7 @@ test('serves the uncompressed response when compression failure reporting fails'
   const original = `<main>${'CupCal tournament calendar '.repeat(100)}</main>`;
   const fallbackRoot = await mkdtemp(join(tmpdir(), 'cupcal-static-monitor-failure-'));
   await writeFile(join(fallbackRoot, 'index.html'), original);
-  const fallbackServer = createStaticServer({
+  const fallbackServer = createCompressionTestServer({
     root: fallbackRoot,
     reportCompressionFailure: async () => {
       throw new Error('simulated monitoring failure');
@@ -900,7 +902,7 @@ test('retries a failed compression and caches only the successful response', asy
   await writeFile(join(retryRoot, 'index.html'), original);
   let compressionAttempts = 0;
 
-  const retryServer = createStaticServer({
+  const retryServer = createCompressionTestServer({
     root: retryRoot,
     basePath: '/',
     compress: async (body, encoding) => {
@@ -964,7 +966,7 @@ test('shares an in-flight compression and retries after the shared attempt fails
     signalFirstCompressionStarted = resolve;
   });
 
-  const concurrentServer = createStaticServer({
+  const concurrentServer = createCompressionTestServer({
     root: concurrentRoot,
     basePath: '/',
     compress: async (body, encoding) => {

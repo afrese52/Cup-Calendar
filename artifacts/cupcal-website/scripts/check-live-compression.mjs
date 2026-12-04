@@ -21,36 +21,42 @@ const cases = [
     acceptEncoding: undefined,
     expectedStatus: 200,
     expectedEncoding: null,
+    expectedHtmlEncodings: [null],
   },
   {
     name: 'Brotli',
     acceptEncoding: 'br',
     expectedStatus: 200,
     expectedEncoding: 'br',
+    expectedHtmlEncodings: [null, 'br'],
   },
   {
     name: 'Gzip',
     acceptEncoding: 'gzip',
     expectedStatus: 200,
     expectedEncoding: 'gzip',
+    expectedHtmlEncodings: [null, 'gzip'],
   },
   {
     name: 'Gzip excluded while Brotli is allowed',
     acceptEncoding: 'gzip;q=0, br;q=1',
     expectedStatus: 200,
     expectedEncoding: 'br',
+    expectedHtmlEncodings: [null, 'br'],
   },
   {
     name: 'Brotli and Gzip excluded, identity allowed',
     acceptEncoding: 'br;q=0, gzip;q=0, identity;q=1',
     expectedStatus: 200,
     expectedEncoding: null,
+    expectedHtmlEncodings: [null],
   },
   {
     name: 'all encodings excluded',
     acceptEncoding: 'identity;q=0, br;q=0, gzip;q=0',
     expectedStatus: 406,
     expectedEncoding: null,
+    expectedHtmlEncodings: [null],
   },
 ];
 
@@ -171,17 +177,27 @@ const testRuns = resources.flatMap((resource) =>
 for (const { resource, testCase } of testRuns) {
   const response = await getResponse(resource.url, testCase.acceptEncoding);
   const actualEncoding = response.headers['content-encoding']?.toLowerCase() || null;
+  const expectedEncoding = resource.kind === 'html'
+    ? testCase.expectedHtmlEncodings
+    : testCase.expectedEncoding;
 
   assert.equal(
     response.status,
     testCase.expectedStatus,
     `${resource.name} ${testCase.name}: unexpected HTTP status`,
   );
-  assert.equal(
-    actualEncoding,
-    testCase.expectedEncoding,
-    `${resource.name} ${testCase.name}: unexpected Content-Encoding`,
-  );
+  if (Array.isArray(expectedEncoding)) {
+    assert.ok(
+      expectedEncoding.includes(actualEncoding),
+      `${resource.name} ${testCase.name}: unexpected Content-Encoding ${actualEncoding ?? '(none)'}`,
+    );
+  } else {
+    assert.equal(
+      actualEncoding,
+      expectedEncoding,
+      `${resource.name} ${testCase.name}: unexpected Content-Encoding`,
+    );
+  }
   assert.ok(
     variesByAcceptEncoding(response.headers.vary),
     `${resource.name} ${testCase.name}: Vary must include Accept-Encoding`,
@@ -199,6 +215,11 @@ for (const { resource, testCase } of testRuns) {
     if (resource.kind === 'html') {
       assert.match(html, /<title\b[^>]*>[\s\S]*?<\/title>/i);
       assert.match(html, /<\/html>\s*$/i);
+      assert.match(
+        html,
+        /<script\b[^>]*src=["']https:\/\/i\.replit\.com\/script\.js["'][^>]*>/i,
+        `${resource.name} ${testCase.name}: Replit analytics tracker is missing`,
+      );
     } else {
       const decodedSha256 = createHash('sha256').update(decodedBody).digest('hex');
       const firstHash = decodedAssetHashes.get(resource.name);
@@ -228,6 +249,9 @@ for (const { resource, testCase } of testRuns) {
   const headResponse = await getResponse(resource.url, testCase.acceptEncoding, 'HEAD');
   const headEncoding =
     headResponse.headers['content-encoding']?.toLowerCase() || null;
+  const expectedHeadEncoding = resource.kind === 'html'
+    ? testCase.expectedHtmlEncodings
+    : testCase.expectedEncoding;
   const contentLength = response.headers['content-length'];
   const headContentLength = headResponse.headers['content-length'];
   assert.equal(
@@ -235,11 +259,18 @@ for (const { resource, testCase } of testRuns) {
     testCase.expectedStatus,
     `${resource.name} ${testCase.name} (HEAD): unexpected HTTP status`,
   );
-  assert.equal(
-    headEncoding,
-    testCase.expectedEncoding,
-    `${resource.name} ${testCase.name} (HEAD): unexpected Content-Encoding`,
-  );
+  if (Array.isArray(expectedHeadEncoding)) {
+    assert.ok(
+      expectedHeadEncoding.includes(headEncoding),
+      `${resource.name} ${testCase.name} (HEAD): unexpected Content-Encoding ${headEncoding ?? '(none)'}`,
+    );
+  } else {
+    assert.equal(
+      headEncoding,
+      expectedHeadEncoding,
+      `${resource.name} ${testCase.name} (HEAD): unexpected Content-Encoding`,
+    );
+  }
   assert.ok(
     variesByAcceptEncoding(headResponse.headers.vary),
     `${resource.name} ${testCase.name} (HEAD): Vary must include Accept-Encoding`,
