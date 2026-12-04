@@ -728,6 +728,28 @@ async function runSmokeTest() {
       } else if (legalPage) {
         assert.equal(title, legalPage.title, `Seitentitel weicht für ${sitemapPageUrl.pathname} ab.`);
         assert.equal(headings[0], legalPage.h1, `H1 weicht für ${sitemapPageUrl.pathname} ab.`);
+        const webPages = schemaNodesOfType(schemaNodes, 'WebPage');
+        assert.equal(
+          webPages.length,
+          1,
+          `${sitemapPageUrl.pathname} muss genau eine WebPage-Angabe enthalten.`,
+        );
+        const [webPage] = webPages;
+        assert.equal(
+          webPage.url,
+          sitemapUrl,
+          `${sitemapPageUrl.pathname} hat eine abweichende WebPage-URL.`,
+        );
+        assert.equal(
+          webPage.name,
+          title,
+          `${sitemapPageUrl.pathname} hat einen abweichenden WebPage-Titel.`,
+        );
+        assert.equal(
+          webPage.description,
+          description,
+          `${sitemapPageUrl.pathname} hat eine abweichende WebPage-Beschreibung.`,
+        );
         const renderedText = extractRenderedText(html);
         if (legalPage.slug === 'datenschutz') {
           for (const requiredText of [
