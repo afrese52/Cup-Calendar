@@ -830,6 +830,33 @@ test('setzt eine Sitzung aus Zugriffstoken und Refresh-Token genau einmal', asyn
   expect(view.getByText('Bestätigt')).toBeTruthy();
 });
 
+test('löst Kontolöschung nach fehlgeschlagener Sitzungsablage nicht aus', async () => {
+  mockInitialUrl.current =
+    'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
+  const persistenceError = Object.assign(
+    new Error('Die Sitzung konnte auf diesem Gerät nicht dauerhaft gespeichert werden.'),
+    { code: 'cupcal_session_persistence_failed' },
+  );
+  supabase.auth.exchangeCodeForSession.mockRejectedValue(persistenceError);
+  const view = await render(<ConfirmEmailScreen />);
+
+  const message = await view.findByText(
+    'Die Bestätigungssitzung konnte auf diesem Gerät nicht gespeichert werden. Dein CupCal-Konto wurde nicht gelöscht. Melde dich erneut an und fordere danach einen neuen Löschlink an.',
+  );
+  expect(message).toBeTruthy();
+  expect(message.props.accessibilityRole).toBe('alert');
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(view.getByText('Zur Anmeldung')).toBeTruthy();
+  expect(view.queryByText('Konto gelöscht')).toBeNull();
+  expect(view.queryByText(
+    'Dein CupCal-Konto und die dazugehörigen Favoriten wurden endgültig gelöscht.',
+  )).toBeNull();
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith('one-time-code', undefined);
+  expect(mockDeletionConfirm).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
+});
+
 test('lehnt einen Token-Link ohne Refresh-Token verständlich ab', async () => {
   mockInitialUrl.current =
     'cupcal-android://auth/confirm#access_token=access-token-value';
