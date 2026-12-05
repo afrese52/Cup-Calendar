@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { promptAccountSignIn } from '@/services/accountSignInPrompt';
 import { useCupCal } from '@/state/AppContext';
-import { getEventRulesetLabel, isEventAvailable } from '@/data/events';
+import { getEventRulesetLabel } from '@/data/events';
 
 export default function EventDetailsScreen() {
   const colors = useColors();
@@ -19,7 +19,7 @@ export default function EventDetailsScreen() {
     authReady,
     isAuthenticated,
   } = useCupCal();
-  const event = events.find((item) => item.id === id && isEventAvailable(item));
+  const event = events.find((item) => item.id === id);
   const headerBookmarkRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const saveButtonRef = useRef<React.ComponentRef<typeof Pressable>>(null);
   const isBookmarked = event ? bookmarkedIds.includes(event.id) : false;

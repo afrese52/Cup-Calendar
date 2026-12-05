@@ -4,7 +4,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
 import {
-  getAvailableEvents,
   type CalendarCategoryFilter,
   type CalendarGameFeatureFilter,
   type TournamentEvent,
@@ -30,6 +29,10 @@ import { fetchRemoteBookmarks, saveRemoteBookmark, supabase } from '@/services/s
 
 interface AppContextValue {
   events: TournamentEvent[];
+  mergeCalendarEvents: (
+    incomingEvents: TournamentEvent[],
+    source?: 'cache' | 'server',
+  ) => void;
   calendarCategoryFilter: CalendarCategoryFilter;
   calendarGameFeatureFilter: CalendarGameFeatureFilter;
   bookmarkedIds: string[];
@@ -91,8 +94,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [canRetryLocalBookmarkLoad, setCanRetryLocalBookmarkLoad] = useState(false);
   const [isRetryingLocalBookmarkLoad, setIsRetryingLocalBookmarkLoad] = useState(false);
   const localBookmarkLoadRetryInFlight = useRef<string | null>(null);
-  const hasLoadedServerEvents = useRef(false);
   const eventsRef = useRef(events);
+  const serverEventIdsRef = useRef(new Set<string>());
   eventsRef.current = events;
   const calendarFiltersRef = useRef({
     category: calendarCategoryFilter,
@@ -117,6 +120,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const isReady = authReady && eventsReady;
   const isAuthenticated = Boolean(userId);
+
+  const mergeCalendarEvents = useCallback((
+    incomingEvents: TournamentEvent[],
+    source: 'cache' | 'server' = 'server',
+  ) => {
+    const mergedById = new Map(eventsRef.current.map((event) => [event.id, event]));
+    for (const event of incomingEvents) {
+      if (source === 'server') {
+        serverEventIdsRef.current.add(event.id);
+        mergedById.set(event.id, event);
+      } else if (!serverEventIdsRef.current.has(event.id)) {
+        mergedById.set(event.id, event);
+      }
+    }
+    const mergedEvents = [...mergedById.values()]
+      .sort((left, right) =>
+        String(left.startTime ?? '').localeCompare(String(right.startTime ?? '')),
+      );
+    eventsRef.current = mergedEvents;
+    setEvents(mergedEvents);
+    void saveEventsToCache(mergedEvents)
+      .then(() => setCalendarStorageError(null))
+      .catch(() => setCalendarStorageError('Termine konnten nicht offline gespeichert werden.'));
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -170,16 +197,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCalendarGameFeatureFilterState('Alle Spielmerkmale');
     queueCalendarFilterWrite(() => clearCalendarFilterPreference());
   }, [queueCalendarFilterWrite]);
-
-  useEffect(() => {
-    const expirationTimer = setInterval(() => {
-      setEvents((currentEvents) => {
-        const availableEvents = getAvailableEvents(currentEvents);
-        return availableEvents.length === currentEvents.length ? currentEvents : availableEvents;
-      });
-    }, 60_000);
-    return () => clearInterval(expirationTimer);
-  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -570,9 +587,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async function loadEvents() {
       try {
         const cachedEvents = await loadCachedEvents();
-        if (isMounted && cachedEvents !== null && !hasLoadedServerEvents.current) {
-          setEvents(getAvailableEvents(cachedEvents));
-        }
+        if (isMounted && cachedEvents !== null) mergeCalendarEvents(cachedEvents, 'cache');
       } catch {
         if (isMounted) {
           setCalendarStorageError('Offline-Termine konnten nicht geladen werden.');
@@ -586,22 +601,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [mergeCalendarEvents]);
 
   useEffect(() => {
-    let isMounted = true;
     if (eventsQuery.data) {
-      hasLoadedServerEvents.current = true;
-      const availableEvents = getAvailableEvents(eventsQuery.data.data);
-      setEvents(availableEvents);
+      mergeCalendarEvents(eventsQuery.data.data, 'server');
       setEventError(null);
-      void saveEventsToCache(availableEvents)
-        .then(() => {
-          if (isMounted) setCalendarStorageError(null);
-        })
-        .catch(() => {
-          if (isMounted) setCalendarStorageError('Termine konnten nicht offline gespeichert werden.');
-        });
     } else if (eventsQuery.isError) {
       setEventError(
         eventsRef.current.length > 0
@@ -609,11 +614,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : 'Der Kalender konnte nicht geladen werden. Bitte prüfe die Verbindung.',
       );
     }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [eventsQuery.data, eventsQuery.isError]);
+  }, [eventsQuery.data, eventsQuery.isError, mergeCalendarEvents]);
 
   const toggleBookmark = useCallback(
     async (eventId: string) => {
@@ -737,6 +738,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       events,
+      mergeCalendarEvents,
       calendarCategoryFilter,
       calendarGameFeatureFilter,
       bookmarkedIds,
@@ -764,6 +766,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       events,
+      mergeCalendarEvents,
       calendarCategoryFilter,
       calendarGameFeatureFilter,
       bookmarkedIds,

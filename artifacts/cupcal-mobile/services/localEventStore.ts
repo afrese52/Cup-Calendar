@@ -58,8 +58,7 @@ export function createWebEventStore(
     if (now - cache.savedAt > CACHE_TTL_MS) return [];
     return cache.events.filter((event) =>
       isEvent(event) &&
-      !event.id.startsWith('preview-') &&
-      Date.parse(event.endTime) > now,
+      !event.id.startsWith('preview-'),
     );
   }
 
@@ -72,7 +71,7 @@ export function createWebEventStore(
     const existing = (await readWebEvents()) ?? [];
     const merged = new Map(existing.map((event) => [event.id, event]));
     for (const event of events) {
-      if (Date.parse(event.endTime) > savedAt) merged.set(event.id, event);
+      if (!event.id.startsWith('preview-')) merged.set(event.id, event);
     }
     const cache: WebEventCache = { savedAt, events: [...merged.values()] };
     await storage.setItem(WEB_CACHE_KEY, JSON.stringify(cache));

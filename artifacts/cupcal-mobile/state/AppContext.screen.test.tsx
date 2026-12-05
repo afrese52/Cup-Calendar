@@ -400,7 +400,7 @@ test('lädt alte Termine ohne Turnierfelder und ordnet Reload und Zero Build den
   });
 });
 
-test('zeigt bei API-Ausfall gültige Cache-Termine, aber keine beendeten', async () => {
+test('zeigt bei API-Ausfall auch beendete Cache-Termine für das Archiv', async () => {
   const now = Date.now();
   const makeCachedEvent = (id: string, title: string, endTime: string): TournamentEvent => ({
     id,
@@ -432,10 +432,36 @@ test('zeigt bei API-Ausfall gültige Cache-Termine, aber keine beendeten', async
   await waitFor(() => {
     expect(localEventStore.loadCachedEvents).toHaveBeenCalledTimes(1);
     expect(view.getByTestId('cached-calendar-events').props.children)
-      .toBe('Noch gültiges Turnier');
+      .toBe('Beendetes Turnier,Noch gültiges Turnier');
   });
-  expect(view.getByTestId('cached-calendar-events').props.children)
-    .not.toContain('Beendetes Turnier');
+});
+
+test('behält bei konkurrierendem Laden die aktuellere Serverversion vor dem Cache', async () => {
+  localEventStore.loadCachedEvents.mockResolvedValue([
+    {
+      id: 'shared-event',
+      title: 'Veralteter Cache-Termin',
+      endTime: '2099-01-01T00:00:00.000Z',
+    },
+  ]);
+  mockedEventsApi.__setEventsData([
+    {
+      id: 'shared-event',
+      title: 'Aktueller Server-Termin',
+      endTime: '2099-01-02T00:00:00.000Z',
+    },
+  ]);
+
+  const view = await render(
+    <AppProvider>
+      <CachedCalendarEvents />
+    </AppProvider>,
+  );
+
+  await waitFor(() => {
+    expect(view.getByTestId('cached-calendar-events').props.children)
+      .toBe('Aktueller Server-Termin');
+  });
 });
 
 test('hält Kalender-Cache- und Favoritenspeicherfehler getrennt', async () => {

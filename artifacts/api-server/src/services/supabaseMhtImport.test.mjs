@@ -255,6 +255,118 @@ test("liefert die getrennten Felder zusätzlich zu den bisherigen API-Angaben", 
   }
 });
 
+test("importiert vergangene ICS-Termine nur im ausdrücklich gewählten Archivzeitraum", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const icsFile = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "X-WR-CALNAME:CupCal Archivtest",
+    "BEGIN:VEVENT",
+    "UID:archive-cup@example.invalid",
+    "DTSTART:20261112T180000Z",
+    "DTEND:20261112T200000Z",
+    "SUMMARY:[EU] FNCS Solo Qualifier",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+  let committedPayload = null;
+  const fakeSupabase = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString("utf8");
+    response.setHeader("Content-Type", "application/json");
+
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-archive-import-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "archive-test-admin",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+      response.end("[]");
+      return;
+    }
+    if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      committedPayload = JSON.parse(body);
+      response.end(JSON.stringify({ inserted_count: 1, updated_count: 0 }));
+      return;
+    }
+
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const baseUrl = `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import`;
+    const selectedRange = "startDate=2026-11-12&endDate=2026-11-12&region=EU";
+    const previewResponse = await fetch(`${baseUrl}/preview?${selectedRange}`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-archive-import-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: icsFile,
+    });
+    const preview = await previewResponse.json();
+    assert.equal(previewResponse.status, 200, JSON.stringify(preview));
+    assert.equal(preview.upcomingCount, 0);
+    assert.equal(preview.importableCount, 1);
+    assert.equal(preview.warningCount, 0);
+    assert.equal(preview.skippedPastCount, undefined);
+    assert.equal(preview.events[0].title, "[EU] FNCS Solo Qualifier");
+
+    const importResponse = await fetch(`${baseUrl}?${selectedRange}`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-archive-import-token",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Idempotency-Key": "archive-import-attempt",
+      },
+      body: icsFile,
+    });
+    const result = await importResponse.json();
+    assert.equal(importResponse.status, 200, JSON.stringify(result));
+    assert.equal(result.importedCount, 1);
+    assert.equal(result.skippedPastCount, 0);
+    assert.equal(committedPayload.p_events.length, 1);
+    assert.equal(committedPayload.p_events[0].start_time, "2026-11-12T18:00:00.000Z");
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("liefert standardmäßig nur noch laufende und zukünftige Termine", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]
@@ -1662,7 +1774,7 @@ Content-Type: text/html; charset=utf-8
 
     assert.equal(response.status, 400, JSON.stringify(result));
     assert.deepEqual(result, {
-      error: "Im ausgewählten Zeitraum gibt es keine zukünftigen Termine zum Importieren.",
+      error: "Im ausgewählten Zeitraum gibt es keine importierbaren Termine.",
     });
     assert.equal(importTransactionCalls, 0, "Es wurde keine Importtransaktion aufgerufen.");
     assert.equal(eventWriteCalls, 0, "Es wurden keine Termine geschrieben.");
@@ -2564,7 +2676,7 @@ test("weist Dateien ohne importierbare Termine zurück und speichert weder Termi
 
     assert.equal(response.status, 400);
     assert.deepEqual(result, {
-      error: "Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren.",
+      error: "Im ausgewählten Zeitraum gibt es keine importierbaren Termine.",
     });
     assert.equal(eventUpsertCalls, 0, "Es wurden keine Termine gespeichert.");
     assert.equal(importCommitCalls, 0, "Der transaktionale Import wurde nicht aufgerufen.");
