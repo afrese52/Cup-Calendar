@@ -131,6 +131,8 @@ const preview = {
   updateCount: 0,
   warningCount: 0,
   invalidCount: 0,
+  cardCount: 0,
+  upcomingCount: 0,
   events: [],
   issues: [],
   region: 'EU',
@@ -468,6 +470,28 @@ test.each(['plan.mht', 'plan.mhtml'])('liest %s ein und zeigt die Vorschau', asy
   expect(await screen.findByText('Prüfergebnis')).toBeTruthy();
   expect(screen.getByTestId('import-start-date').props.value).toBe('12.11.2026');
   expect(screen.getByTestId('import-end-date').props.value).toBe('12.11.2026');
+});
+
+test('erklärt, wenn alle gültigen ICS-Termine vor dem Snapshot liegen', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    cardCount: 505,
+    snapshotAt: '2026-12-05T14:56:00.000Z',
+    snapshotAgeMs: 0,
+    startDate: '2026-11-04',
+    endDate: '2026-12-31',
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  const explanation = await screen.findByTestId('empty-import-explanation');
+  expect(within(explanation).getByText(
+    'Keine zukünftigen Termine: Alle 505 gültigen Termine liegen vor dem Snapshot. Lade einen ICS-Export mit zukünftigen Turnieren.',
+  )).toBeTruthy();
+  expect(screen.getByTestId('confirm-import-button').props.accessibilityState?.disabled ?? screen.getByTestId('confirm-import-button').props.disabled).toBe(true);
 });
 
 test.each(['android', 'ios'])(

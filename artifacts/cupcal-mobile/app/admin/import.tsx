@@ -56,6 +56,35 @@ function formatImportCount(count: number) {
   return new Intl.NumberFormat('de-DE').format(count);
 }
 
+function getEmptyImportExplanation(preview: MhtImportPreview) {
+  if (preview.importableCount > 0 || preview.cardCount === 0) return null;
+
+  if (preview.upcomingCount === 0 && preview.outOfRangeCount > 0) {
+    return `Es gibt ${formatImportCount(preview.outOfRangeCount)} zukünftige Termine, aber sie liegen außerhalb des gewählten Zeitraums. Passe den Zeitraum an und aktualisiere die Vorschau.`;
+  }
+
+  if (
+    preview.snapshotAt
+    && preview.upcomingCount === 0
+    && preview.outOfRangeCount === 0
+  ) {
+    const pastCount = Math.max(0, preview.cardCount - preview.invalidCount);
+    if (pastCount > 0) {
+      return `Keine zukünftigen Termine: Alle ${formatImportCount(pastCount)} gültigen Termine liegen vor dem Snapshot. Lade einen ICS-Export mit zukünftigen Turnieren.`;
+    }
+  }
+
+  if (preview.warningCount > 0) {
+    return `Es gibt ${formatImportCount(preview.warningCount)} zukünftige Termine, aber ihre Zuordnung ist unklar. Prüfe die Warnungen und korrigiere die Datei.`;
+  }
+
+  if (preview.invalidCount > 0) {
+    return `${formatImportCount(preview.invalidCount)} ICS-Einträge konnten nicht gelesen werden. Prüfe die Fehlerdetails unter der Vorschau.`;
+  }
+
+  return 'Im ausgewählten Zeitraum gibt es keine eindeutig zugeordneten zukünftigen Termine zum Importieren.';
+}
+
 function createImportAttemptId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
@@ -833,6 +862,18 @@ export default function AdminImportScreen() {
                     <Stat value={preview.updateCount} label="aktualisiert" color={colors.categoryLeague} />
                     <Stat value={preview.warningCount} label="Warnungen" color={colors.warning} />
                   </View>
+                  {getEmptyImportExplanation(preview) ? (
+                    <View
+                      accessibilityRole="alert"
+                      testID="empty-import-explanation"
+                      style={[styles.messageBox, styles.snapshotWarning, { backgroundColor: colors.warning + '18', borderColor: colors.warning }]}
+                    >
+                      <Feather name="alert-triangle" size={17} color={colors.warning} />
+                      <Text style={[styles.messageText, { color: colors.foreground }]}>
+                        {getEmptyImportExplanation(preview)}
+                      </Text>
+                    </View>
+                  ) : null}
                   <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
                     Vergangene Termine und Termine mit nicht auflösbaren Zuordnungen werden nicht gespeichert. Automatisch gesetzte Standardwerte sind in der Terminliste markiert und werden mit importiert.
                   </Text>
