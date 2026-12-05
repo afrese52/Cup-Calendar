@@ -45,6 +45,20 @@ Die Prüfung lässt sich mit `pnpm run validate:build-config` im App-Verzeichnis
 aufrufen. `pnpm run test:build-config` verwendet ausschließlich erfundene
 Testwerte und startet keinen Build.
 
+### Verbindungsprüfung vor dem Go Live
+
+Am 5. Dezember 2026 bestanden die formale Android-Build-Konfigurationsprüfung
+und 17 zugehörige Tests. Zusätzlich antwortete ein lesender Aufruf an Supabase
+Auth Settings mit HTTP 200. Dabei wurden weder URL noch Schlüssel ausgegeben.
+Das bestätigt die Supabase-Erreichbarkeit aus der Replit-Umgebung, aber nicht,
+dass ein nativer Android-Build die Variablen eingebettet hat.
+
+Ein Android-Gerät oder lokales Android-Debug-Bridge-Ziel war in der Umgebung
+nicht verfügbar. Gemäß der Projektregel wurde vor dem Go Live kein echter
+Gerätetest durchgeführt. Der Smoke-Test eines installierten nativen Android-
+Builds bleibt daher offen; die obigen automatisierten Prüfungen ersetzen ihn
+nicht.
+
 Beide Werte werden in den nativen und Web-Client eingebettet und sind öffentlich sichtbar. Verwende hier ausschließlich den Publishable Key, niemals einen Service-Role-Key. Ohne vollständige Konfiguration bleibt die App nutzbar; CupCal gibt eine verständliche Warnung in der Entwicklerkonsole aus. Der Status und die Meldung sind außerdem über `isSupabaseConfigured` und `supabaseConfigurationMessage` aus `services/supabase` verfügbar.
 
 Der Web-Client speichert Auth-Sitzungen über AsyncStorage. Auf iOS speichert
