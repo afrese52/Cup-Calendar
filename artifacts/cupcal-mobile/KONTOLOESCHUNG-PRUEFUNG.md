@@ -163,6 +163,24 @@ Für eine spätere Aktivierung müssen diese Punkte zusammenpassen:
    Versand bereitsteht. Das Aktivieren ersetzt Supabases eingebauten Versand
    für alle Auth-E-Mailtypen, nicht nur für Kontolöschungen.
 
+## Prüfung nach dem erneuten Publish (5. Dezember 2026)
+
+Der Nutzer bestätigte, dass der HTTPS-Hook in Supabase gespeichert und aktiv
+ist. Die vier erforderlichen Produktions-Secrets wurden nur auf Vorhandensein
+geprüft, nicht ausgelesen. Nach dem erneuten Publish antwortete ein absichtlich
+ungültiger, nicht versendender Hook-Aufruf mit HTTP 401 statt HTTP 503; damit
+erkennt die veröffentlichte Revision den Hook-Schlüssel und weist ungültige
+Signaturen zurück.
+
+Ein kontrollierter Passwort-Reset-Versuch für das konfigurierte Testpostfach
+löste einen Hook-Aufruf aus, der mit HTTP 200 endete. Der Handler antwortet erst
+nach erfolgreichem `sendMail`; IONOS hat die Nachricht daher angenommen. Der
+Supabase-Client meldete für denselben Versuch jedoch HTTP 400. Der Nutzer
+bestätigte anschließend, dass die Nachricht nicht im Postfach angekommen ist.
+SMTP-Annahme ist somit belegt, tatsächliche Zustellung nicht. Es wurde kein
+zweiter Versand ausgelöst und kein Link geöffnet. Ursache des HTTP 400 und
+Verbleib der angenommenen Nachricht müssen noch geklärt werden.
+
 Secrets dürfen weder in Chatnachrichten noch in Screenshots oder Quellcode
 eingetragen werden. Der Test muss den Versand in einem Testpostfach bestätigen;
 ein erfolgreicher API-Healthcheck oder HTTP-Status allein genügt dafür nicht.
