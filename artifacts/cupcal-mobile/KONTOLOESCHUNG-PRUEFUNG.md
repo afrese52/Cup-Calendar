@@ -176,10 +176,11 @@ Ein kontrollierter Passwort-Reset-Versuch für das konfigurierte Testpostfach
 löste einen Hook-Aufruf aus, der mit HTTP 200 endete. Der Handler antwortet erst
 nach erfolgreichem `sendMail`; IONOS hat die Nachricht daher angenommen. Der
 Supabase-Client meldete für denselben Versuch jedoch HTTP 400. Der Nutzer
-bestätigte anschließend, dass die Nachricht nicht im Postfach angekommen ist.
-SMTP-Annahme ist somit belegt, tatsächliche Zustellung nicht. Es wurde kein
-zweiter Versand ausgelöst und kein Link geöffnet. Ursache des HTTP 400 und
-Verbleib der angenommenen Nachricht müssen noch geklärt werden.
+meldete zunächst, dass die Nachricht noch nicht angekommen war, bestätigte
+später aber den Eingang derselben E-Mail. Es wurde kein zweiter Versand
+ausgelöst und kein Link geöffnet. Damit sind SMTP-Annahme und tatsächliche
+Zustellung bestätigt; der HTTP-400-Befund des Supabase-Clients bleibt ungeklärt
+und sollte getrennt untersucht werden.
 
 Secrets dürfen weder in Chatnachrichten noch in Screenshots oder Quellcode
 eingetragen werden. Der Test muss den Versand in einem Testpostfach bestätigen;
