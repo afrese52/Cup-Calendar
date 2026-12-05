@@ -489,7 +489,7 @@ test('erklärt, wenn alle gültigen ICS-Termine vor dem Snapshot liegen', async 
 
   const explanation = await screen.findByTestId('empty-import-explanation');
   expect(within(explanation).getByText(
-    'Keine zukünftigen Termine: Alle 505 gültigen Termine liegen vor dem Snapshot. Lade einen ICS-Export mit zukünftigen Turnieren.',
+    'Keine zukünftigen Termine: Alle 505 gültigen Termine liegen vor dem Snapshot. Lege den Importzeitraum über diese Termine, um sie ins Archiv zu übernehmen.',
   )).toBeTruthy();
   expect(screen.getByTestId('confirm-import-button').props.accessibilityState?.disabled ?? screen.getByTestId('confirm-import-button').props.disabled).toBe(true);
 });

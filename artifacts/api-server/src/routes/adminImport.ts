@@ -296,13 +296,18 @@ async function buildPreview(
         endDate: allUpcomingDates.reduce((latest, date) => date > latest ? date : latest),
       }
     : null);
-  const upcoming = dateRange
-    ? plan.upcoming.filter((event) => {
+  const selectedEvents = dateRange
+    ? schedule.events.filter((event) => {
         const eventDate = getLocalCalendarDate(event.start_time, schedule.timeZone);
         return eventDate >= dateRange.startDate && eventDate <= dateRange.endDate;
       })
     : plan.upcoming;
-  const importable = upcoming.filter((event) => event.review_warnings.length === 0);
+  const importable = selectedEvents.filter((event) => event.review_warnings.length === 0);
+  const upcomingCount = selectedEvents.filter((event) =>
+    Date.parse(event.start_time) >= Date.parse(schedule.snapshotAt ?? ""),
+  ).length;
+  const selectedPastCount = selectedEvents.length - upcomingCount;
+  const warningCount = selectedEvents.filter((event) => event.review_warnings.length > 0).length;
   const existingEvents = await findExistingEvents(importable.map((event) => event.id));
 
   return {
@@ -315,14 +320,14 @@ async function buildPreview(
     startDate: dateRange?.startDate ?? null,
     endDate: dateRange?.endDate ?? null,
     cardCount: schedule.cardCount,
-    upcomingCount: upcoming.length,
+    upcomingCount,
     importableCount: importable.length,
-    warningCount: upcoming.length - importable.length,
+    warningCount,
     invalidCount: schedule.invalidCount,
-    outOfRangeCount: plan.upcoming.length - upcoming.length,
+    outOfRangeCount: plan.upcoming.length - upcomingCount,
     newCount: importable.filter((event) => !existingEvents.has(event.id)).length,
     updateCount: importable.filter((event) => existingEvents.has(event.id)).length,
-    events: upcoming.map((event) => ({
+    events: selectedEvents.map((event) => ({
       id: event.id,
       title: event.title,
       region: event.region,
@@ -347,7 +352,7 @@ async function buildPreview(
     })),
     schedule,
     importableEvents: importable,
-    skippedPastCount: plan.skippedPastCount,
+    skippedPastCount: Math.max(0, plan.skippedPastCount - selectedPastCount),
   };
 }
 
@@ -581,12 +586,8 @@ router.post(
         res.status(400).json({ error: "Der Snapshot-Zeitpunkt fehlt. Diese Datei kann nicht importiert werden." });
         return;
       }
-      if (preview.upcomingCount === 0) {
-        res.status(400).json({ error: "Im ausgewählten Zeitraum gibt es keine zukünftigen Termine zum Importieren." });
-        return;
-      }
       if (preview.importableEvents.length === 0) {
-        res.status(400).json({ error: "Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren." });
+        res.status(400).json({ error: "Im ausgewählten Zeitraum gibt es keine importierbaren Termine." });
         return;
       }
       if (!preview.startDate || !preview.endDate) {
@@ -599,6 +600,7 @@ router.post(
       if (!adminUser?.email) {
         throw new Error("Die Admin-Anmeldung enthält keine Konto-E-Mail-Adresse.");
       }
+      const selectedEventIds = new Set(preview.events.map((event) => event.id));
       const skippedCounts = getMhtImportSkippedCounts({
         warningCount: preview.warningCount,
         skippedPastCount: preview.skippedPastCount,
@@ -613,7 +615,8 @@ router.post(
             reason: event.warnings.join(" "),
           })),
         ...preview.schedule.events
-          .filter((event) => Date.parse(event.start_time) < Date.parse(preview.schedule.snapshotAt!))
+          .filter((event) => Date.parse(event.start_time) < Date.parse(preview.schedule.snapshotAt!)
+            && !selectedEventIds.has(event.id))
           .map((event) => ({
             id: event.id,
             title: event.title,

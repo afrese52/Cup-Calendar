@@ -46,7 +46,7 @@ function makeWebEvent(id, endTime) {
   };
 }
 
-test('Web-Cache lädt nach einem Neustart keine abgelaufenen Termine', async () => {
+test('Web-Cache lädt vergangene Termine für die Archivansicht', async () => {
   const now = Date.parse('2026-12-02T12:00:00.000Z');
   const expiredEvent = makeWebEvent('expired-event', new Date(now - 1).toISOString());
   const currentEvent = makeWebEvent('current-event', new Date(now + 60_000).toISOString());
@@ -56,10 +56,10 @@ test('Web-Cache lädt nach einem Neustart keine abgelaufenen Termine', async () 
   });
   const { loadCachedEvents } = createWebEventStore(storage, () => now);
 
-  assert.deepEqual(await loadCachedEvents(), [currentEvent]);
+  assert.deepEqual(await loadCachedEvents(), [expiredEvent, currentEvent]);
 });
 
-test('Web-Cache speichert keine abgelaufenen bestehenden oder neuen Termine', async () => {
+test('Web-Cache speichert vergangene Termine zusammen mit aktuellen Einträgen', async () => {
   const now = Date.parse('2026-12-02T12:00:00.000Z');
   const expiredExisting = makeWebEvent('expired-existing', new Date(now - 1).toISOString());
   const currentExisting = makeWebEvent('current-existing', new Date(now + 60_000).toISOString());
@@ -76,7 +76,7 @@ test('Web-Cache speichert keine abgelaufenen bestehenden oder neuen Termine', as
   const savedCache = JSON.parse(storage.values.get(WEB_CACHE_KEY));
   assert.deepEqual(
     savedCache.events.map((event) => event.id).sort(),
-    ['current-existing', 'current-incoming'],
+    ['current-existing', 'current-incoming', 'expired-existing', 'expired-incoming'],
   );
 });
 
@@ -251,6 +251,20 @@ test('migriert alte Offline-Kalender ohne Datenverlust und speichert neue Werte'
 
   const legacyEvents = await loadCachedEvents();
   assert.deepEqual(legacyEvents, [{
+    id: 'expired-event',
+    title: 'Abgelaufener Offline-Termin',
+    description: 'Ist nicht mehr verfügbar',
+    region: 'EU',
+    gameMode: 'Battle Royale',
+    gameRuleset: null,
+    tournamentSeries: null,
+    teamFormat: 'Solo',
+    tournamentType: 'Cash Cup',
+    category: 'Turnier',
+    startTime: new Date(now - 4 * 60 * 60 * 1000).toISOString(),
+    endTime: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+    featured: false,
+  }, {
     id: 'legacy-event',
     title: 'Alter Offline-Termin',
     description: 'Vor der Spaltenmigration gespeichert',
@@ -270,7 +284,7 @@ test('migriert alte Offline-Kalender ohne Datenverlust und speichert neue Werte'
       .filter((name) => ['game_ruleset', 'tournament_series'].includes(name)).sort(),
     ['game_ruleset', 'tournament_series'],
   );
-  assert.equal(database.prepare('SELECT id FROM events WHERE id = ?').get('expired-event'), undefined);
+  assert.equal(database.prepare('SELECT id FROM events WHERE id = ?').get('expired-event').id, 'expired-event');
 
   await saveEventsToCache([{
     id: 'reload-event',
@@ -289,11 +303,12 @@ test('migriert alte Offline-Kalender ohne Datenverlust und speichert neue Werte'
   }]);
 
   const reloadedEvents = await loadCachedEvents();
-  assert.equal(reloadedEvents.length, 2);
-  assert.equal(reloadedEvents[0].id, 'legacy-event');
-  assert.equal(reloadedEvents[1].id, 'reload-event');
-  assert.equal(reloadedEvents[1].gameRuleset, 'Battle Royale');
-  assert.equal(reloadedEvents[1].tournamentSeries, 'Reload');
+  assert.equal(reloadedEvents.length, 3);
+  assert.equal(reloadedEvents[0].id, 'expired-event');
+  assert.equal(reloadedEvents[1].id, 'legacy-event');
+  assert.equal(reloadedEvents[2].id, 'reload-event');
+  assert.equal(reloadedEvents[2].gameRuleset, 'Battle Royale');
+  assert.equal(reloadedEvents[2].tournamentSeries, 'Reload');
 
   database.close();
 });
@@ -419,20 +434,23 @@ test('rollt Terminänderungen und Cache-Metadaten bei fehlgeschlagener Speicheru
       metadataBefore,
       'Die Cache-Metadaten müssen trotz bereits ausgeführtem Upsert zurückgerollt werden.',
     );
+    const eventsAfterFailedSave = await store.loadCachedEvents();
+    assert.equal(eventsAfterFailedSave[0].id, 'expired-event');
     assert.deepEqual(
-      await store.loadCachedEvents(),
-      [preservedEvent],
+      eventsAfterFailedSave[1],
+      preservedEvent,
       'Der vorherige Offline-Termin muss nach dem Rollback weiterhin vollständig lesbar sein.',
     );
 
     await store.saveEventsToCache([changedEvent, newEvent]);
 
-    const expectedEventsAfterRetry = [changedEvent, newEvent]
-      .sort((left, right) => left.id.localeCompare(right.id));
     const eventsAfterRetry = (await store.loadCachedEvents())
       .sort((left, right) => left.id.localeCompare(right.id));
+    assert.equal(eventsAfterRetry.find((event) => event.id === 'expired-event')?.id, 'expired-event');
+    const expectedEventsAfterRetry = [changedEvent, newEvent]
+      .sort((left, right) => left.id.localeCompare(right.id));
     assert.deepEqual(
-      eventsAfterRetry,
+      eventsAfterRetry.filter((event) => event.id !== 'expired-event'),
       expectedEventsAfterRetry,
       'Derselbe Store muss nach dem Rollback beide Termine vollständig speichern können.',
     );
@@ -448,10 +466,11 @@ test('rollt Terminänderungen und Cache-Metadaten bei fehlgeschlagener Speicheru
       database.prepare('SELECT id, cached_at FROM events ORDER BY id').all()
         .map((row) => ({ id: row.id, cached_at: row.cached_at })),
       [
+        { id: 'expired-event', cached_at: metadataAfterRetry.updated_at },
         { id: 'legacy-event', cached_at: metadataAfterRetry.updated_at },
         { id: 'new-event', cached_at: metadataAfterRetry.updated_at },
       ],
-      'Beide gespeicherten Termine müssen die neuen Cache-Metadaten vollständig übernehmen.',
+      'Alle gespeicherten Termine müssen die neuen Cache-Metadaten vollständig übernehmen.',
     );
   } finally {
     database.close();

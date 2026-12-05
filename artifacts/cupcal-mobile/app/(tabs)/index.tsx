@@ -8,9 +8,9 @@ import { EventCard } from '@/components/EventCard';
 import { MonthCalendar } from '@/components/MonthCalendar';
 import { WeekCalendarStrip } from '@/components/WeekCalendarStrip';
 import { useColors } from '@/hooks/useColors';
+import { useGetEvents } from '@workspace/api-client-react';
 import {
   calendarRegionFilters,
-  getAvailableEvents,
   matchesEventFilter,
   toLocalDateKey,
   type CalendarCategoryFilter,
@@ -70,7 +70,7 @@ function matchingEventCount(
   feature: CalendarGameFeatureFilter,
   region: CalendarRegionFilter,
 ) {
-  return getAvailableEvents(events).filter((event) =>
+  return events.filter((event) =>
     matchesEventFilter(event, category, feature, region),
   ).length;
 }
@@ -133,6 +133,7 @@ export default function CalendarScreen() {
   const colors = useColors();
   const {
     events,
+    mergeCalendarEvents,
     bookmarkedIds,
     toggleBookmark,
     eventError,
@@ -167,6 +168,29 @@ export default function CalendarScreen() {
   regionSourceRef.current = regionSource;
   const regionStatusRef = useRef(regionStatus);
   regionStatusRef.current = regionStatus;
+  const selectedMonthStart = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
+  const selectedMonthEnd = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
+  const currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  const isArchiveMonth = selectedMonthStart < currentMonthStart;
+  const monthEventsQuery = useGetEvents(
+    {
+      from: selectedMonthStart.toISOString(),
+      to: new Date(selectedMonthEnd.getTime() - 1).toISOString(),
+    },
+    {
+      query: {
+        enabled: selectedMonthStart <= currentMonthStart,
+        staleTime: 5 * 60 * 1000,
+        retry: 1,
+        refetchOnWindowFocus: false,
+      },
+    },
+  );
+  const archiveEvents = monthEventsQuery.data?.data ?? [];
+
+  useEffect(() => {
+    if (archiveEvents.length > 0) mergeCalendarEvents(archiveEvents);
+  }, [archiveEvents, mergeCalendarEvents]);
 
   const detectRegion = useCallback(async (request: 'initial' | 'explicit') => {
     const version = ++requestVersion.current;
@@ -399,13 +423,16 @@ export default function CalendarScreen() {
             : 'Region manuell auswählen';
 
   const visibleEvents = useMemo(
-    () =>
-      getAvailableEvents(events)
+    () => {
+      const byId = new Map(events.map((event) => [event.id, event]));
+      for (const event of archiveEvents) byId.set(event.id, event);
+      return [...byId.values()]
         .filter((event) =>
           matchesEventFilter(event, selectedCategory, selectedGameFeature, selectedRegion),
         )
-        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
-    [events, selectedCategory, selectedGameFeature, selectedRegion],
+        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    },
+    [events, archiveEvents, selectedCategory, selectedGameFeature, selectedRegion],
   );
   const monthEvents = useMemo(
     () =>
@@ -541,6 +568,21 @@ export default function CalendarScreen() {
             <Text style={[styles.monthSub, { color: colors.mutedForeground }]}>
               {currentMonth.getFullYear()} · {monthEvents.length} {monthEvents.length === 1 ? 'Termin' : 'Termine'}
             </Text>
+            {isArchiveMonth ? (
+              <Text
+                accessibilityRole={monthEventsQuery.isError ? 'alert' : 'text'}
+                testID="calendar-archive-status"
+                style={[styles.archiveStatus, { color: monthEventsQuery.isError ? colors.warning : colors.primary }]}
+              >
+                {monthEventsQuery.isLoading
+                  ? 'Archiv wird geladen …'
+                  : monthEventsQuery.isError
+                    ? monthEvents.length > 0
+                      ? 'Archiv offline · gespeicherte Termine'
+                      : 'Archiv konnte nicht geladen werden.'
+                    : 'Archivansicht · vergangene Turniere'}
+              </Text>
+            ) : null}
           </View>
           <View style={styles.monthControls}>
             <Pressable
@@ -924,6 +966,7 @@ const styles = StyleSheet.create({
   monthTitleBlock: { flexShrink: 1 },
   monthTitle: { fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.8 },
   monthSub: { fontSize: 12, marginTop: 2, fontWeight: '500' },
+  archiveStatus: { fontSize: 10, fontWeight: '700', marginTop: 4 },
   monthControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   monthArrow: { width: 38, height: 40, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   todayButton: { height: 40, borderRadius: 12, borderWidth: 1.5, paddingHorizontal: 11, alignItems: 'center', justifyContent: 'center' },

@@ -11,9 +11,20 @@ import EventDetailsScreen from '../app/event/[id]';
 import { promptAccountSignIn } from '../services/accountSignInPrompt';
 
 const mockContext: { current: Record<string, any> } = { current: {} };
+const mockArchiveEventsQuery: { current: Record<string, any>; calls: unknown[][] } = {
+  current: { data: undefined, isLoading: false, isError: false },
+  calls: [],
+};
+const mockMergeCalendarEvents = jest.fn();
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn() }));
+jest.mock('@workspace/api-client-react', () => ({
+  useGetEvents: (...args: unknown[]) => {
+    mockArchiveEventsQuery.calls.push(args);
+    return mockArchiveEventsQuery.current;
+  },
+}));
 jest.mock('../services/calendarRegionPreference', () => ({
   hasSeenLocationDisclosure: jest.fn(async () => true),
   loadCalendarRegionPreference: jest.fn(async () => null),
@@ -76,6 +87,7 @@ jest.mock('@/state/AppContext', () => ({
     );
     return {
       ...mockContext.current,
+      mergeCalendarEvents: mockContext.current.mergeCalendarEvents ?? mockMergeCalendarEvents,
       calendarCategoryFilter,
       calendarGameFeatureFilter,
       setCalendarCategoryFilter,
@@ -181,6 +193,9 @@ const mockToggleBookmark = jest.fn(async (_eventId: string) => undefined);
 
 beforeEach(() => {
   setAuthState(false);
+  mockArchiveEventsQuery.current = { data: undefined, isLoading: false, isError: false };
+  mockArchiveEventsQuery.calls.length = 0;
+  mockMergeCalendarEvents.mockReset();
   mockRouterPush.mockReset();
   mockToggleBookmark.mockReset().mockResolvedValue(undefined);
   mockRegionPreference.loadCalendarRegionPreference.mockReset().mockResolvedValue(null as never);
@@ -306,7 +321,7 @@ test('zeigt in der Agenda nur verfügbare Termine und kennzeichnet sie nicht als
   expect(view.queryByText(/Beispieltermine/)).toBeNull();
 });
 
-test('zeigt im Kalender keine abgelaufenen Termine oder Terminmarker', async () => {
+test('zeigt vergangene Termine im Kalender und ihre Marker', async () => {
   const expiredEvent: TournamentEvent = {
     ...event,
     id: 'expired-calendar-event',
@@ -318,8 +333,55 @@ test('zeigt im Kalender keine abgelaufenen Termine oder Terminmarker', async () 
 
   const view = await render(<CalendarScreen />);
 
-  expect(view.queryByText(expiredEvent.title)).toBeNull();
-  expect(view.queryByTestId(`calendar-week-marker-${toLocalDateKey(new Date(expiredEvent.startTime))}-Turnier`)).toBeNull();
+  expect(view.getByText(expiredEvent.title)).toBeTruthy();
+  expect(view.getByTestId(`calendar-week-marker-${toLocalDateKey(new Date(expiredEvent.startTime))}-Turnier`)).toBeTruthy();
+});
+
+test('lädt beim Zurückblättern den Monat aus dem Terminarchiv', async () => {
+  const now = new Date();
+  const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const previousMonthDay = Math.min(
+    now.getDate(),
+    new Date(previousMonth.getFullYear(), previousMonth.getMonth() + 1, 0).getDate(),
+  );
+  const archivedEvent: TournamentEvent = {
+    ...event,
+    id: 'archived-calendar-event',
+    title: 'Archiviertes Turnier',
+    startTime: new Date(
+      previousMonth.getFullYear(),
+      previousMonth.getMonth(),
+      previousMonthDay,
+      18,
+    ).toISOString(),
+    endTime: new Date(
+      previousMonth.getFullYear(),
+      previousMonth.getMonth(),
+      previousMonthDay,
+      20,
+    ).toISOString(),
+  };
+  const view = await render(<CalendarScreen />);
+  mockArchiveEventsQuery.current = {
+    data: { data: [archivedEvent] },
+    isLoading: false,
+    isError: false,
+  };
+
+  await fireEvent.press(view.getByTestId('previous-month'));
+
+  expect(await view.findByText(archivedEvent.title)).toBeTruthy();
+  expect(view.getByTestId('calendar-archive-status').props.children).toBe(
+    'Archivansicht · vergangene Turniere',
+  );
+  expect(mockMergeCalendarEvents).toHaveBeenCalledWith([archivedEvent]);
+  const [params, options] = mockArchiveEventsQuery.calls.at(-1)! as [
+    { from: string; to: string },
+    { query: { enabled: boolean } },
+  ];
+  const expectedPreviousMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+  expect(params.from).toBe(expectedPreviousMonth.toISOString());
+  expect(options.query.enabled).toBe(true);
 });
 
 test('zeigt die Wochenleiste standardmäßig und öffnet den Monatskalender auf Wunsch', async () => {
@@ -1221,7 +1283,7 @@ test.each([
   expect(view.queryByText(/Beispieldaten/)).toBeNull();
 });
 
-test('öffnet abgelaufene Turniere nicht mehr als aktuelle Details', async () => {
+test('öffnet abgelaufene Turniere aus dem Archiv weiterhin in den Details', async () => {
   const expiredEvent: TournamentEvent = {
     ...event,
     startTime: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
@@ -1231,8 +1293,8 @@ test('öffnet abgelaufene Turniere nicht mehr als aktuelle Details', async () =>
 
   const view = await render(<EventDetailsScreen />);
 
-  expect(view.getByText('Turnier nicht gefunden')).toBeTruthy();
-  expect(view.queryByText(expiredEvent.title)).toBeNull();
+  expect(view.getByText(expiredEvent.title)).toBeTruthy();
+  expect(view.queryByText('Turnier nicht gefunden')).toBeNull();
 });
 
 test.each(['android', 'ios'] as const)(

@@ -70,7 +70,7 @@ function getEmptyImportExplanation(preview: MhtImportPreview) {
   ) {
     const pastCount = Math.max(0, preview.cardCount - preview.invalidCount);
     if (pastCount > 0) {
-      return `Keine zukünftigen Termine: Alle ${formatImportCount(pastCount)} gültigen Termine liegen vor dem Snapshot. Lade einen ICS-Export mit zukünftigen Turnieren.`;
+      return `Keine zukünftigen Termine: Alle ${formatImportCount(pastCount)} gültigen Termine liegen vor dem Snapshot. Lege den Importzeitraum über diese Termine, um sie ins Archiv zu übernehmen.`;
     }
   }
 
