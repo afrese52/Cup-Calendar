@@ -5601,29 +5601,24 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
-test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem Fehler den erneuten Versuch', async () => {
+test('verhindert doppelte Kontolöschanfragen bei verzögertem API-Fehler und erlaubt den erneuten Versuch', async () => {
   const originalPlatformOS = Platform.OS;
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
-  let finishFirstDeletionRequest!: (result: {
-    confirmationToken: string;
-    expiresAt: string;
-  }) => void;
+  let rejectFirstDeletionRequest!: (error: Error) => void;
   const mockedApi = jest.requireMock('@workspace/api-client-react') as {
     __requestAccountDeletion: jest.Mock;
   };
   mockedApi.__requestAccountDeletion
     .mockImplementationOnce(
-      () => new Promise((resolve) => {
-        finishFirstDeletionRequest = resolve;
+      () => new Promise<{ confirmationToken: string; expiresAt: string }>((_resolve, reject) => {
+        rejectFirstDeletionRequest = reject;
       }),
     )
     .mockImplementationOnce(async () => ({
       confirmationToken: 'retry.confirmation.token',
       expiresAt: '2026-11-12T12:30:00.000Z',
     }));
-  auth.signInWithOtp
-    .mockResolvedValueOnce({ error: new Error('Mailversand nicht verfügbar') })
-    .mockResolvedValueOnce({ error: null });
+  auth.signInWithOtp.mockResolvedValueOnce({ error: null });
 
   try {
     auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
@@ -5660,19 +5655,21 @@ test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem 
     expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      finishFirstDeletionRequest({
-        confirmationToken: 'failed.confirmation.token',
-        expiresAt: '2026-11-12T12:30:00.000Z',
-      });
+      rejectFirstDeletionRequest(
+        new Error('Internal deletion failure at db-private-17; trace=slow-api-delete-8842'),
+      );
     });
 
     expect((await view.findByTestId('auth-error-message')).props.children).toBe(
       'Der Bestätigungslink konnte nicht gesendet werden. Bitte versuche es erneut.',
     );
+    expect(view.getByTestId('auth-error-message').props.children)
+      .not.toContain('slow-api-delete-8842');
     expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState).toMatchObject({
       disabled: false,
       busy: false,
     });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
 
     const browserRetryButton = await renderBrowserKeyboardButton(
       view.getByTestId('delete-account-confirm-button'),
@@ -5682,7 +5679,7 @@ test('verhindert doppelte Kontolöschanfragen im Browser und erlaubt nach einem 
     expect(await view.findByText(/Bestätigungslink an test@example\.invalid gesendet/)).toBeTruthy();
     expect(view.queryByTestId('delete-account-confirmation-title')).toBeNull();
     expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(2);
-    expect(auth.signInWithOtp).toHaveBeenCalledTimes(2);
+    expect(auth.signInWithOtp).toHaveBeenCalledTimes(1);
     expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
       email: 'test@example.invalid',
       options: {
