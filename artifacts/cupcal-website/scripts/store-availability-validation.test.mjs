@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
+  assertPlatformAvailabilityInTextSources,
+  extractTextAttributeSources,
 } from './store-availability-validation.mjs';
 
 test('erkennt aktuelle geplante Android- und offene iOS-Formulierungen', () => {
@@ -106,5 +108,84 @@ test('prüft jede erwähnte Plattform, lässt Seiten ohne Store-Aussage aber unv
       '/andere-seite/: Schema.org-Beschreibung',
     ),
     /\/andere-seite\/: Schema\.org-Beschreibung kennzeichnet ios nicht als verfügbar/,
+  );
+});
+
+test('extrahiert Alt-, Titel- und Accessibility-Texte samt Textquelle', () => {
+  assert.deepEqual(
+    extractTextAttributeSources(
+      '<img alt="Android &amp; iOS" title=\'App Store\'><a aria-label="CupCal für Android"></a>',
+    ),
+    [
+      { source: 'alt (<img>)', value: 'Android & iOS' },
+      { source: 'title (<img>)', value: 'App Store' },
+      { source: 'aria-label (<a>)', value: 'CupCal für Android' },
+    ],
+  );
+});
+
+test('akzeptiert bestätigte Stores in Download- und Öffnen-Beschriftungen', () => {
+  assert.doesNotThrow(() => assertPlatformAvailabilityInTextSources(
+    [
+      { source: 'aria-label (<a>)', value: 'CupCal für Android bei Google Play herunterladen' },
+      { source: 'title (<a>)', value: 'CupCal für iOS im Apple App Store öffnen' },
+    ],
+    'android',
+    true,
+    '/turnierkalender-app/',
+  ));
+  assert.doesNotThrow(() => assertPlatformAvailabilityInTextSources(
+    [
+      { source: 'aria-label (<a>)', value: 'CupCal bei Google Play herunterladen' },
+      { source: 'title (<a>)', value: 'CupCal im Apple App Store öffnen' },
+    ],
+    'ios',
+    true,
+    '/turnierkalender-app/',
+  ));
+  assert.doesNotThrow(() => assertPlatformAvailabilityInTextSources(
+    [{ source: 'aria-label (<a>)', value: 'CupCal bei Google Play herunterladen' }],
+    'android',
+    true,
+    '/turnierkalender-app/',
+  ));
+});
+
+test('meldet fehlende oder falsche Store-Angaben mit Seite und Textquelle', () => {
+  assert.throws(
+    () => assertPlatformAvailabilityInTextSources(
+      [{ source: 'alt (<img>)', value: 'Android-App' }],
+      'android',
+      false,
+      '/turnierkalender-app/',
+    ),
+    /\/turnierkalender-app\/: alt \(<img>\) kennzeichnet android nicht als geplant oder noch nicht verfügbar/,
+  );
+  assert.throws(
+    () => assertPlatformAvailabilityInTextSources(
+      [{ source: 'aria-label (<a>)', value: 'Android bei Google Play herunterladen' }],
+      'android',
+      false,
+      '/turnierkalender-app/',
+    ),
+    /\/turnierkalender-app\/: aria-label \(<a>\) behauptet android trotz fehlender bestätigter Store-URL als verfügbar/,
+  );
+  assert.throws(
+    () => assertPlatformAvailabilityInTextSources(
+      [{ source: 'title (<img>)', value: 'CupCal bei Google Play herunterladen' }],
+      'android',
+      false,
+      '/turnierkalender-app/',
+    ),
+    /\/turnierkalender-app\/: title \(<img>\) behauptet android trotz fehlender bestätigter Store-URL als verfügbar/,
+  );
+  assert.throws(
+    () => assertPlatformAvailabilityInTextSources(
+      [{ source: 'title (<a>)', value: 'iOS noch nicht verfügbar' }],
+      'ios',
+      true,
+      '/turnierkalender-app/',
+    ),
+    /\/turnierkalender-app\/: title \(<a>\) kennzeichnet ios nicht als verfügbar/,
   );
 });

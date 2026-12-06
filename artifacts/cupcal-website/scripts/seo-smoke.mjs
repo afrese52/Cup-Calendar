@@ -28,6 +28,8 @@ import { assertSeoTitleLength } from './seo-title-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
+  assertPlatformAvailabilityInTextSources,
+  extractTextAttributeSources,
 } from './store-availability-validation.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -322,9 +324,17 @@ async function assertHydratedStoreAvailability(sitemapUrls, baseUrl) {
             .filter((node) => typeof node?.description === 'string')
             .map((node) => node.description);
         });
+        const textAttributeSources = [...document.querySelectorAll('[alt], [title], [aria-label]')]
+          .flatMap((element) => ['alt', 'title', 'aria-label']
+            .filter((attribute) => element.hasAttribute(attribute))
+            .map((attribute) => ({
+              source: `${attribute} (<${element.tagName.toLowerCase()}>)`,
+              value: element.getAttribute(attribute) ?? '',
+            })));
 
         return {
           visibleText: document.body.innerText.replace(/\s+/g, ' ').trim(),
+          textAttributeSources,
           metadata: [
             ['Seitentitel', document.title],
             ['Meta-Beschreibung', description('meta[name="description"]')],
@@ -342,6 +352,18 @@ async function assertHydratedStoreAvailability(sitemapUrls, baseUrl) {
 
       const isHomePage = pathname === '/';
       const isCalendarAppPage = pathname === '/turnierkalender-app/';
+      assertPlatformAvailabilityInTextSources(
+        browserContent.textAttributeSources,
+        'android',
+        confirmedStoreLinks.android !== null,
+        pathname,
+      );
+      assertPlatformAvailabilityInTextSources(
+        browserContent.textAttributeSources,
+        'ios',
+        confirmedStoreLinks.ios !== null,
+        pathname,
+      );
       const visibleLabel = `${pathname}: Browser nach Hydration, sichtbarer Text`;
       if (isHomePage || isCalendarAppPage) {
         for (const platform of ['android', 'ios']) {
@@ -662,6 +684,15 @@ async function runSmokeTest() {
       const html = await response.text();
       const isHomePage = sitemapPageUrl.pathname === '/';
       const isCalendarAppPage = sitemapPageUrl.pathname === '/turnierkalender-app/';
+      const textAttributeSources = extractTextAttributeSources(html);
+      for (const platform of ['android', 'ios']) {
+        assertPlatformAvailabilityInTextSources(
+          textAttributeSources,
+          platform,
+          confirmedStoreLinks[platform] !== null,
+          sitemapPageUrl.pathname,
+        );
+      }
       assert.ok(
         html.includes(EPIC_FAN_CONTENT_DISCLAIMER),
         `${sitemapPageUrl.pathname} muss den vorgeschriebenen Epic-Fan-Content-Hinweis enthalten.`,
