@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { db, searchConsoleCanonicalHistoryTable } from "@workspace/db";
 import {
   shouldRecordCanonicalSnapshot,
@@ -66,9 +66,33 @@ export async function recordSearchConsoleCanonicalHistory(
       .from(searchConsoleCanonicalHistoryTable)
       .where(eq(searchConsoleCanonicalHistoryTable.pageUrl, snapshot.url));
 
+    const snapshots = await transaction
+      .select({
+        observedAt: searchConsoleCanonicalHistoryTable.observedAt,
+        userCanonical: searchConsoleCanonicalHistoryTable.userCanonical,
+        googleCanonical: searchConsoleCanonicalHistoryTable.googleCanonical,
+      })
+      .from(searchConsoleCanonicalHistoryTable)
+      .where(eq(searchConsoleCanonicalHistoryTable.pageUrl, snapshot.url))
+      .orderBy(
+        asc(searchConsoleCanonicalHistoryTable.observedAt),
+        asc(searchConsoleCanonicalHistoryTable.id),
+      );
+
     return {
       firstDetectedAt: toIsoTimestamp(summary?.firstDetectedAt),
       lastChangedAt: toIsoTimestamp(summary?.lastChangedAt),
+      entries: snapshots.map((entry) => {
+        const observedAt = toIsoTimestamp(entry.observedAt);
+        if (observedAt === null) {
+          throw new Error("Canonical history returned a missing timestamp.");
+        }
+        return {
+          observedAt,
+          userCanonical: entry.userCanonical,
+          googleCanonical: entry.googleCanonical,
+        };
+      }),
     };
   });
 }

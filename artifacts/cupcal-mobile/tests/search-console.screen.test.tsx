@@ -180,6 +180,12 @@ async function renderCanonicalReport(
   robotsTxtState: string | null = null,
   indexingState: string | null = 'INDEXING_ALLOWED',
   impressions = 0,
+  crawlStatusHistory = { problemStartedAt: null as string | null, problemLastChangedAt: null as string | null },
+  canonicalHistory: SearchConsoleReportItem['indexing']['canonicalHistory'] = {
+    firstDetectedAt: null,
+    lastChangedAt: null,
+    entries: [],
+  },
 ) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -192,15 +198,16 @@ async function renderCanonicalReport(
       data: [{
         url: 'https://cupcal.af-software.app/turnierkalender-app/',
         indexing: {
-          verdict: 'PASS',
-          coverageState: 'Indexiert',
-          robotsTxtState,
-          indexingState,
+          verdict: crawlStatusHistory.problemStartedAt ? 'FAIL' : 'PASS',
+          coverageState: crawlStatusHistory.problemStartedAt ? 'Nicht indexiert' : 'Indexiert',
+          robotsTxtState: crawlStatusHistory.problemStartedAt ? 'DISALLOWED' : robotsTxtState,
+          indexingState: crawlStatusHistory.problemStartedAt ? 'BLOCKED_BY_ROBOTS_TXT' : indexingState,
           lastCrawlTime: null,
-          pageFetchState,
+          pageFetchState: crawlStatusHistory.problemStartedAt ? 'BLOCKED_ROBOTS_TXT' : pageFetchState,
           googleCanonical,
           userCanonical,
-          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          canonicalHistory,
+          crawlStatusHistory,
         },
         performance: {
           clicks: 0,
@@ -248,7 +255,8 @@ async function renderShareableNativeReport() {
           pageFetchState: 'SUCCESSFUL',
           googleCanonical: null,
           userCanonical: null,
-          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 12,
@@ -332,7 +340,20 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
           canonicalHistory: {
             firstDetectedAt: '2026-11-19T10:36:01Z',
             lastChangedAt: '2026-11-20T10:36:01Z',
+            entries: [
+              {
+                observedAt: '2026-11-19T10:36:01Z',
+                userCanonical: 'https://www.cupcal.af-software.app/',
+                googleCanonical: 'https://cupcal.af-software.app/',
+              },
+              {
+                observedAt: '2026-11-20T10:36:01Z',
+                userCanonical: 'https://cupcal.af-software.app/',
+                googleCanonical: 'https://cupcal.af-software.app/',
+              },
+            ],
           },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 12,
@@ -485,7 +506,10 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   );
   expect(await view.findByText(/Abweichung erstmals erfasst: 19\.11\.2026, 11:36/)).toBeTruthy();
   expect(await view.findByText(/Canonical-Werte zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
-  expect(view.getByText(/Historie beginnt mit der ersten Abfrage/)).toBeTruthy();
+  const historyToggle = view.getByTestId('canonical-history-toggle');
+  expect(historyToggle.props.accessibilityState).toEqual({ expanded: false });
+  await fireEvent.press(historyToggle);
+  expect(view.getByText(/Chronologisch sortiert, älteste Werte zuerst/)).toBeTruthy();
   expect(await view.findByText('12 Klicks · 340 Impressionen')).toBeTruthy();
   expect(JSON.stringify(view.getByTestId('search-console-trend-period').props.children)).toMatch(/täglich/);
   expect(view.getByTestId('search-console-trend-partial')).toBeTruthy();
@@ -739,7 +763,8 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
           pageFetchState: 'SUCCESSFUL',
           googleCanonical: null,
           userCanonical: null,
-          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 7,
@@ -812,7 +837,8 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
         pageFetchState: 'SUCCESSFUL',
         googleCanonical: url,
         userCanonical: url,
-        canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+        canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+        crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
       },
       performance: {
         clicks: 1,
@@ -901,7 +927,8 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       pageFetchState: null,
       googleCanonical: null,
       userCanonical: url,
-      canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+      canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+      crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
     },
     performance: {
       clicks: 1,
@@ -1087,6 +1114,25 @@ test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
   );
 });
 
+test('zeigt Beginn und letzte Änderung eines Crawlingproblems', async () => {
+  const view = await renderCanonicalReport(
+    null,
+    null,
+    null,
+    null,
+    'INDEXING_ALLOWED',
+    0,
+    {
+      problemStartedAt: '2026-11-19T10:36:01Z',
+      problemLastChangedAt: '2026-11-20T10:36:01Z',
+    },
+  );
+
+  expect(await view.findByText(/Crawling- oder Indexierungsproblem erstmals erfasst: 19\.11\.2026, 11:36/)).toBeTruthy();
+  expect(await view.findByText(/Status zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
+  expect(view.getByTestId('search-console-crawl-status-history')).toBeTruthy();
+});
+
 test('behält lange Canonical-Adressen vollständig und getrennt vom Status', async () => {
   const websiteCanonical = `https://www.cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=website`;
   const googleCanonical = `https://cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=google`;
@@ -1103,6 +1149,84 @@ test('behält lange Canonical-Adressen vollständig und getrennt vom Status', as
   expect(view.getByTestId('canonical-comparison-status').props.accessibilityLabel).toBe(
     'Vergleichsstatus: Abweichung: Google verwendet eine andere Canonical-Adresse',
   );
+});
+
+test('zeigt Canonical-Verlauf chronologisch, mit Status und seitenweiser Anzeige', async () => {
+  const entries = Array.from({ length: 12 }, (_, index) => {
+    const observedAt = new Date(Date.UTC(2026, 10, index + 1, 10, 36)).toISOString();
+    if (index === 0) {
+      return {
+        observedAt,
+        userCanonical: 'https://cupcal.af-software.app/gleich/',
+        googleCanonical: 'https://cupcal.af-software.app/gleich/',
+      };
+    }
+    if (index === 1) {
+      return {
+        observedAt,
+        userCanonical: 'https://www.cupcal.af-software.app/abweichend/',
+        googleCanonical: 'https://cupcal.af-software.app/abweichend/',
+      };
+    }
+    if (index === 2) {
+      return {
+        observedAt,
+        userCanonical: null,
+        googleCanonical: 'https://cupcal.af-software.app/unvollstaendig/',
+      };
+    }
+    return {
+      observedAt,
+      userCanonical: `https://cupcal.af-software.app/historie/${index}/`,
+      googleCanonical: `https://cupcal.af-software.app/historie/${index}/`,
+    };
+  });
+  const canonicalHistory: SearchConsoleReportItem['indexing']['canonicalHistory'] = {
+    firstDetectedAt: '2026-11-02T10:36:00Z',
+    lastChangedAt: '2026-11-12T10:36:00Z',
+    entries,
+  };
+  const view = await renderCanonicalReport(
+    'https://cupcal.af-software.app/aktuell/',
+    'https://cupcal.af-software.app/aktuell/',
+    null,
+    null,
+    'INDEXING_ALLOWED',
+    0,
+    undefined,
+    canonicalHistory,
+  );
+
+  const toggle = await view.findByTestId('canonical-history-toggle');
+  expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+  expect(view.queryByTestId('canonical-history-entry')).toBeNull();
+
+  await fireEvent.press(toggle);
+  expect(view.getByTestId('canonical-history-list')).toBeTruthy();
+  expect(view.getAllByTestId('canonical-history-entry')).toHaveLength(10);
+  expect(view.getAllByTestId('canonical-history-status').slice(0, 3).map((status) =>
+    status.props.accessibilityLabel)).toEqual([
+    'Verlaufstatus: Übereinstimmend',
+    'Verlaufstatus: Abweichend',
+    'Verlaufstatus: Unvollständig',
+  ]);
+  const formatTimestamp = new Intl.DateTimeFormat('de-DE', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Europe/Berlin',
+  });
+  expect(view.getAllByTestId('canonical-history-timestamp').map((date) =>
+    date.props.children)).toEqual(entries.slice(0, 10).map((entry) =>
+    formatTimestamp.format(new Date(entry.observedAt))));
+
+  const showMore = view.getByTestId('canonical-history-show-more');
+  expect(showMore).toBeTruthy();
+  await fireEvent.press(showMore);
+  expect(view.getAllByTestId('canonical-history-entry')).toHaveLength(12);
+  expect(view.getAllByTestId('canonical-history-timestamp').map((date) =>
+    date.props.children)).toEqual(entries.map((entry) =>
+    formatTimestamp.format(new Date(entry.observedAt))));
+  expect(view.getByText(/Chronologisch sortiert, älteste Werte zuerst/)).toBeTruthy();
 });
 
 test.each([
@@ -1213,7 +1337,8 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
           pageFetchState: null,
           googleCanonical: null,
           userCanonical: null,
-          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 0,

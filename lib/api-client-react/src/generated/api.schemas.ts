@@ -637,11 +637,30 @@ export interface SearchConsolePerformanceTrend {
   points: SearchConsolePerformanceTrendPoint[];
 }
 
+export interface SearchConsoleCanonicalHistoryEntry {
+  observedAt: string;
+  /** @nullable */
+  userCanonical: string | null;
+  /** @nullable */
+  googleCanonical: string | null;
+}
+
 export type SearchConsoleReportItemIndexingCanonicalHistory = {
   /** @nullable */
   firstDetectedAt: string | null;
   /** @nullable */
   lastChangedAt: string | null;
+  entries: SearchConsoleCanonicalHistoryEntry[];
+};
+
+/**
+ * Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung.
+ */
+export type SearchConsoleReportItemIndexingCrawlStatusHistory = {
+  /** @nullable */
+  problemStartedAt: string | null;
+  /** @nullable */
+  problemLastChangedAt: string | null;
 };
 
 export type SearchConsoleReportItemIndexing = {
@@ -662,6 +681,8 @@ export type SearchConsoleReportItemIndexing = {
   /** @nullable */
   userCanonical: string | null;
   canonicalHistory: SearchConsoleReportItemIndexingCanonicalHistory;
+  /** Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung. */
+  crawlStatusHistory: SearchConsoleReportItemIndexingCrawlStatusHistory;
 };
 
 export type SearchConsoleReportItemPerformanceRecommendationBasisStatus = typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus[keyof typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus];

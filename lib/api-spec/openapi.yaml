@@ -880,6 +880,13 @@ components:
           items:
             $ref: "#/components/schemas/SearchConsolePerformanceTrendPoint"
       required: [startDate, endDate, granularity, status, possiblyDelayed, latestReportedDate, points]
+    SearchConsoleCanonicalHistoryEntry:
+      type: object
+      properties:
+        observedAt: { type: string, format: date-time }
+        userCanonical: { type: ["string", "null"], format: uri }
+        googleCanonical: { type: ["string", "null"], format: uri }
+      required: [observedAt, userCanonical, googleCanonical]
     SearchConsoleReportItem:
       type: object
       properties:
@@ -900,8 +907,19 @@ components:
               properties:
                 firstDetectedAt: { type: ["string", "null"], format: date-time }
                 lastChangedAt: { type: ["string", "null"], format: date-time }
-              required: [firstDetectedAt, lastChangedAt]
-          required: [verdict, coverageState, robotsTxtState, indexingState, lastCrawlTime, pageFetchState, googleCanonical, userCanonical, canonicalHistory]
+                entries:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/SearchConsoleCanonicalHistoryEntry"
+              required: [firstDetectedAt, lastChangedAt, entries]
+            crawlStatusHistory:
+              type: object
+              description: Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung.
+              properties:
+                problemStartedAt: { type: ["string", "null"], format: date-time }
+                problemLastChangedAt: { type: ["string", "null"], format: date-time }
+              required: [problemStartedAt, problemLastChangedAt]
+          required: [verdict, coverageState, robotsTxtState, indexingState, lastCrawlTime, pageFetchState, googleCanonical, userCanonical, canonicalHistory, crawlStatusHistory]
         performance:
           type: object
           properties:
