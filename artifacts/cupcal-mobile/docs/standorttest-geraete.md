@@ -39,6 +39,15 @@ Die automatisierten Tests stellen iOS und Android nach, öffnen aber keinen nati
 - Die Bildschirmtests benötigen einen `QueryClientProvider`; dieser wurde ergänzt, damit die gezielten Regionstests tatsächlich ausführbar sind.
 - Die mobile Typprüfung bleibt wegen unabhängiger Fehler in `tests/confirm.screen.test.tsx` und `tests/settings.screen.test.tsx` rot. Die Standorttests selbst waren davon nicht betroffen.
 
+## iPhone-Versuch am 6. Dezember 2026
+
+- **Gerät und iOS-Version:** nicht ermittelbar; beide verfügbaren Expo-Geräteverbindungen meldeten, dass kein Gerät verbunden ist.
+- **Cloudsimulator:** keine iOS-Sitzung vorhanden. Es wurde kein kostenpflichtiger Simulator gestartet.
+- **App-Start und Laufzeitfehler, einschließlich `ExpoAsset`:** auf einem iPhone nicht geprüft. `expo-asset` 58.0.20 ist im installierten Abhängigkeitsbaum vorhanden; das bestätigt nicht, dass das native Modul auf einem iPhone startet.
+- **Erklärung vor dem nativen Standortdialog und „Automatisch auswählen“:** auf iOS-Hardware nicht geprüft. Der Bildschirmtest bestätigt nur, dass die Erklärung vor dem simulierten Berechtigungsaufruf angezeigt wird.
+- **„Manuell wählen“, keine Standortabfrage und Neustart:** auf einem iPhone nicht geprüft. Automatisierte Bildschirmtests bestätigen den manuellen Weg und die Wiederherstellung nach erneutem Öffnen der Ansicht, aber keinen erzwungenen App-Neustart.
+- Die Dienstetests für `deviceRegion` bestanden (13 Tests). Die gezielten Bildschirmtests zur Erklärung und manuellen Auswahl bestanden (3 Tests); die Tests nach abgelehnter Freigabe bestanden auf simuliertem iOS und Android (4 Tests).
+
 ## Erforderlicher nächster Schritt
 
-Für den offenen Android-Lauf muss ein echtes Android-Gerät mit Expo verbunden und die CupCal-Vorschau gestartet werden. Gerät und Android-Version sowie Laufzeitfehler, die Erklärung vor dem Systemdialog, der automatische Berechtigungsweg und die manuelle Auswahl nach erzwungenem App-Neustart sind dann zu dokumentieren. Die entsprechenden iOS-Prüfungen bleiben ebenfalls offen.
+Für den offenen iOS-Lauf muss ein echtes iPhone mit Expo verbunden und die CupCal-Vorschau gestartet werden. iPhone-Modell und iOS-Version sowie Laufzeitfehler, die Erklärung vor dem Systemdialog, der automatische Berechtigungsweg und die manuelle Auswahl nach erzwungenem App-Neustart sind dann zu dokumentieren. Die entsprechenden Android-Prüfungen bleiben ebenfalls offen.
