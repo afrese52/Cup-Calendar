@@ -452,11 +452,25 @@ export interface MhtImportHistoryResponse {
   entries: MhtImportHistoryEntry[];
 }
 
+export type SearchConsoleStatusResponseCanonicalMonitoring = {
+  intervalHours: 6;
+  isRunning: boolean;
+  /** @nullable */
+  lastAttemptAt: string | null;
+  /** @nullable */
+  lastSuccessAt: string | null;
+  /** @nullable */
+  lastError: string | null;
+  /** @nullable */
+  nextRunAt: string | null;
+};
+
 export interface SearchConsoleStatusResponse {
   configured: boolean;
   property: 'https://cupcal.af-software.app/';
   /** @nullable */
   serviceAccountEmail: string | null;
+  canonicalMonitoring: SearchConsoleStatusResponseCanonicalMonitoring;
 }
 
 export interface SearchConsoleReportRequest {

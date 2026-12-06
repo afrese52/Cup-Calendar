@@ -65,6 +65,7 @@ export * from './searchConsoleReportItemQueryLimitReached';
 export * from './searchConsoleReportRequest';
 export * from './searchConsoleReportResponse';
 export * from './searchConsoleStatusResponse';
+export * from './searchConsoleStatusResponseCanonicalMonitoring';
 export * from './tournamentEvent';
 export * from './tournamentEventCategory';
 export * from './tournamentEventGameMode';

@@ -773,7 +773,17 @@ components:
         configured: { type: boolean }
         property: { type: string, const: "https://cupcal.af-software.app/" }
         serviceAccountEmail: { type: ["string", "null"], format: email }
-      required: [configured, property, serviceAccountEmail]
+        canonicalMonitoring:
+          type: object
+          properties:
+            intervalHours: { type: integer, const: 6 }
+            isRunning: { type: boolean }
+            lastAttemptAt: { type: ["string", "null"], format: date-time }
+            lastSuccessAt: { type: ["string", "null"], format: date-time }
+            lastError: { type: ["string", "null"] }
+            nextRunAt: { type: ["string", "null"], format: date-time }
+          required: [intervalHours, isRunning, lastAttemptAt, lastSuccessAt, lastError, nextRunAt]
+      required: [configured, property, serviceAccountEmail, canonicalMonitoring]
     SearchConsoleReportRequest:
       type: object
       properties:

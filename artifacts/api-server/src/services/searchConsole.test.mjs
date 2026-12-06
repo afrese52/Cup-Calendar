@@ -99,6 +99,49 @@ test("speichert nur vollständige und veränderte Canonical-Zustände in der His
   }), false);
 });
 
+test("prüft nur eindeutige CupCal-URLs und speichert Canonical-Snapshots", async () => {
+  const calls = [];
+  const snapshots = [];
+  const client = createSearchConsoleClient({
+    env: serviceAccountEnv(),
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), body: init?.body });
+      if (String(url) === "https://oauth2.googleapis.com/token") {
+        return Response.json({ access_token: "test-token", expires_in: 3600 });
+      }
+      return Response.json({
+        inspectionResult: {
+          indexStatusResult: {
+            userCanonical: "https://cupcal.af-software.app/turnierkalender-app/",
+            googleCanonical: "https://cupcal.af-software.app/turnierkalender-app/",
+          },
+        },
+      });
+    },
+    canonicalHistoryStore: async (snapshot) => {
+      snapshots.push(snapshot);
+      return { firstDetectedAt: null, lastChangedAt: null, entries: [] };
+    },
+  });
+
+  await client.inspectCanonicalPages([
+    "https://cupcal.af-software.app/turnierkalender-app/",
+    "https://cupcal.af-software.app/turnierkalender-app/",
+  ]);
+
+  assert.equal(calls.length, 2);
+  assert.equal(snapshots.length, 1);
+  assert.deepEqual(snapshots[0], {
+    url: "https://cupcal.af-software.app/turnierkalender-app/",
+    userCanonical: "https://cupcal.af-software.app/turnierkalender-app/",
+    googleCanonical: "https://cupcal.af-software.app/turnierkalender-app/",
+  });
+  await assert.rejects(
+    client.inspectCanonicalPages(["https://example.com/"]),
+    /CupCal-Domain/,
+  );
+});
+
 test("speichert Crawlingstatus nur bei einer Änderung", () => {
   const healthy = {
     verdict: "PASS",

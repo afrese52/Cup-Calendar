@@ -1,6 +1,12 @@
 import { createSign } from "node:crypto";
 
 export const CUPCAL_SEARCH_CONSOLE_PROPERTY = "https://cupcal.af-software.app/";
+export const SEARCH_CONSOLE_CANONICAL_MONITOR_URLS = [
+  CUPCAL_SEARCH_CONSOLE_PROPERTY,
+  `${CUPCAL_SEARCH_CONSOLE_PROPERTY}turnierkalender-app/`,
+  `${CUPCAL_SEARCH_CONSOLE_PROPERTY}turniertermine-organisieren/`,
+  `${CUPCAL_SEARCH_CONSOLE_PROPERTY}turnierzeiten-zeitzone/`,
+] as const;
 const SEARCH_CONSOLE_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE_URL = "https://searchconsole.googleapis.com";
@@ -596,6 +602,56 @@ export function createSearchConsoleClient(options: {
       }
     },
 
+    async inspectCanonicalPages(inputUrls: readonly string[]): Promise<void> {
+      const urls = [...new Set(inputUrls.map((value) => {
+        let parsed: URL;
+        try {
+          parsed = new URL(value);
+        } catch {
+          throw new TypeError("Eine URL ist ungültig.");
+        }
+        if (
+          parsed.protocol !== "https:"
+          || parsed.hostname !== "cupcal.af-software.app"
+          || parsed.port
+          || parsed.username
+          || parsed.password
+          || parsed.search
+          || parsed.hash
+        ) {
+          throw new TypeError("Es sind nur HTTPS-Seiten der CupCal-Domain erlaubt.");
+        }
+        return parsed.toString();
+      }))];
+      if (urls.length === 0) return;
+
+      const account = getServiceAccount(env["GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON"]);
+      const token = await getAccessToken(account);
+      const snapshots = await Promise.all(urls.map(async (url) => {
+        const inspection = await googlePost(`${API_BASE_URL}/v1/urlInspection/index:inspect`, token, {
+          inspectionUrl: url,
+          siteUrl: CUPCAL_SEARCH_CONSOLE_PROPERTY,
+          languageCode: "de-DE",
+        });
+        const inspectionResult = inspection["inspectionResult"];
+        const indexResult = inspectionResult && typeof inspectionResult === "object"
+          ? (inspectionResult as Record<string, unknown>)["indexStatusResult"]
+          : null;
+        const index = indexResult && typeof indexResult === "object"
+          ? indexResult as Record<string, unknown>
+          : {};
+        return {
+          url,
+          userCanonical: asCanonicalUrl(index["userCanonical"]),
+          googleCanonical: asCanonicalUrl(index["googleCanonical"]),
+        };
+      }));
+
+      await Promise.all(snapshots.map((snapshot) =>
+        options.canonicalHistoryStore?.(snapshot),
+      ));
+    },
+
     async getReport(input: SearchConsoleReportRequest): Promise<SearchConsoleReportItem[]> {
       const validated = validateSearchConsoleReportRequest(input);
       const account = getServiceAccount(env["GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON"]);
@@ -938,4 +994,10 @@ export function getSearchConsoleReport(
   input: SearchConsoleReportRequest,
 ): Promise<SearchConsoleReportItem[]> {
   return searchConsoleClient.getReport(input);
+}
+
+export function getSearchConsoleCanonicalSnapshots(
+  urls: readonly string[] = SEARCH_CONSOLE_CANONICAL_MONITOR_URLS,
+): Promise<void> {
+  return searchConsoleClient.inspectCanonicalPages(urls);
 }

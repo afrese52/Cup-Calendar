@@ -274,7 +274,15 @@ export const GetAdminImportHistoryResponse = zod.object({
 export const GetSearchConsoleStatusResponse = zod.object({
   "configured": zod.boolean(),
   "property": zod.literal("https://cupcal.af-software.app/"),
-  "serviceAccountEmail": zod.string().email().nullable()
+  "serviceAccountEmail": zod.string().email().nullable(),
+  "canonicalMonitoring": zod.object({
+  "intervalHours": zod.literal(6),
+  "isRunning": zod.boolean(),
+  "lastAttemptAt": zod.coerce.date().nullable(),
+  "lastSuccessAt": zod.coerce.date().nullable(),
+  "lastError": zod.string().nullable(),
+  "nextRunAt": zod.coerce.date().nullable()
+})
 })
 
 
