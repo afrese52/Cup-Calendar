@@ -1118,6 +1118,56 @@ test('sperrt den Moduswechsel bis die verzögerte Registrierungsantwort eintriff
   expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Konto erstellen');
 });
 
+test('hält auf Android die Zurück-Schaltfläche während einer offenen Registrierung deaktiviert', async () => {
+  type SignUpResult = { data: { session: null }; error: null };
+  const originalPlatformOS = Platform.OS;
+  let finishSignUp: ((result: SignUpResult) => void) | undefined;
+  let signUpFinished = false;
+  const completeSignUp = (result: SignUpResult) => {
+    if (signUpFinished || !finishSignUp) return;
+    signUpFinished = true;
+    finishSignUp(result);
+  };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.signUp.mockImplementation(
+    () => new Promise((resolve) => { finishSignUp = resolve; }),
+  );
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const backButton = view.getByTestId('auth-mode-toggle');
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+    expect(backButton.props.accessibilityLabel).toBe('Schon ein Konto? Anmelden');
+    expect(backButton.props.accessibilityRole).toBe('button');
+    expect(backButton.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+
+    await fireEvent.press(backButton);
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+
+    await act(async () => completeSignUp({ data: { session: null }, error: null }));
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+    expect(view.getByTestId('auth-success-message').props.children).toBe(
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+    );
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityLabel)
+      .toBe('Schon ein Konto? Anmelden');
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityState.disabled).toBe(false);
+  } finally {
+    if (finishSignUp && !signUpFinished) {
+      await act(async () => completeSignUp({ data: { session: null }, error: null }));
+    }
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'hält den Anmeldemodus während eines Loginversuchs auf %s stabil',
   async (platform) => {
