@@ -7,6 +7,9 @@ import {
   isSearchConsoleConfigured,
   SearchConsoleError,
 } from "../services/searchConsole";
+import {
+  getSearchConsoleCanonicalMonitorStatus,
+} from "../services/searchConsoleCanonicalMonitorRuntime";
 
 const requestSchema = z.object({
   urls: z.array(z.string().trim().min(1).max(2048)).min(1).max(10),
@@ -19,19 +22,23 @@ const requestSchema = z.object({
 export function createSearchConsoleRouter(options: {
   report?: typeof getSearchConsoleReport;
   isConfigured?: typeof isSearchConsoleConfigured;
+  monitorStatus?: typeof getSearchConsoleCanonicalMonitorStatus;
 } = {}): IRouter {
   const router: IRouter = Router();
   const report = options.report ?? getSearchConsoleReport;
   const configured = options.isConfigured ?? isSearchConsoleConfigured;
+  const monitorStatus = options.monitorStatus ?? getSearchConsoleCanonicalMonitorStatus;
 
   router.get(
     "/v1/admin/search-console/status",
     requireImportAdmin,
-    (_req, res): void => {
+    async (_req, res): Promise<void> => {
+      const canonicalMonitoring = await monitorStatus();
       res.json({
         configured: configured(),
         property: "https://cupcal.af-software.app/",
         serviceAccountEmail: getSearchConsoleServiceAccountEmail(),
+        canonicalMonitoring,
       });
     },
   );

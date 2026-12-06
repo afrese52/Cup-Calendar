@@ -5,10 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SearchConsoleStatusResponseCanonicalMonitoring } from './searchConsoleStatusResponseCanonicalMonitoring';
 
 export interface SearchConsoleStatusResponse {
   configured: boolean;
   property: 'https://cupcal.af-software.app/';
   /** @nullable */
   serviceAccountEmail: string | null;
+  canonicalMonitoring: SearchConsoleStatusResponseCanonicalMonitoring;
 }

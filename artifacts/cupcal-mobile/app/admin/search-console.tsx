@@ -100,6 +100,10 @@ function formatHistoryDate(value: string) {
       }).format(date);
 }
 
+function formatMonitorTimestamp(value: string | null) {
+  return value ? formatHistoryDate(value) : 'Noch kein Lauf';
+}
+
 function formatTrendDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isNaN(date.getTime())
@@ -620,6 +624,32 @@ export default function SearchConsoleScreen() {
             <Text style={[styles.statusText, { color: colors.warning }]}>
               Google-Dienstkonto und Leseberechtigung für diese Property müssen noch eingerichtet werden. Die Einrichtung ist in der Projektanleitung beschrieben.
             </Text>
+          )}
+          {status?.canonicalMonitoring && (
+            <View testID="search-console-canonical-monitor-status" style={styles.canonicalHistory}>
+              <Text style={[styles.label, { color: colors.foreground }]}>
+                Automatische Canonical-Prüfung · alle {status.canonicalMonitoring.intervalHours} Stunden
+              </Text>
+              {status.canonicalMonitoring.isRunning && (
+                <Text style={[styles.help, { color: colors.primary }]}>Prüfung läuft gerade.</Text>
+              )}
+              <Text style={[styles.help, { color: colors.mutedForeground }]}>
+                Letzter Lauf: {formatMonitorTimestamp(status.canonicalMonitoring.lastAttemptAt)}
+              </Text>
+              <Text style={[styles.help, { color: colors.mutedForeground }]}>
+                Letzter erfolgreicher Lauf: {formatMonitorTimestamp(status.canonicalMonitoring.lastSuccessAt)}
+              </Text>
+              {status.canonicalMonitoring.nextRunAt && (
+                <Text style={[styles.help, { color: colors.mutedForeground }]}>
+                  Nächster Lauf: {formatMonitorTimestamp(status.canonicalMonitoring.nextRunAt)}
+                </Text>
+              )}
+              {status.canonicalMonitoring.lastError && (
+                <Text accessibilityRole="alert" style={[styles.help, { color: colors.warning }]}>
+                  Letzter Fehler: {status.canonicalMonitoring.lastError}
+                </Text>
+              )}
+            </View>
           )}
         </View>
 

@@ -741,6 +741,29 @@ test('erklärt, wenn ein Zeitraum vor seinem Startdatum endet', async () => {
   expect(mockFetch).toHaveBeenCalledTimes(1);
 });
 
+test('zeigt den letzten Canonical-Prüferfolg und einen aktuellen Fehler im Adminstatus', async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({
+    configured: true,
+    property: 'https://cupcal.af-software.app/',
+    serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+    canonicalMonitoring: {
+      intervalHours: 6,
+      isRunning: false,
+      lastAttemptAt: '2026-12-07T12:00:00.000Z',
+      lastSuccessAt: '2026-12-07T11:30:00.000Z',
+      lastError: 'Die Google-Anmeldung ist fehlgeschlagen. Prüfe die Dienstkonto-Konfiguration.',
+      nextRunAt: '2026-12-07T18:00:00.000Z',
+    },
+  }));
+
+  const view = await renderScreen();
+  expect(await view.findByTestId('search-console-canonical-monitor-status')).toBeTruthy();
+  expect(await view.findByText(
+    'Letzter Fehler: Die Google-Anmeldung ist fehlgeschlagen. Prüfe die Dienstkonto-Konfiguration.',
+  )).toBeTruthy();
+  expect(view.getByText(/Letzter erfolgreicher Lauf:/)).toBeTruthy();
+});
+
 test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader', async () => {
   const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
   const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;

@@ -25,6 +25,7 @@ import { assertStoreLinksConfirmed } from './store-link-validation.mjs';
 import { assertSoftwareApplicationSchema } from './schema-org-validation.mjs';
 import { assertSocialTitlesMatch } from './social-title-validation.mjs';
 import { assertSeoTitleLength } from './seo-title-validation.mjs';
+import { assertNoBrokenInternalLinks } from './internal-link-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
@@ -1025,6 +1026,27 @@ async function runSmokeTest() {
         );
       }
     }
+
+    const knownWebsiteRoutes = [
+      '/',
+      ...seoTopicPages.map((page) => page.path),
+      ...legalPages.map((page) => page.path),
+      deletionConfirmationPage.path,
+    ];
+    const indexableSourcePaths = new Set(expectedSitemapUrls.map((url) => new URL(url).pathname));
+    assertNoBrokenInternalLinks({
+      siteOrigin: sitemapOrigin,
+      knownRoutes: knownWebsiteRoutes,
+      pages: [...pageAnchorsByPath]
+        .filter(([sourcePath]) => indexableSourcePaths.has(sourcePath))
+        .map(([sourcePath, anchors]) => ({
+          sourcePath,
+          hrefs: anchors.flatMap(({ href }) => href ? [href] : []),
+        })),
+    });
+    console.log(
+      `Interne Links auf ${indexableSourcePaths.size} indexierbaren Seiten gegen ${knownWebsiteRoutes.length} bekannte Website-Routen geprüft.`,
+    );
 
     const confirmationPath = deletionConfirmationPage.path;
     const confirmationResponse = await fetchSeoResource(`${baseUrl}${confirmationPath}`);

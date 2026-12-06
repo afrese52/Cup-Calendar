@@ -19,3 +19,4 @@
 
 export * from "./searchConsoleCanonicalHistory";
 export * from "./searchConsoleCrawlStatusHistory";
+export * from "./searchConsoleCanonicalMonitorState";
