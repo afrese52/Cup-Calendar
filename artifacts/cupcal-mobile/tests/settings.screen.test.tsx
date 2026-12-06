@@ -5384,6 +5384,50 @@ test('schließt der Browser-Löschdialog per Tastatur-Abbrechen ohne API-Anfrage
   }
 });
 
+test('schließt der Browser-Löschdialog mit Escape ohne API-Anfrage', async () => {
+  const originalPlatformOS = Platform.OS;
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  let handleKeyDown: ((event: unknown) => void) | undefined;
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        if (type === 'keydown') handleKeyDown = listener;
+      },
+      removeEventListener: jest.fn(),
+    },
+  });
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  const mockedApi = jest.requireMock('@workspace/api-client-react') as {
+    __requestAccountDeletion: jest.Mock;
+  };
+
+  try {
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+    const view = await render(<SettingsScreen />);
+    expect(await view.findByText('test@example.invalid')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('delete-account-button'));
+
+    expect(view.getByTestId('delete-account-confirmation-dialog')).toBeTruthy();
+    if (!handleKeyDown) throw new Error('Der Browser-Löschdialog hat keinen Escape-Handler registriert.');
+    const preventDefault = jest.fn();
+    await act(async () => {
+      handleKeyDown?.({ key: 'Escape', preventDefault });
+    });
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+    expect(mockedApi.__requestAccountDeletion).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    if (previousDocument) {
+      Object.defineProperty(globalThis, 'document', previousDocument);
+    } else {
+      Reflect.deleteProperty(globalThis, 'document');
+    }
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'macht einen Fehler beim Anfordern des Kontolöschlinks auf %s hörbar',
   async (platform) => {
