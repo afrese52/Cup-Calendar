@@ -1108,3 +1108,35 @@ test('Datenschutzerklärung beschreibt Web-Vitals und die begrenzten Ereignisdat
   assert.match(privacyText, /Veröffentlichungseinstellungen aktiviert/);
   assert.match(privacyText, /weder die konkrete URL noch eine Kennung der Messung/);
 });
+
+test('erfasst beim Wiederherstellen nach einem Seitenfehler nur die Aktion', async () => {
+  const { DefaultFallback } = await vite.ssrLoadModule('/src/components/error-boundary.tsx');
+  const container = dom.window.document.createElement('div');
+  dom.window.document.body.appendChild(container);
+  const boundaryRoot = createRoot(container);
+  let resetCount = 0;
+  trackedEvents.length = 0;
+
+  try {
+    await act(async () => {
+      boundaryRoot.render(createElement(DefaultFallback, {
+        error: new Error('Private Fehlerdetails sollen nie übertragen werden'),
+        resetError: () => {
+          resetCount += 1;
+        },
+      }));
+    });
+
+    const retryButton = container.querySelector('button');
+    assert.ok(retryButton, 'Die Fehlerseite muss eine Wiederherstellungsaktion zeigen');
+    await act(async () => retryButton.click());
+
+    assert.equal(resetCount, 1, 'Der Klick muss den Fehlerzustand zurücksetzen');
+    assert.deepEqual(trackedEvents, [
+      ['site_error_recovery', { action: 'retry' }],
+    ]);
+  } finally {
+    await act(async () => boundaryRoot.unmount());
+    container.remove();
+  }
+});
