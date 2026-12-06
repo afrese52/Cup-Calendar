@@ -954,6 +954,61 @@ test.each(['android', 'ios'] as const)(
   },
 );
 
+test.each(['android', 'ios'] as const)(
+  'zeigt bei nicht erreichbaren Geräteeinstellungen auf %s den Fehler und speichert die manuelle Region',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
+      status: 'settings-required',
+      permission: {
+        granted: false,
+        status: 'denied',
+        canAskAgain: false,
+        expires: 'never',
+      },
+    } as never);
+    const openSettings = jest
+      .spyOn(Linking, 'openSettings')
+      .mockRejectedValue(new Error('Settings are unavailable'));
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() =>
+        expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+      );
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+      await waitFor(() =>
+        expect(view.getByText(/Tippe auf „Einstellungen“/)).toBeTruthy(),
+      );
+
+      await fireEvent.press(view.getByTestId('calendar-region-detect'));
+
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(
+          view.getByText('Die Geräteeinstellungen konnten nicht geöffnet werden.'),
+        ).toBeTruthy(),
+      );
+
+      await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+
+      await waitFor(() => {
+        expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+          .toBe(true);
+        expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledWith({
+          region: 'NAE',
+          source: 'manual',
+        });
+      });
+      expect(
+        view.queryByText('Die Geräteeinstellungen konnten nicht geöffnet werden.'),
+      ).toBeNull();
+    } finally {
+      openSettings.mockRestore();
+    }
+  },
+);
+
 test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', async () => {
   mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
     region: 'EU',
