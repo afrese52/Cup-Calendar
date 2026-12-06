@@ -5,6 +5,8 @@ import {
   assertNoBrokenInternalLinks,
   findBrokenInternalLinks,
 } from './internal-link-validation.mjs';
+import { assertSeoTopicLinks } from './seo-topic-link-validation.mjs';
+import { seoTopicPages, SITE_ORIGIN } from '../src/content/seo-pages.ts';
 
 const siteOrigin = 'https://cupcal.af-software.app';
 const knownRoutes = ['/', '/turnierkalender-app/', '/datenschutz/', '/konto-loeschen/bestaetigen/'];
@@ -47,4 +49,41 @@ test('meldet Quell- und Zielpfad eines defekten internen Links', () => {
     }),
     /Defekte interne Linkziele gefunden:\n\/datenschutz\/ -> \/falsch-geschrieben\//,
   );
+});
+
+test('meldet den fehlenden Link von einer konfigurierten Übersichtsseite mit Quell- und Zielpfad', () => {
+  const topicPage = seoTopicPages.find((page) => page.slug === 'turnierkalender-app');
+  assert.ok(topicPage, 'Die konfigurierte Kalender-Themenseite muss vorhanden sein.');
+  assert.ok(
+    topicPage.internalLinkSourcePaths.includes('/'),
+    'Die Startseite muss als Linkquelle für die Themenseite konfiguriert sein.',
+  );
+
+  assert.throws(
+    () => assertSeoTopicLinks({
+      siteOrigin: SITE_ORIGIN,
+      topicPages: [topicPage],
+      pageAnchorsByPath: new Map([['/', []]]),
+    }),
+    (error) => {
+      assert.match(error.message, /Fehlender interner SEO-Link: \/ -> \/turnierkalender-app\/\./);
+      return true;
+    },
+  );
+});
+
+test('akzeptiert relative und absolute interne Links auf konfigurierte Themenseiten', () => {
+  const topicPage = seoTopicPages.find((page) => page.slug === 'turnierkalender-app');
+  assert.ok(topicPage);
+
+  for (const href of [
+    'turnierkalender-app/',
+    `${SITE_ORIGIN}${topicPage.path}`,
+  ]) {
+    assertSeoTopicLinks({
+      siteOrigin: SITE_ORIGIN,
+      topicPages: [topicPage],
+      pageAnchorsByPath: new Map([['/', [{ href }]]]),
+    });
+  }
 });

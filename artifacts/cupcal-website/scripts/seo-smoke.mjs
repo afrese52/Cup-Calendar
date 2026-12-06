@@ -26,6 +26,7 @@ import { assertSoftwareApplicationSchema } from './schema-org-validation.mjs';
 import { assertSocialTitlesMatch } from './social-title-validation.mjs';
 import { assertSeoTitleLength } from './seo-title-validation.mjs';
 import { assertNoBrokenInternalLinks } from './internal-link-validation.mjs';
+import { assertSeoTopicLinks } from './seo-topic-link-validation.mjs';
 import {
   assertPlatformAvailability,
   assertPlatformAvailabilityIfMentioned,
@@ -1006,26 +1007,11 @@ async function runSmokeTest() {
       console.log(`SEO geprüft: ${sitemapPageUrl.pathname} (HTTP 200)`);
     }
 
-    for (const topicPage of seoTopicPages) {
-      const targetUrl = new URL(topicPage.path, sitemapOrigin);
-      for (const sourcePath of topicPage.internalLinkSourcePaths) {
-        const sourceAnchors = pageAnchorsByPath.get(sourcePath) ?? [];
-        const hasInternalLink = sourceAnchors.some(({ href }) => {
-          if (!href) return false;
-          try {
-            const linkedUrl = new URL(href, new URL(sourcePath, sitemapOrigin));
-            return linkedUrl.origin === targetUrl.origin
-              && linkedUrl.pathname === targetUrl.pathname;
-          } catch {
-            return false;
-          }
-        });
-        assert.ok(
-          hasInternalLink,
-          `Fehlender interner SEO-Link: ${sourcePath} -> ${topicPage.path}.`,
-        );
-      }
-    }
+    assertSeoTopicLinks({
+      siteOrigin: sitemapOrigin,
+      topicPages: seoTopicPages,
+      pageAnchorsByPath,
+    });
 
     const knownWebsiteRoutes = [
       '/',
