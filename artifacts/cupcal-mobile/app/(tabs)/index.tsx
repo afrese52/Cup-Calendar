@@ -312,6 +312,7 @@ export default function CalendarScreen() {
 
       if (
         returnedToForeground &&
+        !manualSelectionMade.current &&
         (regionSourceRef.current === 'automatic' ||
           regionStatusRef.current === 'settings-required' ||
           locationServicesDisabled.current)

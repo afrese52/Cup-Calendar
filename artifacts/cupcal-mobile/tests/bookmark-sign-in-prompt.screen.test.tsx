@@ -1040,6 +1040,63 @@ test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', a
   }
 });
 
+test.each(['android', 'ios'] as const)(
+  'nimmt die automatische Regionssuche nach aktivierten Standortdiensten auf %s wieder auf',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion
+      .mockResolvedValueOnce({
+        status: 'services-disabled',
+        permission: {
+          granted: false,
+          status: 'undetermined',
+          canAskAgain: true,
+          expires: 'never',
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        status: 'ready',
+        region: 'EU',
+        permission: {
+          granted: true,
+          status: 'granted',
+          canAskAgain: true,
+          expires: 'never',
+        },
+      } as never);
+    let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      (eventName, listener) => {
+        if (eventName === 'change') notifyAppStateChange = listener;
+        return { remove: jest.fn() };
+      },
+    );
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        notifyAppStateChange?.('background');
+        notifyAppStateChange?.('active');
+      });
+
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2));
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+
+      expect(view.getByText('Automatisch ermittelt · EU')).toBeTruthy();
+      expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
+        .toBe(true);
+      expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledWith({
+        region: 'EU',
+        source: 'automatic',
+      });
+    } finally {
+      addAppStateListener.mockRestore();
+    }
+  },
+);
+
 test('lässt die Regionsauswahl bei fehlender Standortfreigabe manuell nutzbar', async () => {
   mockContext.current.events = [
     { ...event, id: 'event-eu', title: 'EU-Turnier', region: 'EU' },
@@ -1102,9 +1159,11 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
-test('ermittelt die Region nach Rückkehr bei manuell gewählter Region und reaktivierten Standortdiensten', async () => {
-  mockDeviceRegion.resolveDeviceRegion
-    .mockResolvedValueOnce({
+test.each(['android', 'ios'] as const)(
+  'behält eine manuelle Region nach aktivierten Standortdiensten auf %s bei',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
       status: 'services-disabled',
       permission: {
         granted: true,
@@ -1112,52 +1171,42 @@ test('ermittelt die Region nach Rückkehr bei manuell gewählter Region und reak
         canAskAgain: true,
         expires: 'never',
       },
-    } as never)
-    .mockResolvedValueOnce({
-      status: 'ready',
-      region: 'EU',
-      permission: {
-        granted: true,
-        status: 'granted',
-        canAskAgain: true,
-        expires: 'never',
-      },
     } as never);
-  let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
-  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
-    (eventName, listener) => {
-      if (eventName === 'change') notifyAppStateChange = listener;
-      return { remove: jest.fn() };
-    },
-  );
-
-  try {
-    const view = await render(<CalendarScreen />);
-    await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
-    await fireEvent.press(view.getByTestId('calendar-filter'));
-    await waitFor(() =>
-      expect(view.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/)).toBeTruthy(),
+    let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      (eventName, listener) => {
+        if (eventName === 'change') notifyAppStateChange = listener;
+        return { remove: jest.fn() };
+      },
     );
-    await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
-    expect(view.getByText('Manuell ausgewählt · NAE')).toBeTruthy();
 
-    await act(async () => {
-      notifyAppStateChange?.('background');
-      notifyAppStateChange?.('active');
-    });
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+      await waitFor(() =>
+        expect(view.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/)).toBeTruthy(),
+      );
+      await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
 
-    await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2));
-    expect(view.getByText('Automatisch ermittelt · EU')).toBeTruthy();
-    expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
-      .toBe(true);
-    expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenLastCalledWith({
-      region: 'EU',
-      source: 'automatic',
-    });
-  } finally {
-    addAppStateListener.mockRestore();
-  }
-});
+      await act(async () => {
+        notifyAppStateChange?.('background');
+        notifyAppStateChange?.('active');
+      });
+
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
+      expect(view.getByText('Manuell ausgewählt · NAE')).toBeTruthy();
+      expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+        .toBe(true);
+      expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenLastCalledWith({
+        region: 'NAE',
+        source: 'manual',
+      });
+    } finally {
+      addAppStateListener.mockRestore();
+    }
+  },
+);
 
 test('stellt manuelle Region nach erneutem Öffnen ohne Standortabfrage wieder her', async () => {
   let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
