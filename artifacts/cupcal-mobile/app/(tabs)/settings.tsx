@@ -353,7 +353,11 @@ export default function SettingsScreen() {
     if (showDeleteConfirmation || !restoreDeleteAccountFocusRef.current) return;
 
     restoreDeleteAccountFocusRef.current = false;
-    if (Platform.OS !== 'web' && deleteAccountButtonRef.current) {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        document.getElementById('delete-account-trigger')?.focus();
+      }
+    } else if (deleteAccountButtonRef.current) {
       AccessibilityInfo.sendAccessibilityEvent(deleteAccountButtonRef.current, 'focus');
     }
   }, [showDeleteConfirmation]);
@@ -371,6 +375,7 @@ export default function SettingsScreen() {
     const closeDeleteConfirmationOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
+      restoreDeleteAccountFocusRef.current = true;
       setShowDeleteConfirmation(false);
     };
 
@@ -1018,7 +1023,7 @@ export default function SettingsScreen() {
                       accessibilityHint="Schließt die Bestätigung, ohne einen Link anzufordern."
                       testID="delete-account-cancel-button"
                       onPress={() => {
-                        restoreDeleteAccountFocusRef.current = Platform.OS !== 'web';
+                        restoreDeleteAccountFocusRef.current = true;
                         setShowDeleteConfirmation(false);
                         if (Platform.OS !== 'web') {
                           AccessibilityInfo.announceForAccessibility(
@@ -1054,6 +1059,7 @@ export default function SettingsScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ disabled: isSubmittingAuth }}
+                  nativeID="delete-account-trigger"
                   testID="delete-account-button"
                   ref={deleteAccountButtonRef}
                   disabled={isSubmittingAuth}
