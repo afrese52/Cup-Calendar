@@ -1,5 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import CalendarScreen from '../app/(tabs)/index';
@@ -107,6 +108,20 @@ function setPlatformOS(platform: 'android' | 'ios') {
   });
 }
 
+async function renderCalendarScreen() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+  return await render(
+    <QueryClientProvider client={queryClient}>
+      <CalendarScreen />
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   mockContext.current = {
     events: [],
@@ -148,7 +163,7 @@ test.each(['ios', 'android'] as const)(
       savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
     });
 
-    const firstOpen = await render(<CalendarScreen />);
+    const firstOpen = await renderCalendarScreen();
     await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
     await waitFor(() =>
       expect(firstOpen.getByText(/Standortfreigabe wurde abgelehnt/)).toBeTruthy(),
@@ -182,7 +197,7 @@ test.each(['ios', 'android'] as const)(
       savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
     });
 
-    const view = await render(<CalendarScreen />);
+    const view = await renderCalendarScreen();
     await fireEvent.press(view.getByTestId('calendar-filter'));
     const neutralMessage = await view.findByText(
       'Standort konnte nicht ermittelt werden. Du kannst die Region manuell wählen.',

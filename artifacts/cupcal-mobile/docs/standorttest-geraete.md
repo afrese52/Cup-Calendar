@@ -1,7 +1,7 @@
 # Standortablauf: Geräteprüfung
 
-**Stand:** 29. November 2026
-**Ergebnis:** Die native Geräteprüfung ist noch offen. Es wurden keine Ergebnisse für iOS- oder Android-Systemdialoge vorgetäuscht.
+**Stand:** 6. Dezember 2026
+**Ergebnis:** Die native Geräteprüfung ist weiterhin offen. Es wurden keine Ergebnisse für iOS- oder Android-Systemdialoge vorgetäuscht.
 
 ## Bereits geprüft
 
@@ -28,6 +28,17 @@ Die automatisierten Tests stellen iOS und Android nach, öffnen aber keinen nati
 - `expo-doctor` meldet derzeit nicht angeglichene Expo-SDK-Paketversionen sowie eine Schemaabweichung bei `expo.splash`. Beide nativen JavaScript-Bundles werden dennoch erstellt. Es gibt keinen Nachweis, dass diese Befunde den früheren `ExpoAsset`-Fehler verursachen; deshalb wurden keine Paketversionen oder App-Konfiguration geändert.
 - Der erfolgreiche CLI-Login nach dem Workflow-Neustart klärt den aktuellen Preview-Start, beweist aber nicht, dass der frühere Gerätelaufzeitfehler behoben ist.
 
+## Android-Geräteversuch am 6. Dezember 2026
+
+- **Gerät:** keines erreichbar; Expo meldete bei beiden verfügbaren Geräteverbindungen, dass ein Geräte-Ziel fehlt.
+- **Android-Version:** nicht ermittelbar, da kein Android-Gerät verbunden war. Die Liste verfügbarer Android-Cloudsimulatoren war leer.
+- **App-Start und Laufzeitfehler:** auf einem Android-Gerät nicht geprüft.
+- **Erklärung vor dem nativen Berechtigungsdialog und „Automatisch auswählen“:** auf Android nicht geprüft; es wurde kein nativer Dialog geöffnet.
+- **„Manuell wählen“, keine Standortabfrage und Auswahl nach erzwungenem Neustart:** auf einem echten Gerät nicht geprüft.
+- Die Dienstetests für `deviceRegion` bestanden (13 Tests). Die gezielten Bildschirmtests zur Erklärung, Zustimmung und manuellen Regionswahl bestanden (4 Tests); sie verwenden simulierte Plattformen und ersetzen den nativen Android-Test nicht.
+- Die Bildschirmtests benötigen einen `QueryClientProvider`; dieser wurde ergänzt, damit die gezielten Regionstests tatsächlich ausführbar sind.
+- Die mobile Typprüfung bleibt wegen unabhängiger Fehler in `tests/confirm.screen.test.tsx` und `tests/settings.screen.test.tsx` rot. Die Standorttests selbst waren davon nicht betroffen.
+
 ## Erforderlicher nächster Schritt
 
-Die Vorschau muss auf erreichbaren iOS- und Android-Geräten geprüft werden. Für jeden Lauf sind Plattform/OS-Version, Zustand der Standortfreigabe, sichtbare Erklärung, ausbleibende zusätzliche Berechtigungsabfrage, manuelle Auswahl nach Neustart und etwaige Laufzeitfehler zu notieren. Erst danach ist die Prüfung auf echten Geräten abgeschlossen.
+Für den offenen Android-Lauf muss ein echtes Android-Gerät mit Expo verbunden und die CupCal-Vorschau gestartet werden. Gerät und Android-Version sowie Laufzeitfehler, die Erklärung vor dem Systemdialog, der automatische Berechtigungsweg und die manuelle Auswahl nach erzwungenem App-Neustart sind dann zu dokumentieren. Die entsprechenden iOS-Prüfungen bleiben ebenfalls offen.
