@@ -24,7 +24,7 @@ const reportItem = {
     pageFetchState: null,
     googleCanonical: null,
     userCanonical: 'https://cupcal.af-software.app/suche/',
-    canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+    canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
     crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
   },
   performance: {

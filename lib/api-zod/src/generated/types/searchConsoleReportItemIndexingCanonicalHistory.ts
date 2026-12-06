@@ -5,10 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SearchConsoleCanonicalHistoryEntry } from './searchConsoleCanonicalHistoryEntry';
 
 export type SearchConsoleReportItemIndexingCanonicalHistory = {
   /** @nullable */
   firstDetectedAt: Date | null;
   /** @nullable */
   lastChangedAt: Date | null;
+  entries: SearchConsoleCanonicalHistoryEntry[];
 };

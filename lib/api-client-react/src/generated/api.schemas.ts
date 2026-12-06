@@ -637,11 +637,20 @@ export interface SearchConsolePerformanceTrend {
   points: SearchConsolePerformanceTrendPoint[];
 }
 
+export interface SearchConsoleCanonicalHistoryEntry {
+  observedAt: string;
+  /** @nullable */
+  userCanonical: string | null;
+  /** @nullable */
+  googleCanonical: string | null;
+}
+
 export type SearchConsoleReportItemIndexingCanonicalHistory = {
   /** @nullable */
   firstDetectedAt: string | null;
   /** @nullable */
   lastChangedAt: string | null;
+  entries: SearchConsoleCanonicalHistoryEntry[];
 };
 
 /**

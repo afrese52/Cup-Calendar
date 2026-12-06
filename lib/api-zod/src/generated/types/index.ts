@@ -40,6 +40,7 @@ export * from './mhtScheduleFile';
 export * from './previewMhtImportParams';
 export * from './previewMhtImportRegion';
 export * from './searchAdminTournamentTypeEventsParams';
+export * from './searchConsoleCanonicalHistoryEntry';
 export * from './searchConsoleCountry';
 export * from './searchConsoleCountryComparison';
 export * from './searchConsoleDevice';

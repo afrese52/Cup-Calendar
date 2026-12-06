@@ -314,7 +314,12 @@ export const GetSearchConsoleReportResponse = zod.object({
   "userCanonical": zod.string().url().nullable(),
   "canonicalHistory": zod.object({
   "firstDetectedAt": zod.coerce.date().nullable(),
-  "lastChangedAt": zod.coerce.date().nullable()
+  "lastChangedAt": zod.coerce.date().nullable(),
+  "entries": zod.array(zod.object({
+  "observedAt": zod.coerce.date(),
+  "userCanonical": zod.string().url().nullable(),
+  "googleCanonical": zod.string().url().nullable()
+}))
 }),
   "crawlStatusHistory": zod.object({
   "problemStartedAt": zod.coerce.date().nullable(),

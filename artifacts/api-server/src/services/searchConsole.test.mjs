@@ -233,6 +233,18 @@ test("uses the readonly OAuth scope and maps index and search performance data",
       return {
         firstDetectedAt: "2026-11-19T10:36:01.000Z",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
+        entries: [
+          {
+            observedAt: "2026-11-19T10:36:01.000Z",
+            userCanonical: "https://www.cupcal.af-software.app/",
+            googleCanonical: "https://cupcal.af-software.app/",
+          },
+          {
+            observedAt: "2026-11-20T10:36:01.000Z",
+            userCanonical: "https://cupcal.af-software.app/",
+            googleCanonical: "https://cupcal.af-software.app/",
+          },
+        ],
       };
     },
     crawlStatusHistoryStore: async (snapshot) => {
@@ -365,6 +377,18 @@ test("uses the readonly OAuth scope and maps index and search performance data",
       canonicalHistory: {
         firstDetectedAt: "2026-11-19T10:36:01.000Z",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
+        entries: [
+          {
+            observedAt: "2026-11-19T10:36:01.000Z",
+            userCanonical: "https://www.cupcal.af-software.app/",
+            googleCanonical: "https://cupcal.af-software.app/",
+          },
+          {
+            observedAt: "2026-11-20T10:36:01.000Z",
+            userCanonical: "https://cupcal.af-software.app/",
+            googleCanonical: "https://cupcal.af-software.app/",
+          },
+        ],
       },
       crawlStatusHistory: {
         problemStartedAt: "2026-11-18T10:36:01.000Z",

@@ -90,9 +90,16 @@ export type SearchConsoleCanonicalHistoryInput = {
   googleCanonical: string | null;
 };
 
+export type SearchConsoleCanonicalHistoryEntry = {
+  observedAt: string;
+  userCanonical: string | null;
+  googleCanonical: string | null;
+};
+
 export type SearchConsoleCanonicalHistorySummary = {
   firstDetectedAt: string | null;
   lastChangedAt: string | null;
+  entries: SearchConsoleCanonicalHistoryEntry[];
 };
 
 export type SearchConsoleCrawlStatusSnapshot = {
@@ -756,7 +763,7 @@ export function createSearchConsoleClient(options: {
           url,
           userCanonical,
           googleCanonical,
-        }) ?? { firstDetectedAt: null, lastChangedAt: null };
+        }) ?? { firstDetectedAt: null, lastChangedAt: null, entries: [] };
         const crawlStatusHistory = await options.crawlStatusHistoryStore?.({
           url,
           ...statusSnapshot,

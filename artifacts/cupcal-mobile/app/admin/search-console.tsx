@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import {
   useGetSearchConsoleReport,
   useGetSearchConsoleStatus,
+  type SearchConsoleReportItem,
 } from '@workspace/api-client-react';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
@@ -15,6 +16,7 @@ import { buildSearchConsoleCsv, type SearchConsoleCsvPeriods } from '@/services/
 import { shareSearchConsoleCsv } from '@/services/share-search-console-csv';
 
 const DEFAULT_URL = 'https://cupcal.af-software.app/turnierkalender-app/';
+const CANONICAL_HISTORY_PAGE_SIZE = 10;
 
 registerLocale(germanCountryNames);
 
@@ -249,9 +251,11 @@ function CanonicalComparison({
 }: {
   userCanonical: string | null;
   googleCanonical: string | null;
-  history: { firstDetectedAt: string | null; lastChangedAt: string | null };
+  history: SearchConsoleReportItem['indexing']['canonicalHistory'];
   colors: ReturnType<typeof useColors>;
 }) {
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(CANONICAL_HISTORY_PAGE_SIZE);
   const comparison = compareCanonicals(userCanonical, googleCanonical);
   const copyCanonical = async (value: string | null, label: string) => {
     if (!value) return;
@@ -351,21 +355,148 @@ function CanonicalComparison({
           {statusText}
         </Text>
       </View>
-      {history.firstDetectedAt ? (
+      {history.firstDetectedAt || history.lastChangedAt ? (
         <View style={styles.canonicalHistory}>
-          <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
-            Abweichung erstmals erfasst: {formatHistoryDate(history.firstDetectedAt)}
-          </Text>
+          {history.firstDetectedAt ? (
+            <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
+              Abweichung erstmals erfasst: {formatHistoryDate(history.firstDetectedAt)}
+            </Text>
+          ) : null}
           {history.lastChangedAt ? (
             <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
               Canonical-Werte zuletzt geändert: {formatHistoryDate(history.lastChangedAt)}
             </Text>
           ) : null}
-          <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
-            Historie beginnt mit der ersten Abfrage; frühere Änderungen sind nicht erfasst.
-          </Text>
         </View>
       ) : null}
+      {history.entries.length > 0 ? (
+        <View testID="canonical-history">
+          <Pressable
+            testID="canonical-history-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={historyExpanded
+              ? 'Canonical-Verlauf einklappen'
+              : `Canonical-Verlauf anzeigen, ${history.entries.length} gespeicherte Zustände`}
+            accessibilityState={{ expanded: historyExpanded }}
+            onPress={() => setHistoryExpanded((expanded) => !expanded)}
+            style={({ pressed }) => [
+              styles.canonicalHistoryToggle,
+              { borderColor: colors.border, backgroundColor: colors.card },
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.canonicalHistoryToggleText, { color: colors.foreground }]}>
+              Gespeicherte Werte ({history.entries.length})
+            </Text>
+            <Feather
+              name={historyExpanded ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={colors.foreground}
+            />
+          </Pressable>
+          {historyExpanded ? (
+            <View testID="canonical-history-list" style={styles.canonicalHistoryList}>
+              {history.entries.slice(0, visibleHistoryCount).map((entry, index) => {
+                const historicalComparison = compareCanonicals(entry.userCanonical, entry.googleCanonical);
+                const historicalStatus = historicalComparison.state === 'match'
+                  ? 'Übereinstimmend'
+                  : historicalComparison.state === 'different'
+                    ? 'Abweichend'
+                    : 'Unvollständig';
+                const historicalStatusColor = historicalComparison.state === 'match'
+                  ? colors.success
+                  : historicalComparison.state === 'different'
+                    ? colors.warning
+                    : colors.mutedForeground;
+
+                return (
+                  <View
+                    key={`${entry.observedAt}-${index}`}
+                    testID="canonical-history-entry"
+                    style={[styles.canonicalHistoryEntry, { borderColor: colors.border }]}
+                  >
+                    <Text
+                      testID="canonical-history-timestamp"
+                      style={[styles.canonicalHistoryTimestamp, { color: colors.mutedForeground }]}
+                    >
+                      {formatHistoryDate(entry.observedAt)}
+                    </Text>
+                    <View style={[styles.canonicalHistoryStatus, { borderColor: historicalStatusColor }]}>
+                      <Feather
+                        name={historicalComparison.state === 'match'
+                          ? 'check-circle'
+                          : historicalComparison.state === 'different'
+                            ? 'alert-triangle'
+                            : 'info'}
+                        size={14}
+                        color={historicalStatusColor}
+                      />
+                      <Text
+                        testID="canonical-history-status"
+                        accessibilityRole="text"
+                        accessibilityLabel={`Verlaufstatus: ${historicalStatus}`}
+                        style={[styles.canonicalHistoryStatusText, { color: historicalStatusColor }]}
+                      >
+                        {historicalStatus}
+                      </Text>
+                    </View>
+                    <Text style={[styles.canonicalHistoryValueLabel, { color: colors.mutedForeground }]}>
+                      Website-Canonical
+                    </Text>
+                    <Text
+                      selectable
+                      accessibilityRole="text"
+                      accessibilityLabel={`Website-Canonical: ${historicalComparison.website
+                        ? `\u2068${historicalComparison.website}\u2069`
+                        : 'Nicht verfügbar'}`}
+                      style={[styles.canonicalHistoryValue, { color: colors.foreground, writingDirection: 'auto' }]}
+                    >
+                      {historicalComparison.website ?? 'Nicht verfügbar'}
+                    </Text>
+                    <Text style={[styles.canonicalHistoryValueLabel, { color: colors.mutedForeground }]}>
+                      Google-Canonical
+                    </Text>
+                    <Text
+                      selectable
+                      accessibilityRole="text"
+                      accessibilityLabel={`Google-Canonical: ${historicalComparison.google
+                        ? `\u2068${historicalComparison.google}\u2069`
+                        : 'Nicht verfügbar'}`}
+                      style={[styles.canonicalHistoryValue, { color: colors.foreground, writingDirection: 'auto' }]}
+                    >
+                      {historicalComparison.google ?? 'Nicht verfügbar'}
+                    </Text>
+                  </View>
+                );
+              })}
+              {history.entries.length > visibleHistoryCount ? (
+                <Pressable
+                  testID="canonical-history-show-more"
+                  accessibilityRole="button"
+                  onPress={() => setVisibleHistoryCount((count) =>
+                    Math.min(count + CANONICAL_HISTORY_PAGE_SIZE, history.entries.length))}
+                  style={({ pressed }) => [
+                    styles.canonicalHistoryMoreButton,
+                    { borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.canonicalHistoryMoreText, { color: colors.primary }]}>
+                    Weitere {Math.min(CANONICAL_HISTORY_PAGE_SIZE, history.entries.length - visibleHistoryCount)} Werte anzeigen
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Text style={[styles.canonicalHistoryNote, { color: colors.mutedForeground }]}>
+                Chronologisch sortiert, älteste Werte zuerst. Der Verlauf beginnt mit der ersten gespeicherten Abfrage.
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <Text testID="canonical-history-empty" style={[styles.canonicalHistoryNote, { color: colors.mutedForeground }]}>
+          Noch keine Canonical-Werte gespeichert.
+        </Text>
+      )}
     </View>
   );
 }
@@ -940,6 +1071,18 @@ const styles = StyleSheet.create({
   canonicalStatusText: { flex: 1, fontSize: 11, fontWeight: '700', lineHeight: 16 },
   canonicalHistory: { gap: 4, marginTop: 10 },
   canonicalHistoryText: { fontSize: 11, lineHeight: 16 },
+  canonicalHistoryToggle: { minHeight: 44, borderWidth: 1, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 9, marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  canonicalHistoryToggleText: { flex: 1, fontSize: 12, fontWeight: '700', lineHeight: 17 },
+  canonicalHistoryList: { marginTop: 4 },
+  canonicalHistoryEntry: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 11, gap: 5 },
+  canonicalHistoryTimestamp: { fontSize: 11, fontWeight: '700', lineHeight: 16 },
+  canonicalHistoryStatus: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
+  canonicalHistoryStatusText: { fontSize: 11, fontWeight: '700', lineHeight: 15 },
+  canonicalHistoryValueLabel: { fontSize: 10, fontWeight: '700', lineHeight: 14 },
+  canonicalHistoryValue: { flexShrink: 1, fontSize: 11, lineHeight: 16 },
+  canonicalHistoryMoreButton: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: 9, paddingHorizontal: 11, marginTop: 10 },
+  canonicalHistoryMoreText: { fontSize: 12, fontWeight: '700', lineHeight: 17, textAlign: 'center' },
+  canonicalHistoryNote: { fontSize: 11, lineHeight: 16, marginTop: 8 },
   emptyQueries: { fontSize: 13, lineHeight: 19, marginTop: 10 },
   queryList: { marginTop: 8 },
   trendList: { marginTop: 6 },
