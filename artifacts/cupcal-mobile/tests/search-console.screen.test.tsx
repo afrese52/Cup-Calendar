@@ -8,7 +8,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import SearchConsoleScreen from '../app/admin/search-console';
 import { shareSearchConsoleCsv } from '../services/share-search-console-csv';
-import { Alert, Platform } from 'react-native';
+import { Alert, Platform, StyleSheet } from 'react-native';
 
 const mockRouter = { back: jest.fn() };
 const mockFetch = jest.fn<typeof fetch>();
@@ -443,6 +443,9 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(await view.findByText('Indexierung: Indexierung erlaubt')).toBeTruthy();
   expect(await view.findByText('Google-Abruf: Abruf erfolgreich')).toBeTruthy();
   expect(await view.findByText('Robots.txt: Abruf durch robots.txt erlaubt')).toBeTruthy();
+  const fetchStatus = view.getByTestId('search-console-fetch-status');
+  expect(fetchStatus.props.accessibilityLabel).toBe('Google-Abrufstatus: Erfolgreich');
+  expect(StyleSheet.flatten(fetchStatus.props.style).color).toBe('#d2f52b');
   expect(view.getByText('Website-Canonical')).toBeTruthy();
   expect(view.getByLabelText(
     'Website-Canonical: \u2068https://www.cupcal.af-software.app/\u2069',
@@ -1119,6 +1122,23 @@ test('erklärt blockierte Abrufe und Robots-Freigaben verständlich', async () =
 
   expect(await view.findByText('Google-Abruf: Durch robots.txt blockiert')).toBeTruthy();
   expect(await view.findByText('Robots.txt: Durch robots.txt nicht erlaubt')).toBeTruthy();
+  const fetchStatus = view.getByTestId('search-console-fetch-status');
+  expect(fetchStatus.props.accessibilityLabel).toBe('Google-Abrufstatus: Blockiert');
+  expect(StyleSheet.flatten(fetchStatus.props.style).color).toBe('#f0b24b');
+});
+
+test('kennzeichnet fehlgeschlagene Google-Abrufe', async () => {
+  const view = await renderCanonicalReport(
+    null,
+    null,
+    'SERVER_ERROR',
+    'ALLOWED',
+  );
+
+  expect(await view.findByText('Google-Abruf: Serverfehler beim Abruf')).toBeTruthy();
+  const fetchStatus = view.getByTestId('search-console-fetch-status');
+  expect(fetchStatus.props.accessibilityLabel).toBe('Google-Abrufstatus: Fehlgeschlagen');
+  expect(StyleSheet.flatten(fetchStatus.props.style).color).toBe('#f47788');
 });
 
 test('erklärt eine durch noindex blockierte Indexierung', async () => {
