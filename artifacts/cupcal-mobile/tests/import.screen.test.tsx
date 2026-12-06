@@ -479,8 +479,8 @@ test('erklärt, wenn alle gültigen ICS-Termine vor dem Snapshot liegen', async 
     cardCount: 505,
     snapshotAt: '2026-12-05T14:56:00.000Z',
     snapshotAgeMs: 0,
-    startDate: '2026-11-04',
-    endDate: '2026-12-31',
+    startDate: null,
+    endDate: null,
   });
   const screen = await openImportScreen();
 
@@ -492,6 +492,49 @@ test('erklärt, wenn alle gültigen ICS-Termine vor dem Snapshot liegen', async 
     'Keine zukünftigen Termine: Alle 505 gültigen Termine liegen vor dem Snapshot. Lege den Importzeitraum über diese Termine, um sie ins Archiv zu übernehmen.',
   )).toBeTruthy();
   expect(screen.getByTestId('confirm-import-button').props.accessibilityState?.disabled ?? screen.getByTestId('confirm-import-button').props.disabled).toBe(true);
+});
+
+test('zeigt Nullwerte nicht als aktuell an, wenn der Importzeitraum geändert wurde', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    cardCount: 505,
+    snapshotAt: '2026-12-05T14:56:00.000Z',
+    snapshotAgeMs: 0,
+    startDate: '2026-11-12',
+    endDate: '2026-11-12',
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await screen.findByTestId('empty-import-explanation');
+  await fireEvent.changeText(screen.getByTestId('import-start-date'), '04.11.2026');
+  await fireEvent.changeText(screen.getByTestId('import-end-date'), '31.12.2026');
+
+  expect(screen.getAllByText('—')).toHaveLength(4);
+  expect(screen.getByText(/Zahlen gehören noch zur vorherigen Spanne/)).toBeTruthy();
+  expect(screen.queryByTestId('empty-import-explanation')).toBeNull();
+});
+
+test('erklärt einen Zeitraum ohne Treffer, ohne alle vergangenen Termine gleichzusetzen', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
+  mockPreviewImport.mockResolvedValue({
+    ...preview,
+    cardCount: 505,
+    snapshotAt: '2026-12-05T14:56:00.000Z',
+    snapshotAgeMs: 0,
+    startDate: '2026-12-20',
+    endDate: '2026-12-31',
+  });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+  expect(await screen.findByText(
+    'Im gewählten Zeitraum wurden keine Termine gefunden. Die Datei enthält 505 gültige Termine. Prüfe den Zeitraum und aktualisiere die Vorschau.',
+  )).toBeTruthy();
 });
 
 test.each(['android', 'ios'])(
@@ -616,7 +659,7 @@ test('zeigt automatisch gesetzte Standardwerte als importierbare Prüfhinweise',
     expect.stringContaining('1 Termin enthält automatisch gesetzte Standardwerte und wird mit Hinweis importiert.'),
     expect.any(Array),
   ));
-  expect(screen.getByText(/Automatisch gesetzte Standardwerte sind in der Terminliste markiert/)).toBeTruthy();
+  expect(screen.getByText(/Automatisch gesetzte Standardwerte sind markiert/)).toBeTruthy();
   alertSpy.mockRestore();
 });
 
