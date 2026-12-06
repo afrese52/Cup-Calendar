@@ -359,6 +359,28 @@ export default function SettingsScreen() {
   }, [showDeleteConfirmation]);
 
   useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      !showDeleteConfirmation ||
+      submittingAction === 'delete-account' ||
+      typeof document === 'undefined'
+    ) {
+      return;
+    }
+
+    const closeDeleteConfirmationOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setShowDeleteConfirmation(false);
+    };
+
+    document.addEventListener('keydown', closeDeleteConfirmationOnEscape);
+    return () => {
+      document.removeEventListener('keydown', closeDeleteConfirmationOnEscape);
+    };
+  }, [showDeleteConfirmation, submittingAction]);
+
+  useEffect(() => {
     const previousRequestedAuthMode = previousRequestedAuthModeRef.current;
     previousRequestedAuthModeRef.current = requestedAuthMode;
     const routeModeChanged = previousRequestedAuthMode !== requestedAuthMode;
