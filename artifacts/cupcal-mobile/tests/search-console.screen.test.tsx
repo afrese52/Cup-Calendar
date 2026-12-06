@@ -664,23 +664,31 @@ test.each(['ios', 'android'] as const)(
 );
 
 test.each(['ios', 'android'] as const)(
-  'fängt eine fehlende Teilen-Ziel-App auf %s ohne App-Absturz ab',
+  'ermöglicht nach einem abgelehnten Teilen-Aufruf auf %s einen neuen Export',
   async (platform) => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
     jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('No share target available'));
+    jest.mocked(Sharing.shareAsync).mockResolvedValueOnce(undefined);
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
     try {
       const { view } = await renderShareableNativeReport();
-      await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+      const exportButton = view.getByLabelText('Suchbericht als CSV exportieren');
+      await fireEvent.press(exportButton);
 
       await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(
         'Export fehlgeschlagen',
-        'Der Suchbegriffsbericht konnte nicht als CSV exportiert werden.',
+        'Der Export wurde nicht abgeschlossen. Bitte versuche es erneut oder wähle eine andere Teilen-App.',
       ));
       await waitFor(() => {
-        expect(view.getByLabelText('Suchbericht als CSV exportieren').props.accessibilityState.disabled)
-          .toBe(false);
+        expect(exportButton.props.accessibilityState.disabled).toBe(false);
+      });
+
+      await fireEvent.press(exportButton);
+
+      await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+      await waitFor(() => {
+        expect(exportButton.props.accessibilityState.disabled).toBe(false);
       });
     } finally {
       alertSpy.mockRestore();

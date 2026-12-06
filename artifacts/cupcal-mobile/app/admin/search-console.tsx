@@ -580,7 +580,7 @@ export default function SearchConsoleScreen() {
     } catch {
       Alert.alert(
         'Export fehlgeschlagen',
-        'Der Suchbegriffsbericht konnte nicht als CSV exportiert werden.',
+        'Der Export wurde nicht abgeschlossen. Bitte versuche es erneut oder wähle eine andere Teilen-App.',
       );
     } finally {
       setExporting(false);
