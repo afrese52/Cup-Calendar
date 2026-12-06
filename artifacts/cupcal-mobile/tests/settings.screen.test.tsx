@@ -713,6 +713,62 @@ test('ermöglicht nach abgelehnter Anmeldung einen korrigierten zweiten Versuch'
   expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
 });
 
+test('bleibt nach verzögertem Anmeldefehler im Loginmodus und erlaubt einen neuen Versuch', async () => {
+  type SignInResult = { error: Error | null };
+  const originalPlatformOS = Platform.OS;
+  const pendingSignIns: Array<(result: SignInResult) => void> = [];
+  const settledSignIns = new Set<number>();
+  const finishSignIn = (index: number, result: SignInResult) => {
+    if (settledSignIns.has(index)) return;
+    const resolve = pendingSignIns[index];
+    if (!resolve) return;
+    settledSignIns.add(index);
+    resolve(result);
+  };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.signInWithPassword.mockImplementation(
+    () => new Promise((resolve) => { pendingSignIns.push(resolve); }),
+  );
+
+  try {
+    const view = await openSettings();
+    await enterCredentials(view);
+    const submitButton = view.getByTestId('auth-submit-button');
+    await fireEvent.press(submitButton);
+
+    expect(pendingSignIns).toHaveLength(1);
+    await waitFor(() => {
+      expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    });
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+
+    await act(async () => finishSignIn(0, { error: new Error('Invalid login credentials') }));
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+    );
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityState.disabled).toBe(false);
+
+    await enterCredentials(view);
+
+    await fireEvent.press(submitButton);
+    expect(pendingSignIns).toHaveLength(2);
+    await waitFor(() => {
+      expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    });
+    await act(async () => finishSignIn(1, { error: null }));
+    expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
+  } finally {
+    await act(async () => {
+      pendingSignIns.forEach((_, index) => {
+        finishSignIn(index, { error: new Error('Invalid login credentials') });
+      });
+    });
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'ermöglicht nach einem Netzwerkabbruch auf %s einen erneuten Anmeldeversuch',
   async (platform) => {
