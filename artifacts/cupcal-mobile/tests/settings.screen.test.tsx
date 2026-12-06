@@ -6030,7 +6030,14 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
-test('stellt die Bestätigungsadresse nach einem App-Neustart wieder her und entfernt sie nach Anmeldung', async () => {
+test('stellt eine lange Bestätigungsadresse nach Neustart bei großer Schrift wieder her', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+  const registeredEmail =
+    'cupcal.tournament.registration+restored.address.verification@example.invalid';
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
@@ -6039,26 +6046,67 @@ test('stellt die Bestätigungsadresse nach einem App-Neustart wieder her und ent
   };
   const view = await openSettings();
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
-  await enterCredentials(view);
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), registeredEmail);
+  await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
   await fireEvent.press(view.getByTestId('auth-submit-button'));
   await view.findByTestId('registration-resend-confirmation-button');
   expect(storageMock.__values.get(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY))
-    .toBe('test@example.invalid');
+    .toBe(registeredEmail);
 
   await act(async () => {
     view.unmount();
   });
 
   const restartedView = await render(<SettingsScreen />);
-  expect(await restartedView.findByTestId('registration-resend-confirmation-button')).toBeTruthy();
+  const restartedScrollView = restartedView.getByTestId('settings-scroll-view');
+  const restartedScreen = within(restartedScrollView);
+  const restoredSuccessMessage = await restartedScreen.findByTestId('auth-success-message');
+  const restoredRecipient = restartedScreen.getByTestId('confirmation-resend-recipient');
+  expect(Dimensions.get('window')).toMatchObject({ width: 320, height: 480, fontScale: 2 });
+  expect(restartedScrollView.props.scrollEnabled).toBe(true);
+  expect(restoredSuccessMessage.props.accessibilityLabel).toBe(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach. '
+    + `Der Bestätigungslink wird an ${registeredEmail} gesendet.`,
+  );
+  expect(restoredSuccessMessage.props.numberOfLines).toBeUndefined();
+  expect(restoredSuccessMessage.props.ellipsizeMode).toBeUndefined();
+  expect(restoredRecipient.props.allowFontScaling).not.toBe(false);
+  expect(restoredRecipient.props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    registeredEmail,
+    ' gesendet.',
+  ]);
+  expect(restoredRecipient.props.numberOfLines).toBeUndefined();
+  expect(restoredRecipient.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(restoredRecipient.props.style).lineHeight).toBe(34);
+
+  await fireEvent.scroll(restartedScrollView, {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 800 },
+      contentSize: { width: compactDimensions.width, height: 1400 },
+      layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+    },
+  });
+
+  const resendButton = restartedScreen.getByTestId('registration-resend-confirmation-button');
+  const resendLabel = restartedScreen.getByText('Bestätigungslink erneut senden');
+  await waitFor(() => expect(resendButton.props.accessibilityState?.disabled).not.toBe(true));
+  expect(resendButton.props.accessibilityRole).toBe('button');
+  expect(resendLabel.props.allowFontScaling).not.toBe(false);
+  expect(resendLabel.props.numberOfLines).toBeUndefined();
+  expect(resendLabel.props.ellipsizeMode).toBeUndefined();
+
   await fireEvent.changeText(
     restartedView.getByTestId('auth-email-input'),
     'changed@example.invalid',
   );
-  await fireEvent.press(restartedView.getByTestId('registration-resend-confirmation-button'));
+  expect(restartedScreen.getByTestId('auth-success-message').props.accessibilityLabel).toContain(
+    registeredEmail,
+  );
+  await fireEvent.press(resendButton);
 
   expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
-    'test@example.invalid',
+    registeredEmail,
     'cupcal-test://auth/confirm',
   );
   expect(await restartedView.findByText(
