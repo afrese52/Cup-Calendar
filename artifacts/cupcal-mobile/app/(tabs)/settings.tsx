@@ -1398,6 +1398,7 @@ export default function SettingsScreen() {
               {showPendingRegistrationConfirmation ? (
                 <>
                   <Text
+                    accessible={Platform.OS === 'android' ? false : undefined}
                     testID="confirmation-resend-recipient"
                     style={[styles.accountSubtitle, { color: colors.mutedForeground, lineHeight: accountSubtitleLineHeight }]}
                   >

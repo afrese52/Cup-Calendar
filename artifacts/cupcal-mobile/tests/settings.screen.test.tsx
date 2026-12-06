@@ -1375,6 +1375,80 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('liest unter Android die lange Bestätigungsadresse einmal und erreicht den erneuten Versand', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({ window: compactDimensions, screen: compactDimensions });
+  const registeredEmail =
+    'cupcal.tournament.registration+restored.address.verification@example.invalid';
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+  };
+  storageMock.__values.set(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, registeredEmail);
+
+  try {
+    const view = await render(<SettingsScreen />);
+    const scrollView = view.getByTestId('settings-scroll-view');
+    const screen = within(scrollView);
+    const successMessage = await screen.findByTestId('auth-success-message');
+    const recipient = screen.getByTestId('confirmation-resend-recipient');
+    const resendButton = screen.getByTestId('registration-resend-confirmation-button');
+    const expectedAnnouncement =
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach. '
+      + `Der Bestätigungslink wird an ${registeredEmail} gesendet.`;
+
+    expect(Dimensions.get('window')).toMatchObject({ width: 320, height: 480, fontScale: 2 });
+    expect(successMessage.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLabel: expectedAnnouncement,
+      accessibilityLiveRegion: 'polite',
+    });
+    expect(successMessage.props.accessibilityLabel.split(registeredEmail)).toHaveLength(2);
+    expect(recipient.props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      registeredEmail,
+      ' gesendet.',
+    ]);
+    expect(recipient.props.numberOfLines).toBeUndefined();
+    expect(recipient.props.ellipsizeMode).toBeUndefined();
+    expect(recipient.props.accessible).toBe(false);
+
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+      expect(resendButton.props.accessibilityState?.disabled).not.toBe(true);
+    });
+    expect(resendButton.props.accessibilityRole).toBe('button');
+    expect(resendButton.props.accessibilityLiveRegion).toBe('none');
+    const focusOrderParent = successMessage.parent;
+    if (!focusOrderParent) throw new Error('Die Bestätigungsmeldung hat keinen gemeinsamen Fokusbereich.');
+    expect(focusOrderParent.children.indexOf(resendButton))
+      .toBeGreaterThan(focusOrderParent.children.indexOf(successMessage));
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { x: 0, y: 800 },
+        contentSize: { width: compactDimensions.width, height: 1400 },
+        layoutMeasurement: { width: compactDimensions.width, height: compactDimensions.height },
+      },
+    });
+    await fireEvent.press(resendButton);
+
+    const mockedSupabase = jest.requireMock('@/services/supabase') as {
+      requestEmailConfirmation: jest.Mock;
+    };
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      registeredEmail,
+      'cupcal-test://auth/confirm',
+    );
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'verwirft eine ältere gespeicherte Registrierungsadresse nach einer neueren Registrierung auf %s',
   async (platform) => {
