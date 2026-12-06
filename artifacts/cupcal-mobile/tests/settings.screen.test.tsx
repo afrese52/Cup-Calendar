@@ -933,7 +933,11 @@ test('registriert ein Konto und zeigt die Bestätigungsmeldung', async () => {
 
 test('erklärt einen Speicherfehler nach erfolgreicher Registrierung und erlaubt erneutes Senden', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
-    default: { setItem: jest.Mock };
+    default: {
+      setItem: jest.MockedFunction<
+        (key: string, value: string) => Promise<void>
+      >;
+    };
   };
   storageMock.default.setItem.mockRejectedValueOnce(new Error('Lokaler Speicher ist nicht verfügbar.'));
 

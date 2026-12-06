@@ -13,7 +13,7 @@ const mockUrlListener: {
 const mockRemoveUrlListener = jest.fn();
 const mockDeletionConfirm = jest.fn(async (_input: {
   data: { confirmationToken: string };
-}) => undefined);
+}): Promise<void> => undefined);
 let mockPersistedSession: { user: { id: string } } | null = null;
 
 function deferred<T>() {
