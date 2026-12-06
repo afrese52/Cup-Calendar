@@ -1807,6 +1807,96 @@ test('zeigt nach einer Registrierung ohne Bestätigungsbedarf keine erneute Vers
   expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
 });
 
+test('stellt nach direkter Registrierung den angemeldeten Kontostatus für TalkBack bereit', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const signedInSession = {
+    ...testSession,
+    user: {
+      ...testSession.user,
+      email_confirmed_at: '2026-11-14T12:00:00.000Z',
+    },
+  };
+  auth.signUp.mockImplementation(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_IN', signedInSession);
+    return { data: { session: signedInSession }, error: null };
+  });
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    announceForAccessibility.mockClear();
+    sendAccessibilityFocus.mockClear();
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
+    const accountStatus = view.getByTestId('account-session-status');
+    expect(accountStatus.props.accessibilityRole).toBe('text');
+    expect(accountStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+    expect(accountStatus.props.accessibilityLiveRegion).toBe('polite');
+
+    const successMessage = view.getByTestId('auth-success-message');
+    expect(successMessage.props.accessibilityLiveRegion).toBe('none');
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+    expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+    expect(view.queryByTestId('registration-request-recipient')).toBeNull();
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
+test('verwirft unter Android eine verspätete Bestätigungsadresse nach direkter Anmeldung', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
+  auth.signUp.mockImplementation(
+    () => new Promise((resolve) => { finishSignUp = resolve; }),
+  );
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    announceForAccessibility.mockClear();
+    sendAccessibilityFocus.mockClear();
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    await waitFor(() => expect(finishSignUp).toBeDefined());
+
+    const signedInSession = {
+      ...testSession,
+      user: {
+        ...testSession.user,
+        email_confirmed_at: '2026-11-14T12:00:00.000Z',
+      },
+    };
+    await act(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_IN', signedInSession);
+    });
+
+    await act(async () => finishSignUp({ data: { session: null }, error: null }));
+
+    const accountStatus = view.getByTestId('account-session-status');
+    expect(accountStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+    expect(accountStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(await view.findByText('Du bist angemeldet.')).toBeTruthy();
+    expect(view.queryByText(
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+    )).toBeNull();
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+    expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+    expect(view.queryByTestId('registration-request-recipient')).toBeNull();
+    expect(view.getByTestId('auth-success-message').props.accessibilityLiveRegion).toBe('none');
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('sendet nach geänderter E-Mail-Adresse weiter an die registrierte Adresse', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
