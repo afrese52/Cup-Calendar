@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SearchConsoleReportItemIndexingCanonicalHistory } from './searchConsoleReportItemIndexingCanonicalHistory';
+import type { SearchConsoleReportItemIndexingCrawlStatusHistory } from './searchConsoleReportItemIndexingCrawlStatusHistory';
 
 export type SearchConsoleReportItemIndexing = {
   /** @nullable */
@@ -25,4 +26,6 @@ export type SearchConsoleReportItemIndexing = {
   /** @nullable */
   userCanonical: string | null;
   canonicalHistory: SearchConsoleReportItemIndexingCanonicalHistory;
+  /** Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung. */
+  crawlStatusHistory: SearchConsoleReportItemIndexingCrawlStatusHistory;
 };

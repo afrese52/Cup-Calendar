@@ -180,6 +180,7 @@ async function renderCanonicalReport(
   robotsTxtState: string | null = null,
   indexingState: string | null = 'INDEXING_ALLOWED',
   impressions = 0,
+  crawlStatusHistory = { problemStartedAt: null as string | null, problemLastChangedAt: null as string | null },
 ) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
@@ -192,15 +193,16 @@ async function renderCanonicalReport(
       data: [{
         url: 'https://cupcal.af-software.app/turnierkalender-app/',
         indexing: {
-          verdict: 'PASS',
-          coverageState: 'Indexiert',
-          robotsTxtState,
-          indexingState,
+          verdict: crawlStatusHistory.problemStartedAt ? 'FAIL' : 'PASS',
+          coverageState: crawlStatusHistory.problemStartedAt ? 'Nicht indexiert' : 'Indexiert',
+          robotsTxtState: crawlStatusHistory.problemStartedAt ? 'DISALLOWED' : robotsTxtState,
+          indexingState: crawlStatusHistory.problemStartedAt ? 'BLOCKED_BY_ROBOTS_TXT' : indexingState,
           lastCrawlTime: null,
-          pageFetchState,
+          pageFetchState: crawlStatusHistory.problemStartedAt ? 'BLOCKED_ROBOTS_TXT' : pageFetchState,
           googleCanonical,
           userCanonical,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          crawlStatusHistory,
         },
         performance: {
           clicks: 0,
@@ -249,6 +251,7 @@ async function renderShareableNativeReport() {
           googleCanonical: null,
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 12,
@@ -333,6 +336,7 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
             firstDetectedAt: '2026-11-19T10:36:01Z',
             lastChangedAt: '2026-11-20T10:36:01Z',
           },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 12,
@@ -740,6 +744,7 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
           googleCanonical: null,
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 7,
@@ -813,6 +818,7 @@ test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei
         googleCanonical: url,
         userCanonical: url,
         canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+        crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
       },
       performance: {
         clicks: 1,
@@ -902,6 +908,7 @@ test('teilt parallele Exporte desselben Zeitraums aus getrennten unveränderten 
       googleCanonical: null,
       userCanonical: url,
       canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+      crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
     },
     performance: {
       clicks: 1,
@@ -1087,6 +1094,25 @@ test('kennzeichnet übereinstimmende Canonical-Adressen klar', async () => {
   );
 });
 
+test('zeigt Beginn und letzte Änderung eines Crawlingproblems', async () => {
+  const view = await renderCanonicalReport(
+    null,
+    null,
+    null,
+    null,
+    'INDEXING_ALLOWED',
+    0,
+    {
+      problemStartedAt: '2026-11-19T10:36:01Z',
+      problemLastChangedAt: '2026-11-20T10:36:01Z',
+    },
+  );
+
+  expect(await view.findByText(/Crawling- oder Indexierungsproblem erstmals erfasst: 19\.11\.2026, 11:36/)).toBeTruthy();
+  expect(await view.findByText(/Status zuletzt geändert: 20\.11\.2026, 11:36/)).toBeTruthy();
+  expect(view.getByTestId('search-console-crawl-status-history')).toBeTruthy();
+});
+
 test('behält lange Canonical-Adressen vollständig und getrennt vom Status', async () => {
   const websiteCanonical = `https://www.cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=website`;
   const googleCanonical = `https://cupcal.af-software.app/${'turnierkalender/'.repeat(14)}مرحبا?quelle=google`;
@@ -1214,6 +1240,7 @@ test('erklärt, wenn für eine Seite keine sichtbaren Suchbegriffe vorliegen', a
           googleCanonical: null,
           userCanonical: null,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+          crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
         performance: {
           clicks: 0,

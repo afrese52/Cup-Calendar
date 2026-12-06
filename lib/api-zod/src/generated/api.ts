@@ -315,7 +315,11 @@ export const GetSearchConsoleReportResponse = zod.object({
   "canonicalHistory": zod.object({
   "firstDetectedAt": zod.coerce.date().nullable(),
   "lastChangedAt": zod.coerce.date().nullable()
-})
+}),
+  "crawlStatusHistory": zod.object({
+  "problemStartedAt": zod.coerce.date().nullable(),
+  "problemLastChangedAt": zod.coerce.date().nullable()
+}).describe('Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung.')
 }),
   "performance": zod.object({
   "clicks": zod.number(),

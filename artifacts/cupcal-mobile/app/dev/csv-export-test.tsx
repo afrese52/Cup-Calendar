@@ -25,6 +25,7 @@ const reportItem = {
     googleCanonical: null,
     userCanonical: 'https://cupcal.af-software.app/suche/',
     canonicalHistory: { firstDetectedAt: null, lastChangedAt: null },
+    crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
   },
   performance: {
     clicks: 2,

@@ -644,6 +644,16 @@ export type SearchConsoleReportItemIndexingCanonicalHistory = {
   lastChangedAt: string | null;
 };
 
+/**
+ * Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung.
+ */
+export type SearchConsoleReportItemIndexingCrawlStatusHistory = {
+  /** @nullable */
+  problemStartedAt: string | null;
+  /** @nullable */
+  problemLastChangedAt: string | null;
+};
+
 export type SearchConsoleReportItemIndexing = {
   /** @nullable */
   verdict: string | null;
@@ -662,6 +672,8 @@ export type SearchConsoleReportItemIndexing = {
   /** @nullable */
   userCanonical: string | null;
   canonicalHistory: SearchConsoleReportItemIndexingCanonicalHistory;
+  /** Zeitpunkt, seit dem der aktuelle Crawling- oder Indexierungsfehler besteht, und letzte Statusänderung. */
+  crawlStatusHistory: SearchConsoleReportItemIndexingCrawlStatusHistory;
 };
 
 export type SearchConsoleReportItemPerformanceRecommendationBasisStatus = typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus[keyof typeof SearchConsoleReportItemPerformanceRecommendationBasisStatus];

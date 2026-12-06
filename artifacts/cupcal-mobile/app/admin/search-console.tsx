@@ -638,6 +638,21 @@ export default function SearchConsoleScreen() {
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               Letzter Crawl: {formatDate(result.indexing.lastCrawlTime)}
             </Text>
+            {result.indexing.crawlStatusHistory.problemStartedAt ? (
+              <View testID="search-console-crawl-status-history" style={styles.canonicalHistory}>
+                <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
+                  Crawling- oder Indexierungsproblem erstmals erfasst: {formatHistoryDate(result.indexing.crawlStatusHistory.problemStartedAt)}
+                </Text>
+                {result.indexing.crawlStatusHistory.problemLastChangedAt ? (
+                  <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
+                    Status zuletzt geändert: {formatHistoryDate(result.indexing.crawlStatusHistory.problemLastChangedAt)}
+                  </Text>
+                ) : null}
+                <Text style={[styles.canonicalHistoryText, { color: colors.mutedForeground }]}>
+                  Die Historie beginnt mit der ersten Abfrage; frühere Änderungen sind nicht erfasst.
+                </Text>
+              </View>
+            ) : null}
             <CanonicalComparison
               userCanonical={result.indexing.userCanonical}
               googleCanonical={result.indexing.googleCanonical}

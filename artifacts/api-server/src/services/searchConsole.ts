@@ -40,6 +40,7 @@ export type SearchConsoleReportItem = {
     googleCanonical: string | null;
     userCanonical: string | null;
     canonicalHistory: SearchConsoleCanonicalHistorySummary;
+    crawlStatusHistory: SearchConsoleCrawlStatusHistorySummary;
   };
   performance: {
     clicks: number;
@@ -93,6 +94,76 @@ export type SearchConsoleCanonicalHistorySummary = {
   firstDetectedAt: string | null;
   lastChangedAt: string | null;
 };
+
+export type SearchConsoleCrawlStatusSnapshot = {
+  verdict: string | null;
+  coverageState: string | null;
+  robotsTxtState: string | null;
+  indexingState: string | null;
+  pageFetchState: string | null;
+};
+
+export type SearchConsoleCrawlStatusHistorySummary = {
+  problemStartedAt: string | null;
+  problemLastChangedAt: string | null;
+};
+
+type SearchConsoleCrawlStatusHistoryEntry = SearchConsoleCrawlStatusSnapshot & {
+  observedAt: string;
+};
+
+type SearchConsoleCrawlStatusHistoryStore = (
+  snapshot: SearchConsoleCrawlStatusSnapshot & { url: string },
+) => Promise<SearchConsoleCrawlStatusHistorySummary>;
+
+export function hasCrawlStatusSnapshotChanged(
+  previous: SearchConsoleCrawlStatusSnapshot,
+  current: SearchConsoleCrawlStatusSnapshot,
+): boolean {
+  return previous.verdict !== current.verdict
+    || previous.coverageState !== current.coverageState
+    || previous.robotsTxtState !== current.robotsTxtState
+    || previous.indexingState !== current.indexingState
+    || previous.pageFetchState !== current.pageFetchState;
+}
+
+export function shouldRecordCrawlStatusSnapshot(
+  previous: SearchConsoleCrawlStatusSnapshot | null,
+  current: SearchConsoleCrawlStatusSnapshot,
+): boolean {
+  if (!Object.values(current).some((value) => value !== null)) return false;
+  return previous === null || hasCrawlStatusSnapshotChanged(previous, current);
+}
+
+export function isSearchConsoleCrawlProblem(snapshot: SearchConsoleCrawlStatusSnapshot): boolean {
+  return snapshot.verdict === "FAIL"
+    || snapshot.verdict === "PARTIAL"
+    || (snapshot.indexingState !== null
+      && snapshot.indexingState !== "INDEXING_ALLOWED"
+      && snapshot.indexingState !== "INDEXING_STATE_UNSPECIFIED")
+    || (snapshot.pageFetchState !== null && snapshot.pageFetchState !== "SUCCESSFUL")
+    || snapshot.robotsTxtState === "DISALLOWED";
+}
+
+export function summarizeSearchConsoleCrawlStatusHistory(
+  history: SearchConsoleCrawlStatusHistoryEntry[],
+): SearchConsoleCrawlStatusHistorySummary {
+  const latest = history[0];
+  if (!latest || !isSearchConsoleCrawlProblem(latest)) {
+    return { problemStartedAt: null, problemLastChangedAt: null };
+  }
+
+  let firstProblem = latest;
+  for (const entry of history.slice(1)) {
+    if (!isSearchConsoleCrawlProblem(entry)) break;
+    firstProblem = entry;
+  }
+
+  return {
+    problemStartedAt: firstProblem.observedAt,
+    problemLastChangedAt: latest.observedAt,
+  };
+}
 
 type SearchConsoleCanonicalHistoryStore = (
   snapshot: SearchConsoleCanonicalHistoryInput,
@@ -435,6 +506,7 @@ export function createSearchConsoleClient(options: {
   fetchImpl?: typeof fetch;
   now?: () => number;
   canonicalHistoryStore?: SearchConsoleCanonicalHistoryStore;
+  crawlStatusHistoryStore?: SearchConsoleCrawlStatusHistoryStore;
 } = {}) {
   const env = options.env ?? process.env;
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -671,6 +743,13 @@ export function createSearchConsoleClient(options: {
 
         const userCanonical = asCanonicalUrl(index["userCanonical"]);
         const googleCanonical = asCanonicalUrl(index["googleCanonical"]);
+        const statusSnapshot: SearchConsoleCrawlStatusSnapshot = {
+          verdict: asString(index["verdict"]),
+          coverageState: asString(index["coverageState"]),
+          robotsTxtState: asString(index["robotsTxtState"]),
+          indexingState: asString(index["indexingState"]),
+          pageFetchState: asString(index["pageFetchState"]),
+        };
         const clicks = asNumber(row["clicks"]);
         const impressions = asNumber(row["impressions"]);
         const canonicalHistory = await options.canonicalHistoryStore?.({
@@ -678,19 +757,20 @@ export function createSearchConsoleClient(options: {
           userCanonical,
           googleCanonical,
         }) ?? { firstDetectedAt: null, lastChangedAt: null };
+        const crawlStatusHistory = await options.crawlStatusHistoryStore?.({
+          url,
+          ...statusSnapshot,
+        }) ?? { problemStartedAt: null, problemLastChangedAt: null };
 
         return {
           url,
           indexing: {
-            verdict: asString(index["verdict"]),
-            coverageState: asString(index["coverageState"]),
-            robotsTxtState: asString(index["robotsTxtState"]),
-            indexingState: asString(index["indexingState"]),
+            ...statusSnapshot,
             lastCrawlTime: asString(index["lastCrawlTime"]),
-            pageFetchState: asString(index["pageFetchState"]),
             googleCanonical,
             userCanonical,
             canonicalHistory,
+            crawlStatusHistory,
           },
           performance: {
             clicks,
@@ -828,6 +908,10 @@ const searchConsoleClient = createSearchConsoleClient({
   canonicalHistoryStore: async (snapshot) => {
     const { recordSearchConsoleCanonicalHistory } = await import("./searchConsoleCanonicalHistory");
     return await recordSearchConsoleCanonicalHistory(snapshot);
+  },
+  crawlStatusHistoryStore: async (snapshot) => {
+    const { recordSearchConsoleCrawlStatusHistory } = await import("./searchConsoleCrawlStatusHistory");
+    return await recordSearchConsoleCrawlStatusHistory(snapshot);
   },
 });
 

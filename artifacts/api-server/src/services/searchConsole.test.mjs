@@ -6,9 +6,13 @@ import {
   buildSearchConsolePerformanceTrend,
   CUPCAL_SEARCH_CONSOLE_PROPERTY,
   getSearchConsoleRecommendationBasis,
+  hasCrawlStatusSnapshotChanged,
   hasCanonicalSnapshotChanged,
+  isSearchConsoleCrawlProblem,
   SearchConsoleError,
+  shouldRecordCrawlStatusSnapshot,
   shouldRecordCanonicalSnapshot,
+  summarizeSearchConsoleCrawlStatusHistory,
   validateSearchConsoleReportRequest,
 } from "./searchConsole.ts";
 
@@ -95,6 +99,72 @@ test("speichert nur vollständige und veränderte Canonical-Zustände in der His
   }), false);
 });
 
+test("speichert Crawlingstatus nur bei einer Änderung", () => {
+  const healthy = {
+    verdict: "PASS",
+    coverageState: "Submitted and indexed",
+    robotsTxtState: "ALLOWED",
+    indexingState: "INDEXING_ALLOWED",
+    pageFetchState: "SUCCESSFUL",
+  };
+  const blocked = {
+    ...healthy,
+    verdict: "FAIL",
+    indexingState: "BLOCKED_BY_ROBOTS_TXT",
+    pageFetchState: "BLOCKED_ROBOTS_TXT",
+  };
+
+  assert.equal(hasCrawlStatusSnapshotChanged(healthy, { ...healthy }), false);
+  assert.equal(hasCrawlStatusSnapshotChanged(healthy, blocked), true);
+  assert.equal(shouldRecordCrawlStatusSnapshot(null, healthy), true);
+  assert.equal(shouldRecordCrawlStatusSnapshot(healthy, { ...healthy }), false);
+  assert.equal(shouldRecordCrawlStatusSnapshot(healthy, blocked), true);
+  assert.equal(shouldRecordCrawlStatusSnapshot(null, {
+    verdict: null,
+    coverageState: null,
+    robotsTxtState: null,
+    indexingState: null,
+    pageFetchState: null,
+  }), false);
+  assert.equal(isSearchConsoleCrawlProblem(blocked), true);
+  assert.equal(isSearchConsoleCrawlProblem(healthy), false);
+});
+
+test("fasst Beginn und letzte Änderung des aktuellen Crawlingproblems zusammen", () => {
+  const blocked = {
+    verdict: "FAIL",
+    coverageState: "Crawled - currently not indexed",
+    robotsTxtState: "DISALLOWED",
+    indexingState: "BLOCKED_BY_ROBOTS_TXT",
+    pageFetchState: "BLOCKED_ROBOTS_TXT",
+  };
+  const changedWhileBlocked = { ...blocked, pageFetchState: "NOT_FOUND" };
+  const healthy = {
+    verdict: "PASS",
+    coverageState: "Submitted and indexed",
+    robotsTxtState: "ALLOWED",
+    indexingState: "INDEXING_ALLOWED",
+    pageFetchState: "SUCCESSFUL",
+  };
+  const history = [
+    { ...changedWhileBlocked, observedAt: "2026-11-21T12:00:00.000Z" },
+    { ...blocked, observedAt: "2026-11-20T12:00:00.000Z" },
+    { ...healthy, observedAt: "2026-11-19T12:00:00.000Z" },
+  ];
+
+  assert.deepEqual(summarizeSearchConsoleCrawlStatusHistory(history), {
+    problemStartedAt: "2026-11-20T12:00:00.000Z",
+    problemLastChangedAt: "2026-11-21T12:00:00.000Z",
+  });
+  assert.deepEqual(summarizeSearchConsoleCrawlStatusHistory([
+    { ...healthy, observedAt: "2026-11-22T12:00:00.000Z" },
+    ...history,
+  ]), {
+    problemStartedAt: null,
+    problemLastChangedAt: null,
+  });
+});
+
 test("aggregates weekly trends and leaves unreported periods unknown", () => {
   const trend = buildSearchConsolePerformanceTrend([
     { keys: ["2026-10-01"], clicks: 2, impressions: 11 },
@@ -153,6 +223,7 @@ test("markiert leere aktuelle Zeiträume als möglicherweise verspätet", () => 
 test("uses the readonly OAuth scope and maps index and search performance data", async () => {
   const calls = [];
   const historySnapshots = [];
+  const crawlStatusSnapshots = [];
   const env = serviceAccountEnv();
   const client = createSearchConsoleClient({
     env,
@@ -162,6 +233,13 @@ test("uses the readonly OAuth scope and maps index and search performance data",
       return {
         firstDetectedAt: "2026-11-19T10:36:01.000Z",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
+      };
+    },
+    crawlStatusHistoryStore: async (snapshot) => {
+      crawlStatusSnapshots.push(snapshot);
+      return {
+        problemStartedAt: "2026-11-18T10:36:01.000Z",
+        problemLastChangedAt: "2026-11-20T10:36:01.000Z",
       };
     },
     fetchImpl: async (input, init = {}) => {
@@ -181,9 +259,11 @@ test("uses the readonly OAuth scope and maps index and search performance data",
         return Response.json({
           inspectionResult: {
             indexStatusResult: {
-              verdict: "PASS",
-              coverageState: "Submitted and indexed",
-              indexingState: "INDEXING_ALLOWED",
+              verdict: "FAIL",
+              coverageState: "Crawled - currently not indexed",
+              robotsTxtState: "DISALLOWED",
+              indexingState: "BLOCKED_BY_ROBOTS_TXT",
+              pageFetchState: "BLOCKED_ROBOTS_TXT",
               lastCrawlTime: "2026-11-19T10:36:01Z",
               googleCanonical: "https://cupcal.af-software.app/",
               userCanonical: " https://www.cupcal.af-software.app/ ",
@@ -274,17 +354,21 @@ test("uses the readonly OAuth scope and maps index and search performance data",
   assert.deepEqual(reportWithoutTrend, {
     url: validRequest.urls[0],
     indexing: {
-      verdict: "PASS",
-      coverageState: "Submitted and indexed",
-      robotsTxtState: null,
-      indexingState: "INDEXING_ALLOWED",
+      verdict: "FAIL",
+      coverageState: "Crawled - currently not indexed",
+      robotsTxtState: "DISALLOWED",
+      indexingState: "BLOCKED_BY_ROBOTS_TXT",
       lastCrawlTime: "2026-11-19T10:36:01Z",
-      pageFetchState: null,
+      pageFetchState: "BLOCKED_ROBOTS_TXT",
       googleCanonical: "https://cupcal.af-software.app/",
       userCanonical: "https://www.cupcal.af-software.app/",
       canonicalHistory: {
         firstDetectedAt: "2026-11-19T10:36:01.000Z",
         lastChangedAt: "2026-11-20T10:36:01.000Z",
+      },
+      crawlStatusHistory: {
+        problemStartedAt: "2026-11-18T10:36:01.000Z",
+        problemLastChangedAt: "2026-11-20T10:36:01.000Z",
       },
     },
     performance: {
@@ -448,6 +532,14 @@ test("uses the readonly OAuth scope and maps index and search performance data",
     url: validRequest.urls[0],
     userCanonical: "https://www.cupcal.af-software.app/",
     googleCanonical: "https://cupcal.af-software.app/",
+  }]);
+  assert.deepEqual(crawlStatusSnapshots, [{
+    url: validRequest.urls[0],
+    verdict: "FAIL",
+    coverageState: "Crawled - currently not indexed",
+    robotsTxtState: "DISALLOWED",
+    indexingState: "BLOCKED_BY_ROBOTS_TXT",
+    pageFetchState: "BLOCKED_ROBOTS_TXT",
   }]);
   assert.equal(calls.length, 10);
   assert.ok(calls.slice(1).every(({ init }) => init.headers.authorization === "Bearer mock-access-token"));

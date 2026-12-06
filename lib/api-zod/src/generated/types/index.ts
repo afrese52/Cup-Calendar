@@ -56,6 +56,7 @@ export * from './searchConsoleQueryComparisonStatus';
 export * from './searchConsoleReportItem';
 export * from './searchConsoleReportItemIndexing';
 export * from './searchConsoleReportItemIndexingCanonicalHistory';
+export * from './searchConsoleReportItemIndexingCrawlStatusHistory';
 export * from './searchConsoleReportItemPerformance';
 export * from './searchConsoleReportItemPerformanceRecommendationBasis';
 export * from './searchConsoleReportItemPerformanceRecommendationBasisStatus';
