@@ -154,3 +154,31 @@ mtime_ms = 1795906386381
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/ca149d8d-0065-460b-8a21-8f72988e9701/bcde3183-e96b-4d50-a3b1-20cf0e6fab46"
 storage_version_token = "1795906780249690"
 content_type = "text/csv"
+
+[[outputs]]
+id = "263NrPr8TArGjGXc-Pqp5"
+uri = "file://generated-artifacts/CupCal-1.0.0-7.aab"
+type = "unspecified"
+title = "CupCal Android AAB 1.0.0 (7)"
+description = "Signiertes Produktions-App-Bundle für de.cup.calendar. Paketkennung, Werbe-ID-Berechtigungen und SDK-Marker wurden geprüft; nicht an Google Play übermittelt."
+logical_id = "6faf9025-a41f-4a93-a561-64025ba814da"
+content_hash = "sha256:cdc2a85ffa1c3f6b948506b910a5fdce1307ec79e109faf0f680e68d7335334a"
+size = 82247907
+mtime_ms = 1796421115023
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/6faf9025-a41f-4a93-a561-64025ba814da/ea2bb8ac-fc66-44bf-a23b-f4710d90517f"
+storage_version_token = "1796421143829609"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zQUfNsvZdQs35XyqKYG4M"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/feature-graphic-cupcal-1024x500.jpg"
+type = "image"
+title = "CupCal Google-Play-Vorstellungsgrafik"
+description = "JPEG in exakt 1024 × 500 Pixeln und 114 KB. Mit CupCal-Farben, echtem App-Screenshot und Community-Projekt-Hinweis; bereit für den Upload in die Play Console."
+logical_id = "f88767ca-e3df-45f8-ab2e-1c304490398b"
+content_hash = "sha256:393c7de0f5f437c3af7506bcb767bcced160e58fd64cd1c941cff735941f8b95"
+size = 114146
+mtime_ms = 1796423838612
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/f88767ca-e3df-45f8-ab2e-1c304490398b/a19d2c9a-5441-44f1-9075-e1de2dbe4440"
+storage_version_token = "1796423880048722"
+content_type = "image/jpeg"
