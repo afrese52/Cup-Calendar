@@ -364,7 +364,7 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
             currentClicks: 2,
             currentImpressions: 15,
             currentCtr: 0.133,
-            currentPosition: 5.2,
+            currentPosition: null,
             comparisonClicks: null,
             comparisonImpressions: null,
             comparisonCtr: null,
@@ -384,18 +384,44 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
         ],
         devices: [
           { device: 'MOBILE', clicks: 7, impressions: 180, ctr: 0.0389, position: 6.4 },
+          { device: 'DESKTOP', clicks: 3, impressions: 50, ctr: 0.06, position: null },
+          { device: 'TABLET', clicks: 1, impressions: 20, ctr: 0.05, position: 12.4 },
         ],
-        deviceComparisons: [{
-          device: 'MOBILE',
-          currentClicks: 7,
-          currentImpressions: 180,
-          currentCtr: 0.0389,
-          currentPosition: 6.4,
-          comparisonClicks: 4,
-          comparisonImpressions: 120,
-          comparisonCtr: 0.033,
-          comparisonPosition: 7.1,
-        }],
+        deviceComparisons: [
+          {
+            device: 'MOBILE',
+            currentClicks: 7,
+            currentImpressions: 180,
+            currentCtr: 0.0389,
+            currentPosition: 6.4,
+            comparisonClicks: 4,
+            comparisonImpressions: 120,
+            comparisonCtr: 0.033,
+            comparisonPosition: 7.1,
+          },
+          {
+            device: 'DESKTOP',
+            currentClicks: 3,
+            currentImpressions: 50,
+            currentCtr: 0.06,
+            currentPosition: null,
+            comparisonClicks: 2,
+            comparisonImpressions: 35,
+            comparisonCtr: 0.057,
+            comparisonPosition: 11.2,
+          },
+          {
+            device: 'TABLET',
+            currentClicks: 1,
+            currentImpressions: 20,
+            currentCtr: 0.05,
+            currentPosition: 12.4,
+            comparisonClicks: null,
+            comparisonImpressions: null,
+            comparisonCtr: null,
+            comparisonPosition: null,
+          },
+        ],
         queries: [
           { query: 'cupcal kalender', clicks: 8, impressions: 100, ctr: 0.08, position: 4.5 },
           { query: 'fortnite cup termine', clicks: 2, impressions: 30, ctr: 0.0667, position: 7.1 },
@@ -475,19 +501,30 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(view.queryByText('DEU')).toBeNull();
   expect(await view.findByText('Vereinigte Staaten von Amerika')).toBeTruthy();
   expect(await view.findByText('ZZZ')).toBeTruthy();
+  expect(await view.findByText(
+    'Aktuell: 2 Klicks · 15 Impressionen · CTR 13.3 % · Pos. –',
+  )).toBeTruthy();
   expect(await view.findByText('Mobilgerät')).toBeTruthy();
+  expect(await view.findByText('Computer')).toBeTruthy();
+  expect(await view.findByText('Tablet')).toBeTruthy();
   expect(await view.findByText(
     'Aktuell: 9 Klicks · 280 Impressionen · CTR 3.2 % · Pos. 8.1',
   )).toBeTruthy();
   expect(await view.findByText(
     'Vergleich: 4 Klicks · 100 Impressionen · CTR 4.0 % · Pos. 9.1',
   )).toBeTruthy();
-  expect(await view.findAllByText('Vergleich: Keine Daten')).toHaveLength(2);
+  expect(await view.findAllByText('Vergleich: Keine Daten')).toHaveLength(3);
   expect(await view.findByText(
     'Aktuell: 7 Klicks · 180 Impressionen · CTR 3.9 % · Pos. 6.4',
   )).toBeTruthy();
   expect(await view.findByText(
     'Vergleich: 4 Klicks · 120 Impressionen · CTR 3.3 % · Pos. 7.1',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Aktuell: 3 Klicks · 50 Impressionen · CTR 6.0 % · Pos. –',
+  )).toBeTruthy();
+  expect(await view.findByText(
+    'Vergleich: 2 Klicks · 35 Impressionen · CTR 5.7 % · Pos. 11.2',
   )).toBeTruthy();
   expect(await view.findByText('cupcal kalender')).toBeTruthy();
   expect(await view.findByText('Aktuell: 8 Klicks · 100 Impressionen')).toBeTruthy();
