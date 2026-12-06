@@ -1170,6 +1170,11 @@ test.each(['ios', 'android'] as const)(
         accessibilityLabel: 'Noch kein Konto? Registrieren',
         accessibilityState: { disabled: true },
       });
+      if (platform === 'android') {
+        expect(finishSignIn).toBeDefined();
+        expect(view.getByTestId('auth-mode-toggle').props.accessibilityState)
+          .toMatchObject({ disabled: true });
+      }
       expect(view.getByTestId('auth-submit-button').props).toMatchObject({
         accessibilityLabel: 'Anmeldung läuft',
         accessibilityState: { disabled: true, busy: true },
@@ -1177,7 +1182,12 @@ test.each(['ios', 'android'] as const)(
 
       await act(async () => finishSignIn({ error: new Error('Invalid login credentials') }));
 
-      expect(await view.findByTestId('auth-error-message')).toBeTruthy();
+      const errorMessage = await view.findByTestId('auth-error-message');
+      if (platform === 'android') {
+        expect(errorMessage.props.children).toBe(
+          'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+        );
+      }
       await waitFor(() => {
         expect(view.getByTestId('auth-mode-toggle').props.accessibilityState.disabled).toBe(false);
         expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
