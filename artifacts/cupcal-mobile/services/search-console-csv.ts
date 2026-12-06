@@ -17,7 +17,36 @@ const CSV_HEADERS = [
   'Website-Canonical',
   'Google-Canonical',
   'Canonical-Status',
+  'Indexierungsstatus',
+  'Indexierung',
+  'Google-Abruf',
+  'Robots.txt',
+  'Letzter Crawl',
 ];
+const INSPECTION_VALUE_NOT_AVAILABLE = 'Nicht verfügbar (Google hat keinen Wert geliefert)';
+const INDEXING_STATE_LABELS: Record<string, string> = {
+  INDEXING_ALLOWED: 'Indexierung erlaubt',
+  BLOCKED_BY_META_TAG: 'Durch noindex-Meta-Angabe blockiert',
+  BLOCKED_BY_HTTP_HEADER: 'Durch noindex-HTTP-Header blockiert',
+  BLOCKED_BY_ROBOTS_TXT: 'Durch robots.txt blockiert',
+  INDEXING_STATE_UNSPECIFIED: 'Google meldet keinen Indexierungsstatus',
+};
+const PAGE_FETCH_STATE_LABELS: Record<string, string> = {
+  SUCCESSFUL: 'Abruf erfolgreich',
+  SOFT_404: 'Seite scheint nicht vorhanden zu sein (Soft-404)',
+  BLOCKED_ROBOTS_TXT: 'Durch robots.txt blockiert',
+  NOT_FOUND: 'Seite nicht gefunden',
+  ACCESS_DENIED: 'Zugriff verweigert',
+  SERVER_ERROR: 'Serverfehler beim Abruf',
+  REDIRECT_ERROR: 'Weiterleitungsfehler',
+  BLOCKED_4XX: 'Durch einen 4xx-Fehler blockiert',
+  INTERNAL_CRAWL_ERROR: 'Interner Google-Crawlfehler',
+};
+const ROBOTS_TXT_STATE_LABELS: Record<string, string> = {
+  ALLOWED: 'Abruf durch robots.txt erlaubt',
+  DISALLOWED: 'Durch robots.txt nicht erlaubt',
+  ROBOTS_TXT_STATE_UNSPECIFIED: 'Google meldet keinen Robotsstatus',
+};
 const HIDDEN_QUERIES_NOTICE =
   'Hinweis: Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Die Liste kann unvollständig sein.';
 const POSITION_IMPORT_NOTICE =
@@ -36,6 +65,29 @@ function canonicalCsvValues(item: SearchConsoleReportItem): [string, string, str
     websiteCanonical ?? 'Nicht verfügbar',
     googleCanonical ?? 'Nicht verfügbar',
     status,
+  ];
+}
+
+function formatInspectionState(value: string | null, labels: Record<string, string>) {
+  const normalizedValue = value?.trim();
+  if (!normalizedValue) return INSPECTION_VALUE_NOT_AVAILABLE;
+  return labels[normalizedValue] ?? normalizedValue
+    .toLowerCase()
+    .replaceAll('_', ' ')
+    .replace(/\b\w/g, (character) => character.toLocaleUpperCase('de-DE'));
+}
+
+function crawlCsvValues(item: SearchConsoleReportItem): [string, string, string, string, string] {
+  const coverageState = item.indexing.coverageState?.trim()
+    || item.indexing.verdict?.trim()
+    || null;
+  const lastCrawlTime = item.indexing.lastCrawlTime?.trim() || null;
+  return [
+    coverageState ?? 'Kein Indexierungsstatus verfügbar',
+    formatInspectionState(item.indexing.indexingState, INDEXING_STATE_LABELS),
+    formatInspectionState(item.indexing.pageFetchState, PAGE_FETCH_STATE_LABELS),
+    formatInspectionState(item.indexing.robotsTxtState, ROBOTS_TXT_STATE_LABELS),
+    lastCrawlTime ?? INSPECTION_VALUE_NOT_AVAILABLE,
   ];
 }
 
@@ -79,6 +131,7 @@ export function buildSearchConsoleCsv(
 
   for (const item of items) {
     const canonicalValues = canonicalCsvValues(item);
+    const crawlValues = crawlCsvValues(item);
     for (const period of reportPeriods) {
       const periodLabel = `${period.label}: ${period.startDate} bis ${period.endDate}`;
       const visibleQueries = item.queryComparisons.filter(
@@ -96,6 +149,7 @@ export function buildSearchConsoleCsv(
           null,
           null,
           ...canonicalValues,
+          ...crawlValues,
         ]));
         continue;
       }
@@ -109,6 +163,7 @@ export function buildSearchConsoleCsv(
           query[period.impressions],
           query[period.position],
           ...canonicalValues,
+          ...crawlValues,
         ]));
       }
     }
@@ -121,6 +176,7 @@ export function buildSearchConsoleCsv(
       null,
       null,
       ...canonicalValues,
+      ...crawlValues,
     ]));
     rows.push(csvRow([
       item.url,
@@ -130,6 +186,7 @@ export function buildSearchConsoleCsv(
       null,
       null,
       ...canonicalValues,
+      ...crawlValues,
     ]));
   }
 
