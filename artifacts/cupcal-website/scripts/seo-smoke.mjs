@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { chromium } from 'playwright';
 
 import { createStaticServer } from '../server/serve.js';
 import {
@@ -205,6 +207,28 @@ function assertPublishedReleaseStatus(
   }
 }
 
+function extractPlatformClaims(value, platform) {
+  const platformPattern = platform === 'android' ? /\bandroid(?:-app)?\b/i : /\bios\b/i;
+  return value
+    .replace(/(\d)\.(?=\s+[A-ZÄÖÜ])/g, '$1')
+    .split(/[.!?;]\s+/)
+    .map((clause) => clause.trim())
+    .filter((clause) => platformPattern.test(clause));
+}
+
+function assertBrowserPlatformAvailability(value, platform, available, label, onlyIfMentioned = false) {
+  const claims = extractPlatformClaims(value, platform);
+  if (onlyIfMentioned && claims.length === 0) return;
+  try {
+    assertPlatformAvailability(value, platform, available, label);
+  } catch (error) {
+    const conflictingClaim = claims.length > 0
+      ? claims.map((claim) => `„${claim}“`).join('; ')
+      : 'keine eindeutige Verfügbarkeitsaussage';
+    assert.fail(`${error.message} Abweichende Aussage auf ${label}: ${conflictingClaim}.`);
+  }
+}
+
 function extractSitemapUrls(xml) {
   return [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map((match) =>
     decodeHtml(match[1].trim()),
@@ -236,6 +260,139 @@ async function closeServer(server) {
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
+}
+
+async function assertHydratedStoreAvailability(sitemapUrls, baseUrl) {
+  let browser;
+  try {
+    let chromiumExecutable = process.env.CHROMIUM_BIN;
+    if (!chromiumExecutable) {
+      try {
+        await access('/repl/tools/bin/chromium');
+        chromiumExecutable = '/repl/tools/bin/chromium';
+      } catch {
+        // Outside Replit, use Playwright's managed Chromium installation.
+      }
+    }
+    browser = await chromium.launch({
+      headless: true,
+      timeout: 20_000,
+      args: ['--no-sandbox'],
+      ...(chromiumExecutable
+        ? { executablePath: chromiumExecutable }
+        : {}),
+    });
+    const page = await browser.newPage();
+
+    for (const sitemapUrl of sitemapUrls) {
+      const pathname = new URL(sitemapUrl).pathname;
+      const pageUrl = new URL(pathname, `${baseUrl.replace(/\/+$/, '')}/`).href;
+      let response;
+      try {
+        response = await page.goto(pageUrl, { waitUntil: 'load', timeout: 30_000 });
+      } catch (error) {
+        assert.fail(`${pathname}: Browser-Seite konnte nicht vollständig geladen werden: ${error.message}`);
+      }
+      assert.equal(response?.status(), 200, `${pathname}: Browser-Aufruf lieferte keinen HTTP-200-Status.`);
+
+      await page.locator('#root > *').first().waitFor({ state: 'attached', timeout: 10_000 })
+        .catch((error) => {
+          assert.fail(`${pathname}: React-App wurde im Browser nicht gerendert: ${error.message}`);
+        });
+      await page.waitForFunction(
+        () => document.documentElement.dataset.cupcalHydrated === 'true',
+        null,
+        { timeout: 10_000 },
+      ).catch((error) => {
+        assert.fail(`${pathname}: React-Hydrierung wurde im Browser nicht abgeschlossen: ${error.message}`);
+      });
+      await page.evaluate(() => new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      }));
+
+      const browserContent = await page.evaluate(() => {
+        const description = (selector) =>
+          document.querySelector(selector)?.getAttribute('content') ?? '';
+        const structuredDescriptions = [...document.querySelectorAll(
+          'script[type="application/ld+json"]',
+        )].flatMap((script) => {
+          const data = JSON.parse(script.textContent ?? 'null');
+          const nodes = Array.isArray(data?.['@graph']) ? data['@graph'] : [data];
+          return nodes
+            .filter((node) => typeof node?.description === 'string')
+            .map((node) => node.description);
+        });
+
+        return {
+          visibleText: document.body.innerText.replace(/\s+/g, ' ').trim(),
+          metadata: [
+            ['Seitentitel', document.title],
+            ['Meta-Beschreibung', description('meta[name="description"]')],
+            ['Open-Graph-Beschreibung', description('meta[property="og:description"]')],
+            ['Twitter-Beschreibung', description('meta[name="twitter:description"]')],
+            ...structuredDescriptions.map((value, index) => [
+              `Schema.org-Beschreibung ${index + 1}`,
+              value,
+            ]),
+          ],
+        };
+      }).catch((error) => {
+        assert.fail(`${pathname}: Browser-Metadaten konnten nach dem Laden nicht gelesen werden: ${error.message}`);
+      });
+
+      const isHomePage = pathname === '/';
+      const isCalendarAppPage = pathname === '/turnierkalender-app/';
+      const visibleLabel = `${pathname}: Browser nach Hydration, sichtbarer Text`;
+      if (isHomePage || isCalendarAppPage) {
+        for (const platform of ['android', 'ios']) {
+          assertBrowserPlatformAvailability(
+            browserContent.visibleText,
+            platform,
+            confirmedStoreLinks[platform] !== null,
+            visibleLabel,
+          );
+        }
+      } else {
+        for (const platform of ['android', 'ios']) {
+          assertBrowserPlatformAvailability(
+            browserContent.visibleText,
+            platform,
+            confirmedStoreLinks[platform] !== null,
+            visibleLabel,
+            true,
+          );
+        }
+      }
+
+      for (const [metadataLabel, value] of browserContent.metadata) {
+        const label = `${pathname}: Browser nach Hydration, ${metadataLabel}`;
+        if (isCalendarAppPage && metadataLabel === 'Meta-Beschreibung') {
+          for (const platform of ['android', 'ios']) {
+            assertBrowserPlatformAvailability(
+              value,
+              platform,
+              confirmedStoreLinks[platform] !== null,
+              label,
+            );
+          }
+          continue;
+        }
+        for (const platform of ['android', 'ios']) {
+          assertBrowserPlatformAvailability(
+            value,
+            platform,
+            confirmedStoreLinks[platform] !== null,
+            label,
+            true,
+          );
+        }
+      }
+
+      console.log(`Store-Angaben nach Browser-Hydration geprüft: ${pathname}`);
+    }
+  } finally {
+    await browser?.close();
+  }
 }
 
 async function fetchSeoResource(url, options = {}) {
@@ -915,6 +1072,7 @@ async function runSmokeTest() {
       confirmedStoreLinks: Object.values(confirmedStoreLinks),
       structuredData: structuredDataTargets,
     });
+    await assertHydratedStoreAvailability(sitemapUrls, baseUrl);
 
     const notFoundResponse = await fetchSeoResource(`${baseUrl}/__cupcal-seo-smoke-test-not-found__/`);
     assert.equal(notFoundResponse.status, 404, 'Eine unbekannte HTML-Route muss mit echtem HTTP 404 antworten.');
