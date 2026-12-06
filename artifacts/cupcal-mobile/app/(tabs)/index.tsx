@@ -168,6 +168,7 @@ export default function CalendarScreen() {
   regionSourceRef.current = regionSource;
   const regionStatusRef = useRef(regionStatus);
   regionStatusRef.current = regionStatus;
+  const locationServicesDisabled = useRef(false);
   const selectedMonthStart = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
   const selectedMonthEnd = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
   const currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -202,6 +203,7 @@ export default function CalendarScreen() {
       const result = await resolveDeviceRegion(request);
       if (!mounted.current || version !== requestVersion.current) return;
 
+      locationServicesDisabled.current = result.status === 'services-disabled';
       setLocationPermission(result.permission);
       setRegionStatus(result.status);
       if (result.status === 'ready' && result.region) {
@@ -311,7 +313,8 @@ export default function CalendarScreen() {
       if (
         returnedToForeground &&
         (regionSourceRef.current === 'automatic' ||
-          regionStatusRef.current === 'settings-required')
+          regionStatusRef.current === 'settings-required' ||
+          locationServicesDisabled.current)
       ) {
         void detectRegion('initial');
       }

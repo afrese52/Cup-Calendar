@@ -355,6 +355,22 @@ test('fragt bei ausgeschalteten Standortdiensten nicht nach Berechtigung', async
   assert.equal(calls.positionOptions, null);
 });
 
+test('ermittelt die Region nach dem erneuten Aktivieren der Standortdienste', async () => {
+  let servicesEnabled = false;
+  const { api, calls } = makeLocationApi();
+  api.hasServicesEnabledAsync = async () => servicesEnabled;
+
+  const disabledResult = await resolveDeviceRegion('initial', api);
+  servicesEnabled = true;
+  const enabledResult = await resolveDeviceRegion('initial', api);
+
+  assert.equal(disabledResult.status, 'services-disabled');
+  assert.equal(disabledResult.region, undefined);
+  assert.equal(enabledResult.status, 'ready');
+  assert.equal(enabledResult.region, 'EU');
+  assert.deepEqual(calls.positionOptions, { accuracy: 2 });
+});
+
 test('ermittelt keine Region, wenn Standortdienste während der Freigabe ausgeschaltet werden', async () => {
   const { api, calls } = makeLocationApi({
     currentPermission: permission('undetermined', true),
