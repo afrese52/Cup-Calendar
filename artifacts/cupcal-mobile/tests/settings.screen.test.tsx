@@ -5361,6 +5361,17 @@ test.each(['ios', 'android'] as const)(
 
 test('schließt der Browser-Löschdialog per Tastatur-Abbrechen ohne API-Anfrage', async () => {
   const originalPlatformOS = Platform.OS;
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const focus = jest.fn();
+  const documentMock = {
+    getElementById: jest.fn((_id: string) => ({ focus })),
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: documentMock,
+  });
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
   const mockedApi = jest.requireMock('@workspace/api-client-react') as {
     __requestAccountDeletion: jest.Mock;
@@ -5378,19 +5389,28 @@ test('schließt der Browser-Löschdialog per Tastatur-Abbrechen ohne API-Anfrage
     await act(async () => pressBrowserButtonWithKey(browserCancelButton, ' '));
 
     expect(view.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+    expect(documentMock.getElementById).toHaveBeenCalledWith('delete-account-trigger');
+    expect(focus).toHaveBeenCalledTimes(1);
     expect(mockedApi.__requestAccountDeletion).not.toHaveBeenCalled();
   } finally {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    if (previousDocument) {
+      Object.defineProperty(globalThis, 'document', previousDocument);
+    } else {
+      Reflect.deleteProperty(globalThis, 'document');
+    }
   }
 });
 
 test('schließt der Browser-Löschdialog mit Escape ohne API-Anfrage', async () => {
   const originalPlatformOS = Platform.OS;
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const focus = jest.fn();
   let handleKeyDown: ((event: unknown) => void) | undefined;
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
+      getElementById: jest.fn(() => ({ focus })),
       addEventListener: (type: string, listener: (event: unknown) => void) => {
         if (type === 'keydown') handleKeyDown = listener;
       },
@@ -5417,6 +5437,7 @@ test('schließt der Browser-Löschdialog mit Escape ohne API-Anfrage', async () 
 
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(view.queryByTestId('delete-account-confirmation-dialog')).toBeNull();
+    expect(focus).toHaveBeenCalledTimes(1);
     expect(mockedApi.__requestAccountDeletion).not.toHaveBeenCalled();
   } finally {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
