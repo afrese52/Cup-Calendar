@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import react from '@vitejs/plugin-react';
+import { chromium } from 'playwright';
+import tailwindcss from '@tailwindcss/vite';
 import { createServer } from 'vite';
 
 const websiteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let dom;
 let root;
 let vite;
+let browserVite;
+let browser;
+let browserOrigin;
 let App;
 let trackedEvents;
 let autoIntersect = true;
@@ -87,6 +93,29 @@ before(async () => {
   });
   ({ default: App } = await vite.ssrLoadModule('/src/App.tsx'));
 
+  browserVite = await createServer({
+    configFile: false,
+    appType: 'spa',
+    root: websiteRoot,
+    plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: {
+        '@': path.resolve(websiteRoot, 'src'),
+        '@assets': path.resolve(websiteRoot, '..', '..', 'attached_assets'),
+      },
+      dedupe: ['react', 'react-dom'],
+    },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      strictPort: false,
+      allowedHosts: true,
+    },
+    logLevel: 'error',
+  });
+  await browserVite.listen();
+  browserOrigin = browserVite.resolvedUrls.local[0];
+
   root = createRoot(dom.window.document.getElementById('root'));
   await act(async () => {
     root.render(createElement(App, { pathname: '/' }));
@@ -130,6 +159,8 @@ after(async () => {
   if (root) {
     await act(async () => root.unmount());
   }
+  await browser?.close();
+  await browserVite?.close();
   await vite?.close();
   dom?.window.close();
 });
@@ -741,6 +772,99 @@ test('Themenseitenbesuche ordnen Navigation und verwandte Artikel dem Ziel zu', 
         );
       }
     }
+  }
+});
+
+test('Echte Dokumentnavigation ordnet Themen-Navigation und verwandte Artikel korrekt zu', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  assert.ok(seoTopicPages.length > 1, 'Mindestens zwei Themenseiten müssen vorhanden sein');
+
+  browser = await chromium.launch({
+    headless: true,
+    ...(existsSync('/repl/tools/bin/chromium')
+      ? { executablePath: '/repl/tools/bin/chromium' }
+      : {}),
+  });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const browserErrors = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') browserErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => browserErrors.push(error.message));
+  await page.addInitScript(() => {
+    window.__cupcalDocumentToken = `${Date.now()}-${Math.random()}`;
+    window.umami = {
+      track(name, data) {
+        const key = 'cupcal:test-analytics-events';
+        const events = JSON.parse(localStorage.getItem(key) ?? '[]');
+        events.push([name, data]);
+        localStorage.setItem(key, JSON.stringify(events));
+      },
+    };
+  });
+
+  try {
+    for (const sourcePage of seoTopicPages) {
+      for (const destinationPage of seoTopicPages.filter((page) => page.slug !== sourcePage.slug)) {
+        for (const { testId, placement } of [
+          { testId: `link-topic-nav-${destinationPage.slug}`, placement: 'topic_nav' },
+          { testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' },
+        ]) {
+          const sourceResponse = await page.goto(
+            new URL(sourcePage.path, browserOrigin).href,
+            { waitUntil: 'domcontentloaded' },
+          );
+          await page.evaluate(() => localStorage.removeItem('cupcal:test-analytics-events'));
+
+          const link = page.locator(`[data-testid="${testId}"]`);
+          try {
+            await link.waitFor({ state: 'visible', timeout: 10000 });
+          } catch (error) {
+            throw new Error(
+              `Link ${testId} fehlt auf ${page.url()} (HTTP ${sourceResponse?.status()}); `
+                + `Seite: ${await page.content()}; Browserfehler: ${browserErrors.join(' | ')}`,
+              { cause: error },
+            );
+          }
+          assert.equal(await link.getAttribute('href'), destinationPage.path);
+
+          const sourceDocumentToken = await page.evaluate(() => window.__cupcalDocumentToken);
+          await Promise.all([
+            page.waitForURL(new URL(destinationPage.path, browserOrigin).href),
+            link.click(),
+          ]);
+
+          const destinationDocumentToken = await page.evaluate(() => window.__cupcalDocumentToken);
+          assert.notEqual(
+            destinationDocumentToken,
+            sourceDocumentToken,
+            'Der Klick muss ein neues Dokument laden und darf keine Routen-Simulation sein',
+          );
+          assert.equal(
+            await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.type),
+            'navigate',
+            'Der Zieleintrag muss aus einer vollständigen Dokumentnavigation stammen',
+          );
+
+          const events = await page.evaluate(
+            () => JSON.parse(localStorage.getItem('cupcal:test-analytics-events') ?? '[]'),
+          );
+          assert.deepEqual(
+            events.filter(([name]) => name === 'site_navigation_click'),
+            [['site_navigation_click', { destination: destinationPage.slug, placement }]],
+            `Der Klick auf ${testId} muss Ziel und Platzierung korrekt melden`,
+          );
+          assert.deepEqual(
+            events.filter(([name]) => name === 'topic_page_entry'),
+            [['topic_page_entry', { destination: destinationPage.slug, placement }]],
+            `Der echte Seitenwechsel zu ${destinationPage.path} muss ${placement} zuordnen`,
+          );
+        }
+      }
+    }
+  } finally {
+    await context.close();
   }
 });
 
