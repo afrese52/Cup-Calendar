@@ -324,6 +324,16 @@ export default function CalendarScreen() {
     return () => subscription?.remove?.();
   }, [detectRegion]);
 
+  useEffect(() => {
+    if (
+      Platform.OS === 'ios' &&
+      regionStatus === 'services-disabled' &&
+      regionMessage
+    ) {
+      AccessibilityInfo.announceForAccessibility(regionMessage);
+    }
+  }, [regionMessage, regionStatus]);
+
   const selectRegionManually = (region: CalendarRegionFilter) => {
     manualSelectionMade.current = true;
     requestVersion.current += 1;
@@ -686,6 +696,11 @@ export default function CalendarScreen() {
             accessibilityRole="button"
             accessibilityState={{ expanded: filterOpen }}
             accessibilityLabel={`Kalenderfilter. ${filterAccessibilityStatus}`}
+            accessibilityHint={
+              filterOpen
+                ? 'Schließt die Filteroptionen.'
+                : 'Öffnet Terminart, Spielmerkmal und manuelle Regionsauswahl.'
+            }
             testID="calendar-filter"
             onPress={() => setFilterOpen((open) => !open)}
             style={({ pressed }) => [
@@ -772,6 +787,7 @@ export default function CalendarScreen() {
               })}
               <Text
                 accessibilityRole="header"
+                accessibilityLabel="Region manuell auswählen"
                 style={[styles.filterGroupTitle, { color: colors.mutedForeground }]}
               >
                 REGION
@@ -823,8 +839,9 @@ export default function CalendarScreen() {
                 </Text>
                 {regionMessage ? (
                   <Text
-                    accessibilityLiveRegion="polite"
+                    accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
                     style={[styles.regionMessage, { color: colors.warning }]}
+                    testID="calendar-region-message"
                   >
                     {regionMessage}
                   </Text>
@@ -843,6 +860,7 @@ export default function CalendarScreen() {
                         key={region}
                         accessibilityRole="button"
                         accessibilityLabel={`Region: ${region}`}
+                        accessibilityHint="Tippen, um Termine nach dieser Region zu filtern."
                         accessibilityState={{ selected: active }}
                         testID={`calendar-filter-region-${region}`}
                         onPress={() => {

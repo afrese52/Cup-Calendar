@@ -1119,6 +1119,8 @@ test.each(['ios', 'android'] as const)(
   'zeigt bei ausgeschalteten Standortdiensten auf %s den Hinweis und speichert die manuelle Region',
   async (platform) => {
     setPlatformOS(platform);
+    const disabledLocationMessage =
+      'Die Standortdienste dieses Geräts sind ausgeschaltet. Die Region kann nicht automatisch ermittelt werden. Wähle unten eine Region manuell aus.';
     let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
     mockRegionPreference.loadCalendarRegionPreference.mockImplementation(async () =>
       savedPreference as never,
@@ -1138,15 +1140,35 @@ test.each(['ios', 'android'] as const)(
 
     const firstOpen = await render(<CalendarScreen />);
     await waitFor(() => expect(firstOpen.getByTestId('calendar-filter')).toBeTruthy());
+    expect(firstOpen.getByTestId('calendar-filter').props.accessibilityHint).toBe(
+      'Öffnet Terminart, Spielmerkmal und manuelle Regionsauswahl.',
+    );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
     await waitFor(() =>
       expect(
         firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/),
       ).toBeTruthy(),
     );
+    const locationMessage = firstOpen.getByTestId('calendar-region-message');
+    expect(locationMessage.props.accessibilityLiveRegion).toBe(
+      platform === 'android' ? 'polite' : undefined,
+    );
+    if (platform === 'ios') {
+      await waitFor(() =>
+        expect(announceForAccessibilitySpy).toHaveBeenCalledWith(disabledLocationMessage),
+      );
+    } else {
+      expect(announceForAccessibilitySpy).not.toHaveBeenCalledWith(disabledLocationMessage);
+    }
     await waitFor(() =>
       expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded)
         .toBe(true),
+    );
+    expect(firstOpen.getByText('REGION').props.accessibilityLabel).toBe(
+      'Region manuell auswählen',
+    );
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityHint).toBe(
+      'Tippen, um Termine nach dieser Region zu filtern.',
     );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
 
