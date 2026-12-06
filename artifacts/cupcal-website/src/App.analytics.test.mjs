@@ -673,6 +673,27 @@ test('Abgelaufene Einstiegszuordnungen werden nicht als Besuch gezählt', async 
   assert.equal(dom.window.sessionStorage.length, 0, 'Die abgelaufene Zuordnung muss verworfen werden');
 });
 
+test('Einstiegszuordnungen mit Zeitstempel aus der Zukunft werden verworfen', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const page = seoTopicPages[0];
+
+  dom.window.sessionStorage.clear();
+  dom.window.sessionStorage.setItem(
+    'cupcal:topic-entry-attribution',
+    JSON.stringify({
+      destination: page.slug,
+      placement: 'footer',
+      clickedAt: Date.now() + 60 * 1000,
+    }),
+  );
+  trackedEvents.length = 0;
+
+  await reloadApp(page.path);
+
+  assert.equal(trackedEvents.some(([name]) => name === 'topic_page_entry'), false);
+  assert.equal(dom.window.sessionStorage.length, 0, 'Die ungültige Zuordnung muss verworfen werden');
+});
+
 test('Blockierter Sitzungsspeicher erhält Navigation und Klickmessung', async () => {
   const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
   const page = seoTopicPages[0];
