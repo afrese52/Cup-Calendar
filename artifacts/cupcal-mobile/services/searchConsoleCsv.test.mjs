@@ -14,10 +14,21 @@ function reportItem(
   userCanonical = null,
   googleCanonical = null,
   url = "https://cupcal.af-software.app/turnierkalender-app/",
+  indexing = {},
 ) {
   return {
     url,
-    indexing: { userCanonical, googleCanonical },
+    indexing: {
+      verdict: null,
+      coverageState: null,
+      robotsTxtState: null,
+      indexingState: null,
+      lastCrawlTime: null,
+      pageFetchState: null,
+      userCanonical,
+      googleCanonical,
+      ...indexing,
+    },
     queryComparisons,
   };
 }
@@ -76,7 +87,7 @@ test("exportiert beide Zeiträume mit Position und verständlichen Hinweisen", (
 
   assert.ok(csv.startsWith("\uFEFF"));
   assert.ok(csv.includes(
-    '"Seite";"Zeitraum";"Suchbegriff";"Klicks";"Impressionen";"Position";"Website-Canonical";"Google-Canonical";"Canonical-Status"',
+    '"Seite";"Zeitraum";"Suchbegriff";"Klicks";"Impressionen";"Position";"Website-Canonical";"Google-Canonical";"Canonical-Status";"Indexierungsstatus";"Indexierung";"Google-Abruf";"Robots.txt";"Letzter Crawl"',
   ));
   assert.ok(csv.includes('"Aktuell: 2026-10-25 bis 2026-11-21";"cupcal kalender";"8";"100";"4.5"'));
   assert.ok(csv.includes('"Vergleich: 2026-09-27 bis 2026-10-24";"cupcal kalender";"3";"50";"5.5"'));
@@ -145,7 +156,7 @@ test("erhält Akzentzeichen und nichtlateinische Schrift im UTF-8-CSV", () => {
   const rows = parseGermanCsv(utf8RoundTrip);
   const queryRow = rows.find((row) => row[2] === query);
   assert.ok(queryRow, "Akzentzeichen, Japanisch, Kyrillisch und Arabisch bleiben erhalten");
-  assert.equal(queryRow.length, 9, "das Semikolon bleibt innerhalb einer CSV-Zelle");
+  assert.equal(queryRow.length, 14, "das Semikolon bleibt innerhalb einer CSV-Zelle");
 });
 
 test("hält arabische und lateinische Suchbegriffe samt Spaltenzuordnung lesbar", () => {
@@ -170,9 +181,9 @@ test("hält arabische und lateinische Suchbegriffe samt Spaltenzuordnung lesbar"
   assert.ok(utf8RoundTrip.startsWith("\uFEFF"));
   assert.ok(utf8RoundTrip.includes(`;"${query.replaceAll('"', '""')}"`));
   assert.ok(queryRow, "arabische und lateinische Zeichen bleiben in ihrer ursprünglichen Reihenfolge");
-  assert.equal(headers.length, 9);
-  assert.equal(queryRow.length, 9);
-  assert.ok(rows.every((row) => row.length === 9), "jede importierte Zeile hat neun Spalten");
+  assert.equal(headers.length, 14);
+  assert.equal(queryRow.length, 14);
+  assert.ok(rows.every((row) => row.length === 14), "jede importierte Zeile hat vierzehn Spalten");
   assert.equal(queryRow[0], pageUrl);
   assert.equal(queryRow[2], query);
   assert.equal(queryRow[3], "7");
@@ -181,6 +192,7 @@ test("hält arabische und lateinische Suchbegriffe samt Spaltenzuordnung lesbar"
   assert.equal(queryRow[6], websiteCanonical);
   assert.equal(queryRow[7], googleCanonical);
   assert.equal(queryRow[8], "Abweichend");
+  assert.equal(queryRow[9], "Kein Indexierungsstatus verfügbar");
 });
 
 test("erhält zusammengesetzte und kombinierte Akzente im CSV unverändert", () => {
@@ -215,14 +227,14 @@ test("erhält zusammengesetzte und kombinierte Akzente im CSV unverändert", () 
   const composedRow = rows.find((row) => row[2] === composedQuery);
   const decomposedRow = rows.find((row) => row[2] === decomposedQuery);
 
-  assert.equal(headers.length, 9);
+  assert.equal(headers.length, 14);
   assert.ok(composedRow, "der zusammengesetzte Suchbegriff bleibt unverändert");
   assert.ok(decomposedRow, "die getrennten Kombinationszeichen bleiben unverändert");
   assert.equal(composedRow[2], composedQuery);
   assert.equal(decomposedRow[2], decomposedQuery);
-  assert.equal(composedRow.length, 9);
-  assert.equal(decomposedRow.length, 9);
-  assert.ok(rows.every((row) => row.length === 9), "jede CSV-Zeile hat neun Spalten");
+  assert.equal(composedRow.length, 14);
+  assert.equal(decomposedRow.length, 14);
+  assert.ok(rows.every((row) => row.length === 14), "jede CSV-Zeile hat vierzehn Spalten");
 });
 
 test("hält Zeilenumbrüche im Suchbegriff innerhalb eines CSV-Feldes", () => {
@@ -255,20 +267,20 @@ test("hält Zeilenumbrüche im Suchbegriff innerhalb eines CSV-Feldes", () => {
   const followingRow = rows.find((row) => row[2] === nextQuery);
 
   assert.ok(csv.includes(`;"${query.replaceAll('"', '""')}"`));
-  assert.equal(headers.length, 9);
+  assert.equal(headers.length, 14);
   assert.equal(queryRows.length, 2, "der mehrzeilige Suchbegriff bleibt je Zeitraum ein Feld");
-  assert.ok(queryRows.every((row) => row.length === 9), "beide Zeitraumzeilen behalten neun Spalten");
+  assert.ok(queryRows.every((row) => row.length === 14), "beide Zeitraumzeilen behalten alle Spalten");
   assert.deepEqual(queryRows.map((row) => [row[3], row[4], row[5]]), [
     ["7", "41", "3.5"],
     ["2", "15", "5.2"],
   ]);
   assert.ok(followingRow, "der folgende Bericht bleibt als eigene Zeile erhalten");
-  assert.equal(followingRow.length, 9);
+  assert.equal(followingRow.length, 14);
   assert.equal(followingRow[0], "https://cupcal.af-software.app/turnierkalender-app/");
   assert.equal(followingRow[3], "4");
   assert.equal(followingRow[4], "20");
   assert.equal(followingRow[5], "6");
-  assert.ok(rows.every((row) => row.length === 9), "jede importierte Berichtszeile hat neun Spalten");
+  assert.ok(rows.every((row) => row.length === 14), "jede importierte Berichtszeile hat alle Spalten");
 });
 
 test("exportiert übereinstimmende und abweichende Canonical-Adressen", () => {
@@ -321,21 +333,27 @@ test("Tabellenimport trennt Canonicals, Sonderzeichen und lange URLs korrekt", (
   ], periods);
 
   const [headers, ...rows] = parseGermanCsv(csv);
-  assert.equal(headers.length, 9);
+  assert.equal(headers.length, 14);
   assert.deepEqual(headers.slice(6), [
     "Website-Canonical",
     "Google-Canonical",
     "Canonical-Status",
+    "Indexierungsstatus",
+    "Indexierung",
+    "Google-Abruf",
+    "Robots.txt",
+    "Letzter Crawl",
   ]);
-  assert.ok(rows.every((row) => row.length === 9), "jede importierte Zeile hat neun Spalten");
+  assert.ok(rows.every((row) => row.length === 14), "jede importierte Zeile hat alle Spalten");
 
   const queryRow = rows.find((row) => row[2] === 'Fußball für München; "Finale" – nächstes Jahr');
   assert.ok(queryRow, "Umlaute, Semikolon und Anführungszeichen bleiben lesbar");
-  assert.equal(queryRow.length, 9);
+  assert.equal(queryRow.length, 14);
   assert.equal(queryRow[0], longPageUrl);
   assert.equal(queryRow[6], matchingCanonical);
   assert.equal(queryRow[7], matchingCanonical);
   assert.equal(queryRow[8], "Übereinstimmend");
+  assert.equal(queryRow[9], "Kein Indexierungsstatus verfügbar");
 
   const canonicalRows = rows.filter((row) => row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
   assert.ok(canonicalRows.some((row) => row[6] === "https://www.cupcal.af-software.app/turniere/"
@@ -389,4 +407,47 @@ test("kennzeichnet leere Zeiträume und schützt Suchbegriffe vor Tabellenformel
   );
   assert.ok(csv.includes(`"'=HYPERLINK(""https://example.test"")"`));
   assert.ok(csv.includes("Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus."));
+});
+
+test("exportiert verständliche Crawlingstatus und kennzeichnet fehlende Werte", () => {
+  const csv = buildSearchConsoleCsv([
+    reportItem([], null, null, undefined, {
+      verdict: "PASS",
+      coverageState: "Eingereicht und indexiert",
+      indexingState: "INDEXING_ALLOWED",
+      pageFetchState: "SUCCESSFUL",
+      robotsTxtState: "ALLOWED",
+      lastCrawlTime: "2026-11-19T10:36:01Z",
+    }),
+    reportItem([], null, null, "https://cupcal.af-software.app/ohne-status/"),
+  ], periods);
+  const [headers, ...rows] = parseGermanCsv(csv);
+  const populatedRow = rows.find((row) => row[0] === "https://cupcal.af-software.app/turnierkalender-app/"
+    && row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
+  const missingRow = rows.find((row) => row[0] === "https://cupcal.af-software.app/ohne-status/"
+    && row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
+
+  assert.deepEqual(headers.slice(9), [
+    "Indexierungsstatus",
+    "Indexierung",
+    "Google-Abruf",
+    "Robots.txt",
+    "Letzter Crawl",
+  ]);
+  assert.ok(populatedRow);
+  assert.deepEqual(populatedRow.slice(9), [
+    "Eingereicht und indexiert",
+    "Indexierung erlaubt",
+    "Abruf erfolgreich",
+    "Abruf durch robots.txt erlaubt",
+    "2026-11-19T10:36:01Z",
+  ]);
+  assert.ok(missingRow);
+  assert.deepEqual(missingRow.slice(9), [
+    "Kein Indexierungsstatus verfügbar",
+    "Nicht verfügbar (Google hat keinen Wert geliefert)",
+    "Nicht verfügbar (Google hat keinen Wert geliefert)",
+    "Nicht verfügbar (Google hat keinen Wert geliefert)",
+    "Nicht verfügbar (Google hat keinen Wert geliefert)",
+  ]);
 });

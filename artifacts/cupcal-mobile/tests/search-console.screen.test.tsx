@@ -520,7 +520,10 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   const mockedFile = (jest.requireMock('expo-file-system') as { File: jest.Mock }).File;
   const fileInstance = mockedFile.mock.results.at(-1)?.value as { write: jest.Mock };
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(
-    '"Seite";"Zeitraum";"Suchbegriff";"Klicks";"Impressionen";"Position";"Website-Canonical";"Google-Canonical";"Canonical-Status"',
+    '"Seite";"Zeitraum";"Suchbegriff";"Klicks";"Impressionen";"Position";"Website-Canonical";"Google-Canonical";"Canonical-Status";"Indexierungsstatus";"Indexierung";"Google-Abruf";"Robots.txt";"Letzter Crawl"',
+  ));
+  expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(
+    '"Eingereicht und indexiert";"Indexierung erlaubt";"Abruf erfolgreich";"Abruf durch robots.txt erlaubt";"2026-11-19T10:36:01Z"',
   ));
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(
     '"https://www.cupcal.af-software.app/";"https://cupcal.af-software.app/";"Abweichend"',
