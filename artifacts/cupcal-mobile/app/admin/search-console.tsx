@@ -144,6 +144,67 @@ const PAGE_FETCH_STATE_LABELS: Record<string, string> = {
   INTERNAL_CRAWL_ERROR: 'Interner Google-Crawlfehler',
 };
 
+type PageFetchOutcome = 'successful' | 'blocked' | 'failed';
+
+const PAGE_FETCH_OUTCOME_LABELS: Record<PageFetchOutcome, string> = {
+  successful: 'Erfolgreich',
+  blocked: 'Blockiert',
+  failed: 'Fehlgeschlagen',
+};
+
+function getPageFetchOutcome(
+  pageFetchState: string | null,
+  robotsTxtState: string | null,
+): PageFetchOutcome | null {
+  if (pageFetchState === 'SUCCESSFUL') return 'successful';
+  if (
+    pageFetchState === 'BLOCKED_ROBOTS_TXT'
+    || pageFetchState === 'BLOCKED_4XX'
+    || pageFetchState === 'ACCESS_DENIED'
+    || robotsTxtState === 'DISALLOWED'
+  ) {
+    return 'blocked';
+  }
+  return pageFetchState && PAGE_FETCH_STATE_LABELS[pageFetchState] ? 'failed' : null;
+}
+
+function PageFetchStatus({
+  pageFetchState,
+  robotsTxtState,
+  colors,
+}: {
+  pageFetchState: string | null;
+  robotsTxtState: string | null;
+  colors: ReturnType<typeof useColors>;
+}) {
+  const outcome = getPageFetchOutcome(pageFetchState, robotsTxtState);
+  if (!outcome) return null;
+  const statusColor = outcome === 'successful'
+    ? colors.success
+    : outcome === 'blocked'
+      ? colors.warning
+      : colors.destructive;
+  const outcomeLabel = PAGE_FETCH_OUTCOME_LABELS[outcome];
+
+  return (
+    <View style={[styles.fetchStatus, { borderColor: statusColor }]}>
+      <Feather
+        name={outcome === 'successful' ? 'check-circle' : outcome === 'blocked' ? 'slash' : 'alert-triangle'}
+        size={13}
+        color={statusColor}
+      />
+      <Text
+        testID="search-console-fetch-status"
+        accessibilityRole="text"
+        accessibilityLabel={`Google-Abrufstatus: ${outcomeLabel}`}
+        style={[styles.fetchStatusText, { color: statusColor }]}
+      >
+        {outcomeLabel}
+      </Text>
+    </View>
+  );
+}
+
 const ROBOTS_TXT_STATE_LABELS: Record<string, string> = {
   ALLOWED: 'Abruf durch robots.txt erlaubt',
   DISALLOWED: 'Durch robots.txt nicht erlaubt',
@@ -563,6 +624,11 @@ export default function SearchConsoleScreen() {
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               Indexierung: {formatInspectionState(result.indexing.indexingState, INDEXING_STATE_LABELS)}
             </Text>
+            <PageFetchStatus
+              pageFetchState={result.indexing.pageFetchState}
+              robotsTxtState={result.indexing.robotsTxtState}
+              colors={colors}
+            />
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               Google-Abruf: {formatInspectionState(result.indexing.pageFetchState, PAGE_FETCH_STATE_LABELS)}
             </Text>
@@ -847,6 +913,8 @@ const styles = StyleSheet.create({
   notice: { borderWidth: 1, borderRadius: 14, padding: 13, fontSize: 13, lineHeight: 19, marginBottom: 14 },
   resultUrl: { fontSize: 13, fontWeight: '700', marginBottom: 18 },
   resultValue: { fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  fetchStatus: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 5, marginTop: 8 },
+  fetchStatusText: { fontSize: 11, fontWeight: '700', lineHeight: 15 },
   canonicalPanel: { borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 12 },
   canonicalLabel: { fontSize: 11, fontWeight: '700', marginTop: 3 },
   googleCanonicalLabel: { marginTop: 11 },

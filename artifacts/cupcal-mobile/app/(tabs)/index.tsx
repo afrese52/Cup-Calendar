@@ -168,6 +168,7 @@ export default function CalendarScreen() {
   regionSourceRef.current = regionSource;
   const regionStatusRef = useRef(regionStatus);
   regionStatusRef.current = regionStatus;
+  const locationServicesDisabled = useRef(false);
   const selectedMonthStart = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
   const selectedMonthEnd = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
   const currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -202,6 +203,7 @@ export default function CalendarScreen() {
       const result = await resolveDeviceRegion(request);
       if (!mounted.current || version !== requestVersion.current) return;
 
+      locationServicesDisabled.current = result.status === 'services-disabled';
       setLocationPermission(result.permission);
       setRegionStatus(result.status);
       if (result.status === 'ready' && result.region) {
@@ -310,8 +312,10 @@ export default function CalendarScreen() {
 
       if (
         returnedToForeground &&
+        !manualSelectionMade.current &&
         (regionSourceRef.current === 'automatic' ||
-          regionStatusRef.current === 'settings-required')
+          regionStatusRef.current === 'settings-required' ||
+          locationServicesDisabled.current)
       ) {
         void detectRegion('initial');
       }
@@ -319,6 +323,16 @@ export default function CalendarScreen() {
 
     return () => subscription?.remove?.();
   }, [detectRegion]);
+
+  useEffect(() => {
+    if (
+      Platform.OS === 'ios' &&
+      regionStatus === 'services-disabled' &&
+      regionMessage
+    ) {
+      AccessibilityInfo.announceForAccessibility(regionMessage);
+    }
+  }, [regionMessage, regionStatus]);
 
   const selectRegionManually = (region: CalendarRegionFilter) => {
     manualSelectionMade.current = true;
@@ -682,6 +696,11 @@ export default function CalendarScreen() {
             accessibilityRole="button"
             accessibilityState={{ expanded: filterOpen }}
             accessibilityLabel={`Kalenderfilter. ${filterAccessibilityStatus}`}
+            accessibilityHint={
+              filterOpen
+                ? 'Schließt die Filteroptionen.'
+                : 'Öffnet Terminart, Spielmerkmal und manuelle Regionsauswahl.'
+            }
             testID="calendar-filter"
             onPress={() => setFilterOpen((open) => !open)}
             style={({ pressed }) => [
@@ -768,6 +787,7 @@ export default function CalendarScreen() {
               })}
               <Text
                 accessibilityRole="header"
+                accessibilityLabel="Region manuell auswählen"
                 style={[styles.filterGroupTitle, { color: colors.mutedForeground }]}
               >
                 REGION
@@ -819,8 +839,9 @@ export default function CalendarScreen() {
                 </Text>
                 {regionMessage ? (
                   <Text
-                    accessibilityLiveRegion="polite"
+                    accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
                     style={[styles.regionMessage, { color: colors.warning }]}
+                    testID="calendar-region-message"
                   >
                     {regionMessage}
                   </Text>
@@ -839,6 +860,7 @@ export default function CalendarScreen() {
                         key={region}
                         accessibilityRole="button"
                         accessibilityLabel={`Region: ${region}`}
+                        accessibilityHint="Tippen, um Termine nach dieser Region zu filtern."
                         accessibilityState={{ selected: active }}
                         testID={`calendar-filter-region-${region}`}
                         onPress={() => {

@@ -954,6 +954,61 @@ test.each(['android', 'ios'] as const)(
   },
 );
 
+test.each(['android', 'ios'] as const)(
+  'zeigt bei nicht erreichbaren Geräteeinstellungen auf %s den Fehler und speichert die manuelle Region',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
+      status: 'settings-required',
+      permission: {
+        granted: false,
+        status: 'denied',
+        canAskAgain: false,
+        expires: 'never',
+      },
+    } as never);
+    const openSettings = jest
+      .spyOn(Linking, 'openSettings')
+      .mockRejectedValue(new Error('Settings are unavailable'));
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() =>
+        expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+      );
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+      await waitFor(() =>
+        expect(view.getByText(/Tippe auf „Einstellungen“/)).toBeTruthy(),
+      );
+
+      await fireEvent.press(view.getByTestId('calendar-region-detect'));
+
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(
+          view.getByText('Die Geräteeinstellungen konnten nicht geöffnet werden.'),
+        ).toBeTruthy(),
+      );
+
+      await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+
+      await waitFor(() => {
+        expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+          .toBe(true);
+        expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledWith({
+          region: 'NAE',
+          source: 'manual',
+        });
+      });
+      expect(
+        view.queryByText('Die Geräteeinstellungen konnten nicht geöffnet werden.'),
+      ).toBeNull();
+    } finally {
+      openSettings.mockRestore();
+    }
+  },
+);
+
 test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', async () => {
   mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
     region: 'EU',
@@ -985,6 +1040,63 @@ test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', a
   }
 });
 
+test.each(['android', 'ios'] as const)(
+  'nimmt die automatische Regionssuche nach aktivierten Standortdiensten auf %s wieder auf',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion
+      .mockResolvedValueOnce({
+        status: 'services-disabled',
+        permission: {
+          granted: false,
+          status: 'undetermined',
+          canAskAgain: true,
+          expires: 'never',
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        status: 'ready',
+        region: 'EU',
+        permission: {
+          granted: true,
+          status: 'granted',
+          canAskAgain: true,
+          expires: 'never',
+        },
+      } as never);
+    let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      (eventName, listener) => {
+        if (eventName === 'change') notifyAppStateChange = listener;
+        return { remove: jest.fn() };
+      },
+    );
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        notifyAppStateChange?.('background');
+        notifyAppStateChange?.('active');
+      });
+
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2));
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+
+      expect(view.getByText('Automatisch ermittelt · EU')).toBeTruthy();
+      expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
+        .toBe(true);
+      expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenCalledWith({
+        region: 'EU',
+        source: 'automatic',
+      });
+    } finally {
+      addAppStateListener.mockRestore();
+    }
+  },
+);
+
 test('lässt die Regionsauswahl bei fehlender Standortfreigabe manuell nutzbar', async () => {
   mockContext.current.events = [
     { ...event, id: 'event-eu', title: 'EU-Turnier', region: 'EU' },
@@ -1007,6 +1119,8 @@ test.each(['ios', 'android'] as const)(
   'zeigt bei ausgeschalteten Standortdiensten auf %s den Hinweis und speichert die manuelle Region',
   async (platform) => {
     setPlatformOS(platform);
+    const disabledLocationMessage =
+      'Die Standortdienste dieses Geräts sind ausgeschaltet. Die Region kann nicht automatisch ermittelt werden. Wähle unten eine Region manuell aus.';
     let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
     mockRegionPreference.loadCalendarRegionPreference.mockImplementation(async () =>
       savedPreference as never,
@@ -1026,15 +1140,35 @@ test.each(['ios', 'android'] as const)(
 
     const firstOpen = await render(<CalendarScreen />);
     await waitFor(() => expect(firstOpen.getByTestId('calendar-filter')).toBeTruthy());
+    expect(firstOpen.getByTestId('calendar-filter').props.accessibilityHint).toBe(
+      'Öffnet Terminart, Spielmerkmal und manuelle Regionsauswahl.',
+    );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
     await waitFor(() =>
       expect(
         firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/),
       ).toBeTruthy(),
     );
+    const locationMessage = firstOpen.getByTestId('calendar-region-message');
+    expect(locationMessage.props.accessibilityLiveRegion).toBe(
+      platform === 'android' ? 'polite' : undefined,
+    );
+    if (platform === 'ios') {
+      await waitFor(() =>
+        expect(announceForAccessibilitySpy).toHaveBeenCalledWith(disabledLocationMessage),
+      );
+    } else {
+      expect(announceForAccessibilitySpy).not.toHaveBeenCalledWith(disabledLocationMessage);
+    }
     await waitFor(() =>
       expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded)
         .toBe(true),
+    );
+    expect(firstOpen.getByText('REGION').props.accessibilityLabel).toBe(
+      'Region manuell auswählen',
+    );
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityHint).toBe(
+      'Tippen, um Termine nach dieser Region zu filtern.',
     );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
 
@@ -1044,6 +1178,55 @@ test.each(['ios', 'android'] as const)(
         .toBe(true);
     });
     firstOpen.unmount();
+  },
+);
+
+test.each(['android', 'ios'] as const)(
+  'behält eine manuelle Region nach aktivierten Standortdiensten auf %s bei',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockDeviceRegion.resolveDeviceRegion.mockResolvedValue({
+      status: 'services-disabled',
+      permission: {
+        granted: true,
+        status: 'granted',
+        canAskAgain: true,
+        expires: 'never',
+      },
+    } as never);
+    let notifyAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      (eventName, listener) => {
+        if (eventName === 'change') notifyAppStateChange = listener;
+        return { remove: jest.fn() };
+      },
+    );
+
+    try {
+      const view = await render(<CalendarScreen />);
+      await waitFor(() => expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1));
+      await fireEvent.press(view.getByTestId('calendar-filter'));
+      await waitFor(() =>
+        expect(view.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/)).toBeTruthy(),
+      );
+      await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+
+      await act(async () => {
+        notifyAppStateChange?.('background');
+        notifyAppStateChange?.('active');
+      });
+
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
+      expect(view.getByText('Manuell ausgewählt · NAE')).toBeTruthy();
+      expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+        .toBe(true);
+      expect(mockRegionPreference.saveCalendarRegionPreference).toHaveBeenLastCalledWith({
+        region: 'NAE',
+        source: 'manual',
+      });
+    } finally {
+      addAppStateListener.mockRestore();
+    }
   },
 );
 

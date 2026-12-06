@@ -5011,6 +5011,7 @@ test('verwirft eine verspätete Abmeldeantwort nach einem externen Sitzungswechs
 
   const nextSession = {
     ...testSession,
+    access_token: 'second-account-token',
     user: { id: 'second-user', email: 'second@example.invalid' },
   };
   await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', nextSession));
@@ -5025,6 +5026,44 @@ test('verwirft eine verspätete Abmeldeantwort nach einem externen Sitzungswechs
     .toBe('Angemeldet. second@example.invalid');
   expect(view.getByText('second@example.invalid')).toBeTruthy();
   expect(view.queryByTestId('auth-success-message')).toBeNull();
+});
+
+test('verwirft einen verspäteten Abmeldefehler nach einer externen Anmeldung', async () => {
+  const nextSession = {
+    ...testSession,
+    access_token: 'second-account-token',
+    user: { id: 'second-user', email: 'second@example.invalid' },
+  };
+  auth.getSession
+    .mockResolvedValueOnce({ data: { session: testSession }, error: null })
+    .mockResolvedValue({ data: { session: nextSession }, error: null });
+  let finishSignOut!: (result: { error: Error | null }) => void;
+  auth.signOut.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSignOut = resolve;
+    }),
+  );
+  const view = await render(<SettingsScreen />);
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('sign-out-button'));
+  await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', nextSession));
+
+  expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+    .toBe('Angemeldet. second@example.invalid');
+  expect(view.getByText('second@example.invalid')).toBeTruthy();
+
+  await act(async () => finishSignOut({ error: new Error('Globale Abmeldung fehlgeschlagen') }));
+
+  expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+    .toBe('Angemeldet. second@example.invalid');
+  expect(view.getByText('second@example.invalid')).toBeTruthy();
+  expect(view.queryByText('test@example.invalid')).toBeNull();
+  expect(view.queryByTestId('auth-error-message')).toBeNull();
+  expect(view.queryByText(
+    'Die Sitzung hat sich während der Abmeldung geändert oder konnte nicht geprüft werden. Bitte prüfe den aktuellen Kontostatus; eine neue Sitzung wurde nicht abgemeldet.',
+  )).toBeNull();
+  expect(auth.signOut).toHaveBeenCalledTimes(1);
 });
 
 test.each(['ios', 'android'] as const)(

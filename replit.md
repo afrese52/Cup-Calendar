@@ -57,6 +57,13 @@ Inoffizielle Android-first Begleit-App für Fortnite-Wettbewerbe mit Kalender, F
 - Offene oder blockierte Tasks nicht fälschlich als abgeschlossen markieren und erforderliche Prüfungen oder Freigaben nicht umgehen.
 - Echte Android- und iOS-Gerätetests erst nach dem Go Live durchführen. Bis dahin automatisierte oder simulierte Prüfungen verwenden; die spätere Geräteprüfung ohne erneute Rückfrage über zugewiesene Tasks fortsetzen.
 
+## Android- und iOS-Tasks bis zum Android-Go-Live
+
+- iOS-Arbeiten werden bis zum Android-App-Go-Live zurückgestellt. iOS-Tasks werden geschlossen und als separate vorgeschlagene Tasks für die Zeit nach dem Android-Go-Live neu angelegt; sie dürfen nicht vorgezogen als erledigt oder erfolgreich markiert werden.
+- Bei Tasks für Android und iOS wird der Android-Anteil umgesetzt. Der iOS-Anteil wird separat zurückgestellt und als vorgeschlagener Task für nach dem Android-Go-Live angelegt.
+- Vorgeschlagene iOS-Tasks sollen Aufgabennummern ab 10000 erhalten.
+- Task-IDs werden von Replit vergeben und können nicht manuell gewählt werden. Wenn die Plattform keine Nummer ab 10000 zuweisen kann, darf keine Nummer vorgetäuscht werden; die Einschränkung und der offene Taskstatus müssen klar gemeldet werden.
+
 ## Gotchas
 
 _Populate as you build — sharp edges, "always run X before Y" rules._
