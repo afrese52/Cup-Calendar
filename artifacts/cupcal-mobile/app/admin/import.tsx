@@ -59,6 +59,11 @@ function formatImportCount(count: number) {
 function getEmptyImportExplanation(preview: MhtImportPreview) {
   if (preview.importableCount > 0 || preview.cardCount === 0) return null;
 
+  if (preview.startDate && preview.endDate && preview.events.length === 0) {
+    const validCount = Math.max(0, preview.cardCount - preview.invalidCount);
+    return `Im gewählten Zeitraum wurden keine Termine gefunden. Die Datei enthält ${formatImportCount(validCount)} gültige Termine. Prüfe den Zeitraum und aktualisiere die Vorschau.`;
+  }
+
   if (preview.upcomingCount === 0 && preview.outOfRangeCount > 0) {
     return `Es gibt ${formatImportCount(preview.outOfRangeCount)} zukünftige Termine, aber sie liegen außerhalb des gewählten Zeitraums. Passe den Zeitraum an und aktualisiere die Vorschau.`;
   }
@@ -75,14 +80,14 @@ function getEmptyImportExplanation(preview: MhtImportPreview) {
   }
 
   if (preview.warningCount > 0) {
-    return `Es gibt ${formatImportCount(preview.warningCount)} zukünftige Termine, aber ihre Zuordnung ist unklar. Prüfe die Warnungen und korrigiere die Datei.`;
+    return `Bei ${formatImportCount(preview.warningCount)} Terminen im gewählten Zeitraum ist die Zuordnung unklar. Prüfe die Warnungen und korrigiere die Datei.`;
   }
 
   if (preview.invalidCount > 0) {
     return `${formatImportCount(preview.invalidCount)} ICS-Einträge konnten nicht gelesen werden. Prüfe die Fehlerdetails unter der Vorschau.`;
   }
 
-  return 'Im ausgewählten Zeitraum gibt es keine eindeutig zugeordneten zukünftigen Termine zum Importieren.';
+  return 'Im gewählten Zeitraum gibt es keine importierbaren Termine. Prüfe Zeitraum, Warnungen und Vorschau.';
 }
 
 function createImportAttemptId() {
@@ -514,7 +519,7 @@ export default function AdminImportScreen() {
       });
       setPreview(currentPreview);
       if (currentPreview.importableCount === 0) {
-        setError('Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren.');
+        setError('Im gewählten Zeitraum gibt es keine importierbaren Termine. Prüfe Zeitraum, Warnungen und Vorschau.');
         return;
       }
       if (currentPreview.isSnapshotStale && !staleSnapshotWasConfirmed) {
@@ -583,7 +588,7 @@ export default function AdminImportScreen() {
       });
       setPreview(currentPreview);
       if (currentPreview.importableCount === 0) {
-        setError('Es gibt keine eindeutig zugeordneten zukünftigen Termine zum Importieren.');
+        setError('Im gewählten Zeitraum gibt es keine importierbaren Termine. Prüfe Zeitraum, Warnungen und Vorschau.');
         return;
       }
       setStartDateText(formatDateInput(currentPreview.startDate));
@@ -599,11 +604,15 @@ export default function AdminImportScreen() {
   const busy = previewMutation.isPending || importMutation.isPending;
   const isCheckingAccess = isCheckingSession || (Boolean(accessToken) && accessQuery.isLoading);
   const { range: selectedDateRange, error: dateRangeError } = dateRangeFromInputs(startDateText, endDateText);
+  const hasEmptyDateInputs = !startDateText.trim() && !endDateText.trim();
   const previewIsCurrent = Boolean(
     preview
-    && selectedDateRange
-    && preview.startDate === selectedDateRange.startDate
-    && preview.endDate === selectedDateRange.endDate,
+    && (
+      (selectedDateRange
+        && preview.startDate === selectedDateRange.startDate
+        && preview.endDate === selectedDateRange.endDate)
+      || (hasEmptyDateInputs && !preview.startDate && !preview.endDate)
+    ),
   );
   const changedPreviewEvents = preview?.events.filter(hasPreviewChanges) ?? [];
   const visiblePreviewEvents = preview
@@ -857,12 +866,12 @@ export default function AdminImportScreen() {
                       : 'bitte Start- und Enddatum eingeben'}
                   </Text>
                   <View style={styles.stats}>
-                    <Stat value={preview.importableCount} label="importierbar" color={colors.primary} />
-                    <Stat value={preview.newCount} label="neu" color={colors.success} />
-                    <Stat value={preview.updateCount} label="aktualisiert" color={colors.categoryLeague} />
-                    <Stat value={preview.warningCount} label="Warnungen" color={colors.warning} />
+                    <Stat value={previewIsCurrent ? preview.importableCount : null} label="importierbar" color={colors.primary} />
+                    <Stat value={previewIsCurrent ? preview.newCount : null} label="neu" color={colors.success} />
+                    <Stat value={previewIsCurrent ? preview.updateCount : null} label="aktualisiert" color={colors.categoryLeague} />
+                    <Stat value={previewIsCurrent ? preview.warningCount : null} label="Warnungen" color={colors.warning} />
                   </View>
-                  {getEmptyImportExplanation(preview) ? (
+                  {previewIsCurrent && getEmptyImportExplanation(preview) ? (
                     <View
                       accessibilityRole="alert"
                       testID="empty-import-explanation"
@@ -875,7 +884,7 @@ export default function AdminImportScreen() {
                     </View>
                   ) : null}
                   <Text style={[styles.detailCopy, { color: colors.mutedForeground }]}>
-                    Vergangene Termine und Termine mit nicht auflösbaren Zuordnungen werden nicht gespeichert. Automatisch gesetzte Standardwerte sind in der Terminliste markiert und werden mit importiert.
+                    Importierbare Termine im gewählten Zeitraum werden gespeichert, auch wenn sie bereits vergangen sind. Termine mit Zuordnungswarnungen oder außerhalb der Spanne bleiben unverändert. Automatisch gesetzte Standardwerte sind markiert.
                   </Text>
                   {preview.sourceUrl ? (
                     <Text numberOfLines={2} style={[styles.sourceCopy, { color: colors.mutedForeground }]}>{preview.sourceUrl}</Text>
@@ -1342,11 +1351,11 @@ export default function AdminImportScreen() {
   );
 }
 
-function Stat({ value, label, color }: { value: number; label: string; color: string }) {
+function Stat({ value, label, color }: { value: number | null; label: string; color: string }) {
   const colors = useColors();
   return (
     <View style={[styles.stat, { backgroundColor: colors.secondary }]}>
-      <Text style={[styles.statValue, { color }]}>{value}</Text>
+      <Text style={[styles.statValue, { color }]}>{value === null ? '—' : value}</Text>
       <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{label}</Text>
     </View>
   );

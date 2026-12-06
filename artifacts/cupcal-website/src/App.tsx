@@ -61,6 +61,10 @@ function App({ pathname }: AppProps = {}) {
   const legalPage = [...legalPages, deletionConfirmationPage].find((page) => page.path === currentPath);
 
   useEffect(() => {
+    document.documentElement.dataset.cupcalHydrated = 'true';
+  }, []);
+
+  useEffect(() => {
     if (topicPage) trackTopicPageEntry(topicPage.slug);
   }, [topicPage?.slug]);
 
