@@ -63,6 +63,7 @@ jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-file-system', () => {
   const files = new Map<string, { content: string; lastModified: number }>();
   const fileInstances = new Map<string, object>();
+  let writeError: Error | null = null;
   const File = jest.fn().mockImplementation((_directory, filename) => {
     const uri = `file:///cache/${String(filename)}`;
     const file = {
@@ -75,6 +76,7 @@ jest.mock('expo-file-system', () => {
         files.set(uri, { content: '', lastModified: Date.now() });
       }),
       write: jest.fn((contents: string) => {
+        if (writeError) throw writeError;
         const existingFile = files.get(uri);
         if (existingFile) {
           files.set(uri, { content: contents, lastModified: Date.now() });
@@ -102,6 +104,10 @@ jest.mock('expo-file-system', () => {
     resetFiles: () => {
       files.clear();
       fileInstances.clear();
+      writeError = null;
+    },
+    setWriteError: (error: Error | null) => {
+      writeError = error;
     },
     setLastModified: (uri: string, timestamp: number) => {
       const existingFile = files.get(uri);
@@ -687,6 +693,36 @@ test.each(['ios', 'android'] as const)(
       await fireEvent.press(exportButton);
 
       await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+      await waitFor(() => {
+        expect(exportButton.props.accessibilityState.disabled).toBe(false);
+      });
+    } finally {
+      alertSpy.mockRestore();
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'zeigt bei einem Schreibfehler auf %s den Exportfehler und öffnet keinen Teilen-Dialog',
+  async (platform) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    const mockFileModule = jest.requireMock('expo-file-system') as {
+      File: jest.Mock & { setWriteError: (error: Error | null) => void };
+    };
+    mockFileModule.File.setWriteError(new Error('Speicher nicht verfügbar'));
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    try {
+      const { view } = await renderShareableNativeReport();
+      const exportButton = view.getByLabelText('Suchbericht als CSV exportieren');
+
+      await fireEvent.press(exportButton);
+
+      await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(
+        'Export fehlgeschlagen',
+        'Der Export wurde nicht abgeschlossen. Bitte versuche es erneut oder wähle eine andere Teilen-App.',
+      ));
+      expect(Sharing.shareAsync).not.toHaveBeenCalled();
       await waitFor(() => {
         expect(exportButton.props.accessibilityState.disabled).toBe(false);
       });
