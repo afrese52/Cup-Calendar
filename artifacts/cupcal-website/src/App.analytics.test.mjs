@@ -750,11 +750,15 @@ test('Themenseitenbesuche ordnen Navigation und verwandte Artikel dem Ziel zu', 
   assert.ok(seoTopicPages.length > 1, 'Mindestens zwei Themenseiten müssen vorhanden sein');
 
   for (const sourcePage of seoTopicPages) {
-    for (const destinationPage of seoTopicPages.filter((page) => page.slug !== sourcePage.slug)) {
-      for (const { testId, placement } of [
+    for (const destinationPage of seoTopicPages) {
+      const linkCases = [
         { testId: `link-topic-nav-${destinationPage.slug}`, placement: 'topic_nav' },
-        { testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' },
-      ]) {
+      ];
+      if (destinationPage.slug !== sourcePage.slug) {
+        linkCases.push({ testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' });
+      }
+
+      for (const { testId, placement } of linkCases) {
         dom.window.sessionStorage.clear();
         trackedEvents.length = 0;
         await renderApp(sourcePage.path);
@@ -763,13 +767,39 @@ test('Themenseitenbesuche ordnen Navigation und verwandte Artikel dem Ziel zu', 
         assert.ok(link, `Der Einstieg ${placement} muss auf ${sourcePage.path} vorhanden sein`);
         link.addEventListener('click', (event) => event.preventDefault(), { once: true });
         await act(async () => link.click());
-        await renderApp(destinationPage.path, false);
+
+        const storedAttribution = JSON.parse(
+          dom.window.sessionStorage.getItem('cupcal:topic-entry-attribution'),
+        );
+        assert.deepEqual(
+          {
+            destination: storedAttribution?.destination,
+            placement: storedAttribution?.placement,
+          },
+          { destination: destinationPage.slug, placement },
+          `Der Klick auf ${testId} muss Ziel und Platzierung für den nächsten Aufruf speichern`,
+        );
+        assert.equal(typeof storedAttribution?.clickedAt, 'number');
+        if (sourcePage.slug === destinationPage.slug) {
+          await reloadApp(destinationPage.path);
+        } else {
+          await renderApp(destinationPage.path, false);
+        }
 
         assert.deepEqual(
           trackedEvents.filter(([name]) => name === 'topic_page_entry'),
           [['topic_page_entry', { destination: destinationPage.slug, placement }]],
           `Der Besuch auf ${destinationPage.path} muss dem Einstieg ${placement} zugeordnet werden`,
         );
+        assert.equal(dom.window.sessionStorage.length, 0, 'Die Einstiegszuordnung darf nur einmal zählen');
+        if (sourcePage.slug === destinationPage.slug) {
+          await reloadApp(destinationPage.path);
+          assert.equal(
+            trackedEvents.filter(([name]) => name === 'topic_page_entry').length,
+            1,
+            'Ein weiterer Aufruf derselben Themenseite darf keinen zweiten Einstieg erzeugen',
+          );
+        }
       }
     }
   }
@@ -806,11 +836,15 @@ test('Echte Dokumentnavigation ordnet Themen-Navigation und verwandte Artikel ko
 
   try {
     for (const sourcePage of seoTopicPages) {
-      for (const destinationPage of seoTopicPages.filter((page) => page.slug !== sourcePage.slug)) {
-        for (const { testId, placement } of [
+      for (const destinationPage of seoTopicPages) {
+        const linkCases = [
           { testId: `link-topic-nav-${destinationPage.slug}`, placement: 'topic_nav' },
-          { testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' },
-        ]) {
+        ];
+        if (destinationPage.slug !== sourcePage.slug) {
+          linkCases.push({ testId: `link-related-${destinationPage.slug}`, placement: 'related_topic' });
+        }
+
+        for (const { testId, placement } of linkCases) {
           const sourceResponse = await page.goto(
             new URL(sourcePage.path, browserOrigin).href,
             { waitUntil: 'domcontentloaded' },
@@ -830,16 +864,23 @@ test('Echte Dokumentnavigation ordnet Themen-Navigation und verwandte Artikel ko
           assert.equal(await link.getAttribute('href'), destinationPage.path);
 
           const sourceDocumentToken = await page.evaluate(() => window.__cupcalDocumentToken);
-          await Promise.all([
-            page.waitForURL(new URL(destinationPage.path, browserOrigin).href),
-            link.click(),
-          ]);
+          if (sourcePage.slug === destinationPage.slug) {
+            await Promise.all([
+              page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+              link.click(),
+            ]);
+          } else {
+            await Promise.all([
+              page.waitForURL(new URL(destinationPage.path, browserOrigin).href),
+              link.click(),
+            ]);
+          }
 
           const destinationDocumentToken = await page.evaluate(() => window.__cupcalDocumentToken);
           assert.notEqual(
             destinationDocumentToken,
             sourceDocumentToken,
-            'Der Klick muss ein neues Dokument laden und darf keine Routen-Simulation sein',
+            'Der Link muss ein neues Dokument laden und darf keine Routen-Simulation sein',
           );
           assert.equal(
             await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.type),
