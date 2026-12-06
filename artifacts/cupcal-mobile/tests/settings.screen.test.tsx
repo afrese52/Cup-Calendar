@@ -2179,6 +2179,59 @@ test('zeigt einen Registrierungsfehler sichtbar an', async () => {
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1));
 });
 
+test('meldet unter TalkBack einen verzögerten Registrierungsfehler statt einer Bestätigung', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  let rejectSignUp!: (error: Error) => void;
+  auth.signUp.mockImplementation(
+    () => new Promise((_resolve, reject) => { rejectSignUp = reject; }),
+  );
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    announceForAccessibility.mockClear();
+    sendAccessibilityFocus.mockClear();
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    await waitFor(() => expect(rejectSignUp).toBeDefined());
+
+    const pendingNotice = view.getByTestId('registration-request-recipient');
+    expect(pendingNotice.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLiveRegion: 'polite',
+    });
+    expect(pendingNotice.props.children).toEqual([
+      'Die Registrierung wird für ',
+      'test@example.invalid',
+      ' angefordert.',
+    ]);
+
+    await act(async () => rejectSignUp(new Error('weak password')));
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'alert',
+      accessibilityLiveRegion: 'assertive',
+    });
+    expect(errorMessage.props.children).toBe(
+      'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.',
+    );
+    expect(errorMessage.props.children).not.toContain('test@example.invalid');
+    expect(view.queryByTestId('registration-request-recipient')).toBeNull();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+    expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('bewahrt bei Registrierungsfehler die E-Mail-Leerzeichen und sendet beim Versuch die bereinigte Adresse', async () => {
   auth.signUp
     .mockResolvedValueOnce({
