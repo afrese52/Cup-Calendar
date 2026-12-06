@@ -694,6 +694,39 @@ test('Einstiegszuordnungen mit Zeitstempel aus der Zukunft werden verworfen', as
   assert.equal(dom.window.sessionStorage.length, 0, 'Die ungültige Zuordnung muss verworfen werden');
 });
 
+test('Beschädigte und unvollständige Einstiegsdaten beeinträchtigen keine Themenseite', async () => {
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const page = seoTopicPages[0];
+  const invalidAttributions = [
+    '{ungültiges JSON',
+    JSON.stringify({ destination: page.slug, clickedAt: Date.now() }),
+    JSON.stringify({ destination: page.slug, placement: '  ', clickedAt: Date.now() }),
+  ];
+
+  for (const attribution of invalidAttributions) {
+    dom.window.sessionStorage.clear();
+    dom.window.sessionStorage.setItem('cupcal:topic-entry-attribution', attribution);
+    trackedEvents.length = 0;
+
+    await reloadApp(page.path);
+
+    assert.equal(
+      trackedEvents.some(([name]) => name === 'topic_page_entry'),
+      false,
+      'Beschädigte Einstiegsdaten dürfen keinen Themenseitenbesuch zuordnen',
+    );
+    assert.deepEqual(
+      trackedEvents.filter(([name]) => name === 'content_section_view'),
+      [
+        ['content_section_view', { section: 'topic_article', page: page.path }],
+        ['content_section_view', { section: 'related_topics', page: page.path }],
+      ],
+      'Die normale Erfassung sichtbarer Seitenbereiche muss aktiv bleiben',
+    );
+    assert.equal(dom.window.sessionStorage.length, 0, 'Ungültige Einstiegsdaten müssen verworfen werden');
+  }
+});
+
 test('Blockierter Sitzungsspeicher erhält Navigation und Klickmessung', async () => {
   const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
   const page = seoTopicPages[0];

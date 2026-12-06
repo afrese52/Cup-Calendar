@@ -75,7 +75,9 @@ export function trackTopicPageEntry(destination: string): void {
       || !('clickedAt' in parsed)
       || parsed.destination !== destination
       || typeof parsed.placement !== 'string'
+      || parsed.placement.trim().length === 0
       || typeof parsed.clickedAt !== 'number'
+      || !Number.isFinite(parsed.clickedAt)
       || Date.now() - parsed.clickedAt > TOPIC_ENTRY_ATTRIBUTION_MAX_AGE_MS
       || parsed.clickedAt > Date.now()
     ) {
