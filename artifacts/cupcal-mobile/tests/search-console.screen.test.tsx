@@ -938,8 +938,9 @@ test('zeigt den letzten Canonical-Prüferfolg und einen aktuellen Fehler im Admi
   expect(view.getByText(/Letzter erfolgreicher Lauf:/)).toBeTruthy();
 });
 
-test('ordnet Suchbegriff und aktuelle sowie verglichene Kennzahlen für Screenreader zu', async () => {
-  const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
+test('zeigt gemischte arabisch-lateinische Suchbegriffe auf Android unverändert und ohne Abschneiden', async () => {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const query = 'بطولة Fortnite 2026; "https://cupcal.af-software.app/turnierkalender-app/?q=global", التسجيل!';
   const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;
   const rowAccessibilityLabel =
     `${accessibilityLabel}. Seite: \u2068https://cupcal.af-software.app/turnierkalender-app/\u2069. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: 3 Klicks · 12 Impressionen. In beiden Zeiträumen`;
@@ -1008,6 +1009,9 @@ test('ordnet Suchbegriff und aktuelle sowie verglichene Kennzahlen für Screenre
   );
   const queryNode = view.getByText(query);
   expect(queryNode.props.accessible).toBe(false);
+  expect(queryNode.props.children).toBe(query);
+  expect(queryNode.props.numberOfLines).toBeUndefined();
+  expect(queryNode.props.ellipsizeMode).toBeUndefined();
   expect(view.getByText('Aktuell: 7 Klicks · 41 Impressionen').props.accessible).toBe(false);
   expect(view.getByText('Vergleich: 3 Klicks · 12 Impressionen').props.accessible).toBe(false);
   expect(queryNode.props.style).toEqual(expect.arrayContaining([
