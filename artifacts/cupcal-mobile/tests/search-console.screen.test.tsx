@@ -98,7 +98,9 @@ jest.mock('expo-file-system', () => {
     return file;
   });
   const Directory = jest.fn().mockImplementation(() => ({
-    list: () => [...fileInstances.values()],
+    list: () => [...fileInstances.values()].filter(
+      (file: { exists?: boolean }) => file.exists,
+    ),
   }));
   Object.assign(File, {
     resetFiles: () => {
@@ -1129,6 +1131,149 @@ test('bereinigt nur abgelaufene CSV-Berichte nach erfolgreichem Teilen', async (
   expect(recentFile.exists).toBe(true);
   expect(unrelatedFile.exists).toBe(true);
   expect(currentFile?.exists).toBe(true);
+});
+
+test('begrenzt gespeicherte Suchberichte auf 20 und behält den aktuellen Export', async () => {
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      setLastModified: (uri: string, timestamp: number) => void;
+      mock: { results: Array<{ value: { uri: string; exists: boolean } }> };
+    };
+    Directory: jest.Mock;
+  };
+  const existingFiles = Array.from({ length: 24 }, (_, index) => {
+    const file = new mockFileModule.File({}, `cupcal-suchbegriffe-alt-${index}.csv`) as {
+      uri: string;
+      create: () => void;
+      exists: boolean;
+    };
+    file.create();
+    mockFileModule.File.setLastModified(file.uri, Date.now() - (24 - index) * 1_000);
+    return file;
+  });
+
+  const result = await shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  });
+
+  const fileResults = mockFileModule.File.mock.results as unknown as
+    Array<{ value: { uri: string; exists: boolean } }>;
+  const currentFile = fileResults.find(
+    ({ value }) => value.uri === result.uri,
+  )?.value;
+  const cachedReports = (new mockFileModule.Directory({}) as unknown as {
+    list: () => Array<{ name: string }>;
+  }).list()
+    .filter((file) => file.name.startsWith('cupcal-suchbegriffe-'));
+
+  expect(currentFile?.exists).toBe(true);
+  expect(cachedReports).toHaveLength(20);
+  expect(existingFiles.slice(0, 5).every((file) => !file.exists)).toBe(true);
+  expect(existingFiles.slice(5).every((file) => file.exists)).toBe(true);
+});
+
+test('schützt parallele Freigaben und erreicht danach wieder das Speicherlimit', async () => {
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      setLastModified: (uri: string, timestamp: number) => void;
+      mock: { results: Array<{ value: { uri: string; name: string; exists: boolean } }> };
+    };
+    Directory: jest.Mock;
+  };
+  for (let index = 0; index < 20; index += 1) {
+    const file = new mockFileModule.File({}, `cupcal-suchbegriffe-parallel-${index}.csv`) as {
+      uri: string;
+      create: () => void;
+    };
+    file.create();
+    mockFileModule.File.setLastModified(file.uri, Date.now() - (20 - index) * 1_000);
+  }
+
+  const pendingShares: Array<() => void> = [];
+  jest.mocked(Sharing.shareAsync)
+    .mockImplementationOnce(() => new Promise<void>((resolve) => pendingShares.push(resolve)))
+    .mockImplementationOnce(() => new Promise<void>((resolve) => pendingShares.push(resolve)));
+
+  const firstExport = shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  });
+  const secondExport = shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  });
+
+  try {
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+    const exports = (mockFileModule.File.mock.results as unknown as
+      Array<{ value: { uri: string; name: string; exists: boolean } }>)
+      .slice(-2)
+      .map(({ value }) => value);
+    expect(exports.every((file) => file.exists)).toBe(true);
+
+    pendingShares[0]?.();
+    await firstExport;
+
+    expect(exports[1]?.exists).toBe(true);
+    expect((new mockFileModule.Directory({}) as unknown as {
+      list: () => Array<{ name: string }>;
+    }).list()
+      .filter((file) => file.name.startsWith('cupcal-suchbegriffe-'))).toHaveLength(20);
+
+    pendingShares[1]?.();
+    await secondExport;
+
+    expect(exports.every((file) => file.exists)).toBe(true);
+    expect((new mockFileModule.Directory({}) as unknown as {
+      list: () => Array<{ name: string }>;
+    }).list()
+      .filter((file) => file.name.startsWith('cupcal-suchbegriffe-'))).toHaveLength(20);
+  } finally {
+    pendingShares.forEach((resolve) => resolve());
+  }
+});
+
+test('hält auch nach einem fehlgeschlagenen Teilen die Speichergrenze ein', async () => {
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      setLastModified: (uri: string, timestamp: number) => void;
+      mock: { results: Array<{ value: { uri: string; exists: boolean } }> };
+    };
+    Directory: jest.Mock;
+  };
+  for (let index = 0; index < 24; index += 1) {
+    const file = new mockFileModule.File({}, `cupcal-suchbegriffe-fehler-${index}.csv`) as {
+      uri: string;
+      create: () => void;
+    };
+    file.create();
+    mockFileModule.File.setLastModified(file.uri, Date.now() - (24 - index) * 1_000);
+  }
+  jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('Teilen abgebrochen'));
+
+  await expect(shareSearchConsoleCsv([], {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  })).rejects.toThrow('Teilen abgebrochen');
+
+  const fileResults = mockFileModule.File.mock.results as unknown as
+    Array<{ value: { uri: string; exists: boolean } }>;
+  const currentFile = fileResults.at(-1)?.value;
+  const cachedReports = (new mockFileModule.Directory({}) as unknown as {
+    list: () => Array<{ name: string }>;
+  }).list()
+    .filter((file) => file.name.startsWith('cupcal-suchbegriffe-'));
+  expect(currentFile?.exists).toBe(true);
+  expect(cachedReports).toHaveLength(20);
 });
 
 test('behält den Bericht und überspringt die Bereinigung, wenn das Teilen fehlschlägt', async () => {

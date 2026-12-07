@@ -32,6 +32,7 @@ const INDEXING_STATE_LABELS: Record<string, string> = {
   INDEXING_STATE_UNSPECIFIED: 'Google meldet keinen Indexierungsstatus',
 };
 const PAGE_FETCH_STATE_LABELS: Record<string, string> = {
+  PAGE_FETCH_STATE_UNSPECIFIED: 'Google meldet keinen Abrufstatus',
   SUCCESSFUL: 'Abruf erfolgreich',
   SOFT_404: 'Seite scheint nicht vorhanden zu sein (Soft-404)',
   BLOCKED_ROBOTS_TXT: 'Durch robots.txt blockiert',

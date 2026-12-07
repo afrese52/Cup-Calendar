@@ -420,11 +420,17 @@ test("exportiert verständliche Crawlingstatus und kennzeichnet fehlende Werte",
       lastCrawlTime: "2026-11-19T10:36:01Z",
     }),
     reportItem([], null, null, "https://cupcal.af-software.app/ohne-status/"),
+    reportItem([], null, null, "https://cupcal.af-software.app/ohne-google-status/", {
+      pageFetchState: "PAGE_FETCH_STATE_UNSPECIFIED",
+      robotsTxtState: "ROBOTS_TXT_STATE_UNSPECIFIED",
+    }),
   ], periods);
   const [headers, ...rows] = parseGermanCsv(csv);
   const populatedRow = rows.find((row) => row[0] === "https://cupcal.af-software.app/turnierkalender-app/"
     && row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
   const missingRow = rows.find((row) => row[0] === "https://cupcal.af-software.app/ohne-status/"
+    && row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
+  const unspecifiedRow = rows.find((row) => row[0] === "https://cupcal.af-software.app/ohne-google-status/"
     && row[2] === "Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet");
 
   assert.deepEqual(headers.slice(9), [
@@ -449,5 +455,10 @@ test("exportiert verständliche Crawlingstatus und kennzeichnet fehlende Werte",
     "Nicht verfügbar (Google hat keinen Wert geliefert)",
     "Nicht verfügbar (Google hat keinen Wert geliefert)",
     "Nicht verfügbar (Google hat keinen Wert geliefert)",
+  ]);
+  assert.ok(unspecifiedRow);
+  assert.deepEqual(unspecifiedRow.slice(11, 13), [
+    "Google meldet keinen Abrufstatus",
+    "Google meldet keinen Robotsstatus",
   ]);
 });
