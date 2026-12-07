@@ -1098,6 +1098,57 @@ test('ordnet Felddaten der Startseite und Themenseiten getrennt zu', async () =>
   assert.equal(getFieldPerformancePageType('/datenschutz/'), undefined);
 });
 
+test('ordnet Web-Vitals unter einem Vorschau-Basispfad korrekt zu und sendet keine Seitenadresse', async () => {
+  const previewBasePath = '/cupcal-preview/';
+  const { getFieldPerformancePageType, startWebVitalsTracking } =
+    await vite.ssrLoadModule('/src/lib/analytics.ts?preview-base');
+  const { seoTopicPages } = await vite.ssrLoadModule('/src/content/seo-pages.ts');
+  const topicPath = `${previewBasePath}${seoTopicPages[0].path.slice(1)}`;
+  const legalPath = `${previewBasePath}datenschutz/`;
+
+  assert.equal(
+    getFieldPerformancePageType(previewBasePath, previewBasePath),
+    'home',
+    'Der Vorschau-Basispfad selbst muss als Startseite erkannt werden',
+  );
+  assert.equal(
+    getFieldPerformancePageType(topicPath, previewBasePath),
+    'topic',
+    'Eine Themenseite unter dem Vorschau-Basispfad muss als topic erkannt werden',
+  );
+  assert.equal(
+    getFieldPerformancePageType(legalPath, previewBasePath),
+    undefined,
+    'Eine Rechtsseite unter dem Vorschau-Basispfad darf keine Web-Vitals erfassen',
+  );
+
+  let reportLCP;
+  let reportCLS;
+  let reportINP;
+  startWebVitalsTracking({
+    onLCP: (callback) => { reportLCP = callback; },
+    onCLS: (callback) => { reportCLS = callback; },
+    onINP: (callback) => { reportINP = callback; },
+  }, topicPath, previewBasePath);
+
+  trackedEvents.length = 0;
+  reportLCP({ name: 'LCP', value: 950, rating: 'good' });
+  reportCLS({ name: 'CLS', value: 0.02, rating: 'good' });
+  reportINP({ name: 'INP', value: 140, rating: 'good' });
+  dom.window.dispatchEvent(new dom.window.Event('pagehide'));
+
+  assert.deepEqual(trackedEvents, [
+    ['web_vital_lcp', { value_ms: 950, rating: 'good', page_type: 'topic' }],
+    ['web_vital_cls', { value: 0.02, rating: 'good', page_type: 'topic' }],
+    ['web_vital_inp', { value_ms: 140, rating: 'good', page_type: 'topic' }],
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(trackedEvents),
+    /cupcal-preview|turnierkalender-app/,
+    'Kein Web-Vitals-Ereignis darf den Basispfad oder eine konkrete Seitenadresse enthalten',
+  );
+});
+
 test('Datenschutzerklärung beschreibt Web-Vitals und die begrenzten Ereignisdaten', async () => {
   await renderApp('/datenschutz/');
   const privacyText = dom.window.document.body.textContent;

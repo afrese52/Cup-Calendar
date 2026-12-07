@@ -127,9 +127,11 @@ export function getAvailabilityCtaPlacement(): string | undefined {
   }
 }
 
-export function getFieldPerformancePageType(pathname: string): FieldPerformancePageType | undefined {
+export function getFieldPerformancePageType(
+  pathname: string,
+  configuredBasePath = import.meta.env.BASE_URL,
+): FieldPerformancePageType | undefined {
   const normalizedPath = normalizeWebsitePath(pathname);
-  const configuredBasePath = import.meta.env.BASE_URL;
   const normalizedBasePath = configuredBasePath.startsWith('/')
     ? normalizeWebsitePath(configuredBasePath)
     : '/';
@@ -146,9 +148,10 @@ export function getFieldPerformancePageType(pathname: string): FieldPerformanceP
 export function startWebVitalsTracking(
   registerers: WebVitalsRegistrars = webVitalsRegistrars,
   pathname?: string,
+  configuredBasePath = import.meta.env.BASE_URL,
 ): void {
   if (typeof window === 'undefined' || webVitalsTrackingStarted) return;
-  const pageType = getFieldPerformancePageType(pathname ?? window.location.pathname);
+  const pageType = getFieldPerformancePageType(pathname ?? window.location.pathname, configuredBasePath);
   if (!pageType) return;
   webVitalsTrackingStarted = true;
 
