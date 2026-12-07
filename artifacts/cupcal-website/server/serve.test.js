@@ -71,6 +71,7 @@ test('keeps HTML uncompressed for Replit analytics injection and compresses asse
   await writeFile(join(temporaryRoot, 'index.html'), page);
   await writeFile(join(temporaryRoot, '404.html'), notFoundPage);
   await writeFile(join(temporaryRoot, 'assets', 'app.js'), script);
+  await writeFile(join(temporaryRoot, 'assets', 'app-ABC1234.js'), script);
   await writeFile(join(temporaryRoot, 'assets', 'tiny.txt'), 'CupCal');
   await writeFile(join(temporaryRoot, 'turnierzeiten', 'index.html'), topicPage);
 
@@ -87,6 +88,7 @@ test('keeps HTML uncompressed for Replit analytics injection and compresses asse
   assert.equal(brotliPage.status, 200);
   assert.equal(brotliPage.headers['content-encoding'], undefined);
   assert.equal(brotliPage.headers.vary, 'Accept-Encoding');
+  assert.equal(brotliPage.headers['cache-control'], 'no-cache');
   assert.equal(brotliPage.body.toString(), page);
 
   const brotliHead = await getResponse(
@@ -120,6 +122,12 @@ test('keeps HTML uncompressed for Replit analytics injection and compresses asse
   assert.equal(gzipScript.status, 200);
   assert.equal(gzipScript.headers['content-encoding'], 'gzip');
   assert.equal(gunzipSync(gzipScript.body).toString(), script);
+  const fingerprintedScript = await getResponse('/assets/app-ABC1234.js');
+  assert.equal(fingerprintedScript.status, 200);
+  assert.equal(
+    fingerprintedScript.headers['cache-control'],
+    'public, max-age=31536000, immutable',
+  );
 
   const gzipHead = await getResponse(
     '/assets/app.js',

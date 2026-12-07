@@ -59,6 +59,7 @@ const cases = [
     expectedHtmlEncodings: [null],
   },
 ];
+const ONE_YEAR_SECONDS = 31_536_000;
 
 function getResponse(pathname, acceptEncoding, method = 'GET') {
   return new Promise((resolve, reject) => {
@@ -105,6 +106,53 @@ function variesByAcceptEncoding(value) {
   return value
     ?.split(',')
     .some((token) => token.trim().toLowerCase() === 'accept-encoding');
+}
+
+function isFingerprintHashedAsset(resource) {
+  return resource.kind !== 'html' &&
+    /^\/assets\/.+-[\w-]{6,}\.(?:css|m?js|cjs)$/i.test(resource.url.pathname);
+}
+
+function assertCacheControl(resource, headers, requestName) {
+  const cacheControl = headers['cache-control'];
+  assert.ok(
+    typeof cacheControl === 'string' && cacheControl.trim(),
+    `${resource.name} ${requestName}: Cache-Control header is missing`,
+  );
+  const directives = new Map(
+    cacheControl.split(',').map((directive) => {
+      const [name, ...valueParts] = directive.trim().toLowerCase().split('=');
+      return [name, valueParts.join('=').replace(/^["']|["']$/g, '')];
+    }),
+  );
+
+  if (resource.kind === 'html') {
+    const mayRevalidate =
+      directives.has('no-cache') ||
+      directives.has('no-store') ||
+      directives.get('s-maxage') === '0' ||
+      (directives.get('max-age') === '0' && !directives.has('s-maxage'));
+    assert.ok(
+      mayRevalidate,
+      `${resource.name} ${requestName}: Cache-Control must allow revalidation or force a fresh response (received "${cacheControl}")`,
+    );
+    return;
+  }
+
+  if (!isFingerprintHashedAsset(resource)) return;
+  assert.ok(
+    !directives.has('no-cache') && !directives.has('no-store'),
+    `${resource.name} ${requestName}: Cache-Control must keep fingerprinted assets reusable (received "${cacheControl}")`,
+  );
+  const maxAge = Number(directives.get('max-age'));
+  assert.ok(
+    Number.isFinite(maxAge) && maxAge >= ONE_YEAR_SECONDS,
+    `${resource.name} ${requestName}: Cache-Control must include max-age of at least ${ONE_YEAR_SECONDS} seconds (received "${cacheControl}")`,
+  );
+  assert.ok(
+    directives.has('immutable'),
+    `${resource.name} ${requestName}: Cache-Control must include immutable (received "${cacheControl}")`,
+  );
 }
 
 function parseTagAttributes(tag) {
@@ -381,6 +429,10 @@ const resources = [
   },
   ...publishedAssets,
 ];
+assert.ok(
+  resources.some(isFingerprintHashedAsset),
+  'Live HTML does not reference any fingerprint-hashed CSS or JavaScript asset',
+);
 const decodedAssetHashes = new Map();
 const testRuns = resources.flatMap((resource) =>
   cases.map((testCase) => ({ resource, testCase })),
@@ -398,6 +450,9 @@ for (const { resource, testCase } of testRuns) {
     testCase.expectedStatus,
     `${resource.name} ${testCase.name}: unexpected HTTP status`,
   );
+  if (response.status === 200) {
+    assertCacheControl(resource, response.headers, testCase.name);
+  }
   if (Array.isArray(expectedEncoding)) {
     assert.ok(
       expectedEncoding.includes(actualEncoding),
@@ -471,6 +526,14 @@ for (const { resource, testCase } of testRuns) {
     testCase.expectedStatus,
     `${resource.name} ${testCase.name} (HEAD): unexpected HTTP status`,
   );
+  if (headResponse.status === 200) {
+    assertCacheControl(resource, headResponse.headers, `${testCase.name} (HEAD)`);
+    assert.equal(
+      headResponse.headers['cache-control'],
+      response.headers['cache-control'],
+      `${resource.name} ${testCase.name}: GET and HEAD Cache-Control must match`,
+    );
+  }
   if (Array.isArray(expectedHeadEncoding)) {
     assert.ok(
       expectedHeadEncoding.includes(headEncoding),
@@ -546,6 +609,7 @@ for (const { resource, testCase } of testRuns) {
         acceptEncoding: testCase.acceptEncoding ?? '(omitted)',
         status: result.status,
         contentEncoding: encoding ?? '(none)',
+        cacheControl: result.headers['cache-control'] ?? '(missing)',
         vary: result.headers.vary,
         contentLength: result.headers['content-length'] ?? '(omitted)',
         wireBytes: result.body.length,
