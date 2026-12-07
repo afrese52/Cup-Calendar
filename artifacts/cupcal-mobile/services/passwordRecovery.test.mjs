@@ -429,15 +429,22 @@ test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', as
 test('weist abgelaufene Codes ab und zeigt eine verständliche Meldung', async () => {
   const recovery = createPasswordRecovery(createAuth({
     exchangeCodeForSession: async () => ({
-      error: new Error('Email link is invalid or has expired'),
+      error: Object.assign(new Error('Email link is invalid or has expired'), {
+        code: 'otp_expired',
+      }),
     }),
   }));
 
-  await assert.rejects(recovery.handlePasswordResetUrl(recoveryUrl), /expired/i);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error.code === 'cupcal_password_recovery_link_expired',
+  );
   assert.equal(recovery.isPending(), false);
   assert.equal(
-    friendlyAuthError(new Error('Email link is invalid or has expired')),
-    'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+    friendlyAuthError(Object.assign(new Error('Email link is invalid or has expired'), {
+      code: 'cupcal_password_recovery_link_expired',
+    })),
+    'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
   );
 });
 
@@ -453,14 +460,178 @@ test('weist bereits verwendete Codes ab', async () => {
     },
   }));
 
-  await assert.rejects(recovery.handlePasswordResetUrl(recoveryUrl), /already been used/i);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error.code === 'cupcal_password_recovery_link_invalid',
+  );
   assert.equal(recovery.isPending(), false);
   await assert.rejects(recovery.saveNewPassword('new-password'), /gültigen Wiederherstellungslink/i);
   assert.equal(updateCalled, false);
   assert.match(
-    friendlyAuthError(new Error('Token has already been used')),
-    /ungültig, abgelaufen oder wurde bereits verwendet/,
+    friendlyAuthError(Object.assign(new Error('Token has already been used'), {
+      code: 'cupcal_password_recovery_link_invalid',
+    })),
+    /Wiederherstellungslink ist ungültig oder wurde bereits verwendet/,
   );
+});
+
+test('übersetzt bekannte Supabase-Fehler nach Codeaustausch und setSession', async (t) => {
+  const cases = [
+    {
+      name: 'exchangeCodeForSession meldet otp_expired',
+      operation: 'exchange',
+      providerCode: 'otp_expired',
+      url: recoveryUrl,
+      expectedCode: 'cupcal_password_recovery_link_expired',
+      expectedMessage: 'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+    },
+    {
+      name: 'exchangeCodeForSession meldet email_link_invalid',
+      operation: 'exchange',
+      providerCode: 'email_link_invalid',
+      url: recoveryUrl,
+      expectedCode: 'cupcal_password_recovery_link_invalid',
+      expectedMessage: 'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+    },
+    {
+      name: 'exchangeCodeForSession meldet access_denied',
+      operation: 'exchange',
+      providerCode: 'access_denied',
+      url: recoveryUrl,
+      expectedCode: 'cupcal_password_recovery_link_rejected',
+      expectedMessage: 'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.',
+    },
+    {
+      name: 'setSession meldet flow_state_expired',
+      operation: 'set-session',
+      providerCode: 'flow_state_expired',
+      url: 'cupcal-android://auth/reset#type=recovery&access_token=recovery-access&refresh_token=recovery-refresh',
+      expectedCode: 'cupcal_password_recovery_link_expired',
+      expectedMessage: 'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+    },
+    {
+      name: 'setSession meldet email_link_invalid',
+      operation: 'set-session',
+      providerCode: 'email_link_invalid',
+      url: 'cupcal-android://auth/reset#type=recovery&access_token=recovery-access&refresh_token=recovery-refresh',
+      expectedCode: 'cupcal_password_recovery_link_invalid',
+      expectedMessage: 'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+    },
+    {
+      name: 'setSession meldet access_denied',
+      operation: 'set-session',
+      providerCode: 'access_denied',
+      url: 'cupcal-android://auth/reset#type=recovery&access_token=recovery-access&refresh_token=recovery-refresh',
+      expectedCode: 'cupcal_password_recovery_link_rejected',
+      expectedMessage: 'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.',
+    },
+  ];
+
+  for (const testCase of cases) {
+    await t.test(testCase.name, async () => {
+      const providerError = Object.assign(new Error(`Supabase error ${testCase.providerCode}`), {
+        code: testCase.providerCode,
+      });
+      const authOverrides = testCase.operation === 'exchange'
+        ? { exchangeCodeForSession: async () => ({ error: providerError }) }
+        : { setSession: async () => ({ error: providerError }) };
+      const recovery = createPasswordRecovery(createAuth(authOverrides));
+
+      await assert.rejects(
+        recovery.handlePasswordResetUrl(testCase.url),
+        (error) => {
+          assert.equal(error.code, testCase.expectedCode);
+          assert.equal(friendlyAuthError(error), testCase.expectedMessage);
+          assert.doesNotMatch(error.message, /Supabase error/);
+          return true;
+        },
+      );
+      assert.equal(recovery.isPending(), false);
+    });
+  }
+});
+
+test('ordnet eine bekannte direkte Supabase-Beschreibung auch ohne Fehlercode zu', async () => {
+  const providerError = new Error('Email link is invalid or has expired');
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({ error: providerError }),
+  }));
+
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => {
+      assert.equal(error.code, 'cupcal_password_recovery_link_expired');
+      assert.equal(
+        friendlyAuthError(error),
+        'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+      );
+      return true;
+    },
+  );
+});
+
+test('verbirgt unbekannte Supabase-Fehlercodes und Beschreibungen nach dem Austausch', async () => {
+  const fallback = 'Die Wiederherstellung konnte nicht geprüft werden. Bitte öffne den Link erneut oder fordere einen neuen Link an.';
+  const providerError = Object.assign(new Error('internal provider detail: account secret leaked'), {
+    code: 'provider_private_error',
+  });
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({ error: providerError }),
+  }));
+
+  await assert.rejects(recovery.handlePasswordResetUrl(recoveryUrl), (error) => {
+    const message = friendlyAuthError(error, fallback, { includeUnknownDetails: false });
+    assert.equal(message, fallback);
+    assert.doesNotMatch(message, /provider_private_error|account secret leaked/i);
+    return true;
+  });
+  assert.equal(recovery.isPending(), false);
+});
+
+test('erlaubt nach einem vorübergehenden setSession-Netzwerkfehler denselben Link erneut', async () => {
+  let attempts = 0;
+  const transientError = new Error('Network request failed');
+  const recovery = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: null }, error: null }),
+    setSession: async () => {
+      attempts += 1;
+      return attempts === 1
+        ? { error: transientError }
+        : { data: { session: validSession }, error: null };
+    },
+  }));
+  const url =
+    'cupcal-android://auth/reset#type=recovery&access_token=recovery-access&refresh_token=recovery-refresh';
+
+  await assert.rejects(recovery.handlePasswordResetUrl(url), (error) => error === transientError);
+  assert.equal(recovery.isPending(), false);
+
+  assert.equal(await recovery.handlePasswordResetUrl(url), true);
+  assert.equal(attempts, 2);
+  assert.equal(recovery.isPending(), true);
+});
+
+test('erlaubt nach einem AuthRetryableFetchError denselben Link erneut', async () => {
+  let attempts = 0;
+  const transientError = Object.assign(new Error('Temporary auth transport failure'), {
+    name: 'AuthRetryableFetchError',
+  });
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => {
+      attempts += 1;
+      if (attempts === 1) throw transientError;
+      return { error: null };
+    },
+  }));
+
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(recoveryUrl),
+    (error) => error === transientError,
+  );
+  assert.equal(recovery.isPending(), false);
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(attempts, 2);
+  assert.equal(recovery.isPending(), true);
 });
 
 test('erlaubt nach einem vorübergehenden Linkfehler denselben Link erneut', async () => {

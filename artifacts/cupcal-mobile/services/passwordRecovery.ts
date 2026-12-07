@@ -47,42 +47,58 @@ function hasOAuthErrorParams(query: URLSearchParams, hash: URLSearchParams): boo
     .some((parameter) => query.has(parameter) || hash.has(parameter));
 }
 
-function getPasswordResetLinkError(query: URLSearchParams, hash: URLSearchParams): Error {
-  const getParameter = (key: string) => query.get(key) || hash.get(key) || '';
-  const errorCode = getParameter('error_code').toLowerCase();
-  const oauthError = getParameter('error').toLowerCase();
-  const description = getParameter('error_description').toLowerCase();
+function getKnownPasswordRecoveryErrorCode(
+  errorCodeValue: unknown,
+  oauthErrorValue: unknown,
+  descriptionValue: unknown,
+): string | null {
+  const errorCode = typeof errorCodeValue === 'string' ? errorCodeValue.toLowerCase() : '';
+  const oauthError = typeof oauthErrorValue === 'string' ? oauthErrorValue.toLowerCase() : '';
+  const description = typeof descriptionValue === 'string' ? descriptionValue.toLowerCase() : '';
 
-  let code: string | null = null;
   if (errorCode === 'otp_expired' || errorCode === 'flow_state_expired') {
-    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
+    return PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
   } else if (
     description.includes('has expired')
     || description.includes('flow state expired')
     || description.includes('otp expired')
   ) {
-    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
+    return PASSWORD_RECOVERY_LINK_ERROR_CODES.expired;
   } else if (
     errorCode === 'email_link_invalid'
     || description.includes('email link is invalid')
     || description.includes('already been used')
     || description.includes('already used')
   ) {
-    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.invalid;
+    return PASSWORD_RECOVERY_LINK_ERROR_CODES.invalid;
   } else if (errorCode === 'access_denied' || oauthError === 'access_denied') {
-    code = PASSWORD_RECOVERY_LINK_ERROR_CODES.rejected;
+    return PASSWORD_RECOVERY_LINK_ERROR_CODES.rejected;
   }
 
+  return null;
+}
+
+function createKnownPasswordRecoveryError(code: string): Error {
+  return Object.assign(
+    new Error('Die Wiederherstellung konnte nicht abgeschlossen werden.'),
+    { code },
+  );
+}
+
+function getPasswordResetLinkError(query: URLSearchParams, hash: URLSearchParams): Error {
+  const getParameter = (key: string) => query.get(key) || hash.get(key) || '';
+  const code = getKnownPasswordRecoveryErrorCode(
+    getParameter('error_code'),
+    getParameter('error'),
+    getParameter('error_description'),
+  );
   if (!code) {
     return new Error(
       'Der Wiederherstellungslink ist ungültig, abgelaufen oder wurde bereits verwendet.',
     );
   }
 
-  return Object.assign(
-    new Error('Die Wiederherstellung konnte nicht abgeschlossen werden.'),
-    { code },
-  );
+  return createKnownPasswordRecoveryError(code);
 }
 
 function isPasswordResetRoute(url: string): boolean {
@@ -142,11 +158,16 @@ function getHttpStatus(error: unknown): number | null {
 function isTransientConnectionError(error: unknown): boolean {
   const message = getErrorMessage(error).toLowerCase();
   const status = getHttpStatus(error);
+  const name =
+    typeof error === 'object' && error !== null && 'name' in error
+      ? (error as { name?: unknown }).name
+      : null;
   return (
     status === 408
     || status === 425
     || status === 429
     || (status !== null && status >= 500 && status < 600)
+    || name === 'AuthRetryableFetchError'
     || message.includes('network')
     || message.includes('fetch failed')
     || message.includes('failed to fetch')
@@ -154,6 +175,23 @@ function isTransientConnectionError(error: unknown): boolean {
     || message.includes('timed out')
     || message.includes('timeout')
   );
+}
+
+function normalizePasswordRecoveryProviderError(error: unknown): unknown {
+  if (isTransientConnectionError(error)) return error;
+  const details =
+    typeof error === 'object' && error !== null
+      ? (error as {
+          code?: unknown;
+          error_code?: unknown;
+          error?: unknown;
+          message?: unknown;
+        })
+      : {};
+  const knownCode =
+    getKnownPasswordRecoveryErrorCode(details.code, details.error, details.message)
+    ?? getKnownPasswordRecoveryErrorCode(details.error_code, details.error, details.message);
+  return knownCode ? createKnownPasswordRecoveryError(knownCode) : error;
 }
 
 export function createPasswordRecovery(
@@ -362,16 +400,17 @@ export function createPasswordRecovery(
         await clearPreviousRecovery;
         return await processPasswordResetUrl(url, requestId);
       } catch (error) {
+        const normalizedError = normalizePasswordRecoveryProviderError(error);
         if (requestId === latestPasswordResetRequest) await setRecoverySession(false);
         if (
-          isTransientConnectionError(error)
+          isTransientConnectionError(normalizedError)
           && lastPasswordResetUrl === url
           && lastPasswordResetPromise === requestPromise
         ) {
           lastPasswordResetUrl = null;
           lastPasswordResetPromise = null;
         }
-        throw error;
+        throw normalizedError;
       }
     });
     lastPasswordResetUrl = url;
