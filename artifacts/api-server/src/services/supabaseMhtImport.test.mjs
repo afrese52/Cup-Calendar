@@ -1207,6 +1207,134 @@ test("zeigt Turnierartkorrekturen vorab und speichert nur den geprüften Feldwec
   }
 });
 
+test("protokolliert Turnierkorrekturfehler ohne Provider- oder Abfragedetails", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const databaseRequests = [];
+  const sensitiveError = {
+    code: "XX000",
+    message: "private provider failure detail",
+    details: "postgres://admin:very-secret@db.internal:5432/cupcal; query=SELECT private_column",
+    hint: "internal query information",
+  };
+  const fakeSupabase = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    response.setHeader("Content-Type", "application/json");
+
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-correction-log-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "admin-correction-log-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseRequests.push({ method: request.method, url: request.url });
+      response.statusCode = 500;
+      response.end(JSON.stringify(sensitiveError));
+      return;
+    }
+
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+  let logs = [];
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    logs = loaded.logs;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const baseUrl =
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/tournament-type`;
+    const headers = {
+      Authorization: "Bearer valid-correction-log-token",
+      "Content-Type": "application/json",
+    };
+    const failures = [
+      await fetch(`${baseUrl}/search?q=Community`, { headers }),
+      await fetch(`${baseUrl}/preview`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          eventId: "epic:correction-log-test:round",
+          tournamentType: "Community",
+        }),
+      }),
+      await fetch(baseUrl, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          eventId: "epic:correction-log-test:round",
+          expectedTournamentType: "FNCS",
+          tournamentType: "Community",
+        }),
+      }),
+      await fetch(`${baseUrl}/history`, { headers }),
+    ];
+    const failureBodies = await Promise.all(failures.map((response) => response.text()));
+
+    assert.deepEqual(failures.map((response) => response.status), [503, 503, 503, 503]);
+    assert.ok(
+      databaseRequests.some(({ url }) => url.startsWith("/rest/v1/fortnite_events")),
+      "Die Suche und Vorschau haben die simulierten Datenbankfehler erreicht.",
+    );
+    assert.ok(
+      databaseRequests.some(({ url }) => url === "/rest/v1/rpc/correct_event_tournament_type"),
+      "Das Speichern hat den simulierten Protokollfehler erreicht.",
+    );
+    assert.ok(
+      databaseRequests.some(({ url }) => url.startsWith("/rest/v1/admin_tournament_type_correction_history")),
+      "Der Verlauf hat den simulierten Datenbankfehler erreicht.",
+    );
+    assert.equal(databaseRequests.filter(({ url }) => url.startsWith("/rest/v1/")).length, 5);
+
+    const serializedLogs = JSON.stringify(logs);
+    for (const operation of [
+      "Could not search stored events for tournament type correction",
+      "Could not preview tournament type correction",
+      "Could not save tournament type correction and its audit log",
+      "Could not load tournament type correction history",
+    ]) {
+      assert.ok(serializedLogs.includes(operation), `Das Vorgangsprotokoll fehlt: ${operation}`);
+    }
+    assert.doesNotMatch(
+      `${serializedLogs}\n${failureBodies.join("\n")}`,
+      /private provider failure detail|very-secret|db\.internal|private_column|internal query information/i,
+    );
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
