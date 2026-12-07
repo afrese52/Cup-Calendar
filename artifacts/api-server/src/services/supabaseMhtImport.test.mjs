@@ -2717,6 +2717,150 @@ Content-Type: text/html; charset=utf-8
   }
 });
 
+test("gibt gemischte Insert- und Update-Zähler aus dem Admin-Import korrekt zurück", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const existingId = "epic:ExistingSolo:ExistingRound";
+  const newId = "epic:NewSolo:NewRound";
+  const sourceText = `From: <Saved tournament schedule>
+Snapshot-Content-Location: https://www.fortnite.com/competitive/schedule?region=EU
+Date: Sat, 14 Nov 2026 12:00:00 GMT
+Content-Type: multipart/related; boundary="CupCalMixedCounts"
+
+--CupCalMixedCounts
+Content-Type: text/html; charset=utf-8
+
+<!doctype html>
+<html><body>
+  <h2>15. November 2026</h2>
+  <a id="schedule-event-link-existing"
+    href="https://www.fortnite.com/competitive/events/ExistingSolo?round=ExistingRound"
+    aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup</a>
+  <a id="schedule-event-link-new"
+    href="https://www.fortnite.com/competitive/events/NewSolo?round=NewRound"
+    aria-label="19:00–20:00 Uhr - Battle Royale Solo Cash Cup">Battle Royale Solo Cash Cup</a>
+</body></html>
+--CupCalMixedCounts--
+`;
+  const existingEvent = {
+    id: existingId,
+    title: "Vorhandener Solo Cash Cup",
+    game_mode: "Battle Royale",
+    game_ruleset: "Battle Royale",
+    tournament_series: null,
+    team_format: "Solo",
+    tournament_type: "Cash Cup",
+    category: "Turnier",
+    start_time: "2026-11-15T18:00:00.000Z",
+    end_time: "2026-11-15T19:00:00.000Z",
+  };
+  let committedPayload;
+  const fakeSupabase = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString("utf8");
+    response.setHeader("Content-Type", "application/json");
+
+    if (request.url === "/auth/v1/user") {
+      response.end(JSON.stringify({
+        id: "f4c51fa6-1f92-4b70-a0cd-26f81d579cb9",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+      response.end(JSON.stringify([existingEvent]));
+      return;
+    }
+    if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      committedPayload = JSON.parse(body);
+      response.end(JSON.stringify({ inserted_count: 1, updated_count: 1 }));
+      return;
+    }
+
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const query = "startDate=2026-11-15&endDate=2026-11-15";
+    const previewResponse = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview?${query}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-mixed-counts-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    const preview = await previewResponse.json();
+    assert.equal(previewResponse.status, 200, JSON.stringify(preview));
+    assert.equal(preview.importableCount, 2);
+    assert.equal(preview.newCount, 1);
+    assert.equal(preview.updateCount, 1);
+    assert.deepEqual(
+      preview.events.map(({ id, willUpdate }) => ({ id, willUpdate })),
+      [{ id: existingId, willUpdate: true }, { id: newId, willUpdate: false }],
+    );
+
+    const importResponse = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true&${query}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-mixed-counts-token",
+          "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "mixed-insert-update-attempt",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await importResponse.json();
+
+    assert.equal(importResponse.status, 200, JSON.stringify(result));
+    ImportMhtScheduleResponse.parse(result);
+    assert.deepEqual(result, {
+      importedCount: 2,
+      insertedCount: 1,
+      updatedCount: 1,
+      skippedWarningCount: 0,
+      skippedPastCount: 0,
+      skippedInvalidCount: 0,
+      skippedCount: 0,
+    });
+    assert.deepEqual(committedPayload.p_events.map(({ id }) => id), [existingId, newId]);
+    assert.equal(result.insertedCount + result.updatedCount, result.importedCount);
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("liefert echte Supabase-RPC-Zähler unverändert in der Admin-Importantwort", {
   skip: process.env["CUPCAL_SUPABASE_RPC_E2E"] !== "1",
 }, async () => {
