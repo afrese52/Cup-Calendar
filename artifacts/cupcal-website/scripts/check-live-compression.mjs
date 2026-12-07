@@ -107,23 +107,257 @@ function variesByAcceptEncoding(value) {
     .some((token) => token.trim().toLowerCase() === 'accept-encoding');
 }
 
-function findPublishedAsset(html, expression, extension, label) {
-  for (const match of html.matchAll(expression)) {
-    let assetUrl;
-    try {
-      assetUrl = new URL(match[1], new URL('/', baseUrl));
-    } catch {
+function parseTagAttributes(tag) {
+  const attributes = new Map();
+  const tagBody = tag
+    .replace(/^<\s*[a-z][\w:-]*/i, '')
+    .replace(/\/?>$/, '');
+  const expression = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  for (const match of tagBody.matchAll(expression)) {
+    attributes.set(
+      match[1].toLowerCase(),
+      match[2] ?? match[3] ?? match[4] ?? '',
+    );
+  }
+  return attributes;
+}
+
+function assetKindForUrl(url) {
+  const pathname = url.pathname.toLowerCase();
+  if (pathname.endsWith('.css')) return 'css';
+  if (/\.(?:c|m)?js$/.test(pathname)) return 'javascript';
+  return undefined;
+}
+
+function tokenizeJavaScript(source) {
+  const tokens = [];
+  for (let index = 0; index < source.length;) {
+    const character = source[index];
+    if (/\s/.test(character)) {
+      index += 1;
       continue;
     }
+    if (source.startsWith('//', index)) {
+      const lineEnd = source.indexOf('\n', index + 2);
+      index = lineEnd < 0 ? source.length : lineEnd + 1;
+      continue;
+    }
+    if (source.startsWith('/*', index)) {
+      const commentEnd = source.indexOf('*/', index + 2);
+      index = commentEnd < 0 ? source.length : commentEnd + 2;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      const quote = character;
+      let value = '';
+      index += 1;
+      while (index < source.length && source[index] !== quote) {
+        if (source[index] === '\\' && index + 1 < source.length) {
+          index += 1;
+          value += source[index];
+          index += 1;
+          continue;
+        }
+        value += source[index];
+        index += 1;
+      }
+      if (source[index] === quote) index += 1;
+      tokens.push({ type: 'string', value });
+      continue;
+    }
+    if (character === '`') {
+      let value = '';
+      let hasExpression = false;
+      index += 1;
+      while (index < source.length && source[index] !== '`') {
+        if (source[index] === '\\' && index + 1 < source.length) {
+          index += 1;
+          value += source[index];
+          index += 1;
+          continue;
+        }
+        if (source.startsWith('${', index)) hasExpression = true;
+        value += source[index];
+        index += 1;
+      }
+      if (source[index] === '`') index += 1;
+      tokens.push({ type: hasExpression ? 'template' : 'string', value });
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(character)) {
+      const start = index;
+      index += 1;
+      while (index < source.length && /[\w$]/.test(source[index])) index += 1;
+      tokens.push({ type: 'identifier', value: source.slice(start, index) });
+      continue;
+    }
+    tokens.push({ type: 'punctuation', value: character });
+    index += 1;
+  }
+  return tokens;
+}
+
+function findJavaScriptModuleSpecifiers(source) {
+  const tokens = tokenizeJavaScript(source);
+  const specifiers = new Set();
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
     if (
-      assetUrl.origin === baseUrl.origin &&
-      assetUrl.pathname.startsWith('/assets/') &&
-      assetUrl.pathname.toLowerCase().endsWith(extension)
+      token.type !== 'identifier' ||
+      !['import', 'export'].includes(token.value) ||
+      tokens[index - 1]?.value === '.'
     ) {
-      return assetUrl;
+      continue;
+    }
+
+    const next = tokens[index + 1];
+    if (
+      token.value === 'import' &&
+      next?.value === '(' &&
+      tokens[index + 2]?.type === 'string' &&
+      tokens[index + 3]?.value === ')'
+    ) {
+      specifiers.add(tokens[index + 2].value);
+      continue;
+    }
+    if (token.value === 'import' && next?.type === 'string') {
+      specifiers.add(next.value);
+      continue;
+    }
+
+    for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
+      if (tokens[cursor].value === ';') break;
+      if (
+        cursor > index + 1 &&
+        tokens[cursor].type === 'identifier' &&
+        ['import', 'export'].includes(tokens[cursor].value)
+      ) {
+        break;
+      }
+      if (
+        tokens[cursor].type === 'identifier' &&
+        tokens[cursor].value === 'from' &&
+        tokens[cursor + 1]?.type === 'string'
+      ) {
+        specifiers.add(tokens[cursor + 1].value);
+        break;
+      }
     }
   }
-  assert.fail(`Published HTML does not reference a same-origin ${label} asset`);
+  return [...specifiers];
+}
+
+function findCssImportSpecifiers(source) {
+  const sourceWithoutComments = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  const expression =
+    /@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^)'" \t\r\n;]+))(?:\s*\))?/gi;
+  const specifiers = new Set();
+  for (const match of sourceWithoutComments.matchAll(expression)) {
+    specifiers.add(match[1] ?? match[2] ?? match[3]);
+  }
+  return [...specifiers];
+}
+
+async function discoverPublishedAssets(html) {
+  const documentUrl = new URL('/', baseUrl);
+  const discovered = new Map();
+  const pending = [];
+
+  const addAsset = (rawUrl, referenceUrl, source) => {
+    if (!rawUrl || rawUrl.startsWith('#')) return;
+    let assetUrl;
+    try {
+      assetUrl = new URL(rawUrl, referenceUrl);
+    } catch {
+      return;
+    }
+    assetUrl.hash = '';
+    if (assetUrl.origin !== baseUrl.origin) return;
+    const kind = assetKindForUrl(assetUrl);
+    if (!kind) return;
+    const key = assetUrl.href;
+    if (discovered.has(key)) return;
+    const resource = {
+      name: `${kind === 'css' ? 'CSS' : 'JavaScript'} ${assetUrl.pathname}`,
+      url: assetUrl,
+      kind,
+      contentType: kind === 'css'
+        ? /^text\/css\b/i
+        : /^(?:text|application)\/(?:javascript|ecmascript)\b/i,
+      source,
+    };
+    discovered.set(key, resource);
+    pending.push(resource);
+  };
+
+  for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
+    const attributes = parseTagAttributes(match[0]);
+    const rel = new Set((attributes.get('rel') ?? '').toLowerCase().split(/\s+/));
+    const as = (attributes.get('as') ?? '').toLowerCase();
+    const href = attributes.get('href');
+    if (rel.has('stylesheet') || (rel.has('preload') && as === 'style')) {
+      addAsset(href, documentUrl, 'HTML link');
+    }
+    if (
+      rel.has('modulepreload') ||
+      (rel.has('preload') && ['script', 'worker'].includes(as))
+    ) {
+      addAsset(href, documentUrl, 'HTML module preload');
+    }
+  }
+
+  for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+    const attributes = parseTagAttributes(match[0].slice(0, match[0].indexOf('>') + 1));
+    const sourceUrl = attributes.get('src');
+    if (sourceUrl) {
+      addAsset(sourceUrl, documentUrl, 'HTML script');
+    } else if ((attributes.get('type') ?? '').toLowerCase() === 'module') {
+      for (const specifier of findJavaScriptModuleSpecifiers(match[1])) {
+        addAsset(specifier, documentUrl, 'inline module import');
+      }
+    }
+  }
+
+  for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi)) {
+    for (const specifier of findCssImportSpecifiers(match[1])) {
+      addAsset(specifier, documentUrl, 'inline CSS import');
+    }
+  }
+
+  for (let index = 0; index < pending.length; index += 1) {
+    const resource = pending[index];
+    const response = await getResponse(
+      resource.url,
+      'br;q=0, gzip;q=0, identity;q=1',
+    );
+    assert.equal(
+      response.status,
+      200,
+      `Asset discovery for ${resource.name}: expected HTTP 200`,
+    );
+    assert.match(
+      response.headers['content-type'] || '',
+      resource.contentType,
+      `Asset discovery for ${resource.name}: unexpected Content-Type`,
+    );
+    const body = decodeBody(response);
+    assert.ok(body.length > 0, `Asset discovery for ${resource.name}: body is empty`);
+    const source = body.toString('utf8');
+    const references = resource.kind === 'javascript'
+      ? findJavaScriptModuleSpecifiers(source)
+      : findCssImportSpecifiers(source);
+    for (const specifier of references) {
+      addAsset(specifier, resource.url, `${resource.name} import`);
+    }
+  }
+
+  const assets = [...discovered.values()];
+  assert.ok(assets.some((resource) => resource.kind === 'css'),
+    'Published HTML does not reference any same-origin CSS asset');
+  assert.ok(assets.some((resource) => resource.kind === 'javascript'),
+    'Published HTML does not reference any same-origin JavaScript asset');
+  return assets;
 }
 
 const discoveryResponse = await getResponse(
@@ -137,18 +371,7 @@ assert.match(
   'Asset discovery: expected an HTML response',
 );
 const discoveryHtml = decodeBody(discoveryResponse).toString('utf8');
-const stylesheetUrl = findPublishedAsset(
-  discoveryHtml,
-  /<link\b(?=[^>]*\brel=["']stylesheet["'])[^>]*\bhref=["']([^"']+\.css(?:\?[^"']*)?)["'][^>]*>/gi,
-  '.css',
-  'CSS',
-);
-const javascriptUrl = findPublishedAsset(
-  discoveryHtml,
-  /<script\b[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*>/gi,
-  '.js',
-  'JavaScript',
-);
+const publishedAssets = await discoverPublishedAssets(discoveryHtml);
 const resources = [
   {
     name: 'HTML',
@@ -156,18 +379,7 @@ const resources = [
     kind: 'html',
     contentType: /^text\/html\b/i,
   },
-  {
-    name: 'CSS',
-    url: stylesheetUrl,
-    kind: 'css',
-    contentType: /^text\/css\b/i,
-  },
-  {
-    name: 'JavaScript',
-    url: javascriptUrl,
-    kind: 'javascript',
-    contentType: /^(?:text|application)\/(?:javascript|ecmascript)\b/i,
-  },
+  ...publishedAssets,
 ];
 const decodedAssetHashes = new Map();
 const testRuns = resources.flatMap((resource) =>
