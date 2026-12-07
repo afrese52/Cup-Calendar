@@ -4345,6 +4345,51 @@ test.each([
   },
 );
 
+test.each([
+  [
+    408,
+    'Die Anfrage hat zu lange gedauert. Bitte prüfe deine Verbindung und versuche es erneut.',
+  ],
+  [
+    425,
+    'Der Server kann die Anfrage gerade noch nicht bearbeiten. Bitte warte kurz und versuche es erneut.',
+  ],
+] as const)(
+  'stellt den vollständigen HTTP-%s-Wiederholhinweis auf Android über eine einzelne Live-Region bereit',
+  async (status, expectedError) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    auth.resetPasswordForEmail.mockResolvedValueOnce({
+      error: Object.assign(new Error(`Temporary request failure (${status})`), { status }),
+    });
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('forgot-password-button'));
+      await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+      sendAccessibilityFocus.mockClear();
+      announceForAccessibility.mockClear();
+
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+      const errorMessage = await view.findByTestId('auth-error-message');
+      expect(view.getAllByTestId('auth-error-message')).toHaveLength(1);
+      expect(errorMessage.props.accessible).toBe(true);
+      expect(errorMessage.props.accessibilityRole).toBe('alert');
+      expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+      expect(errorMessage.props.children).toBe(expectedError);
+      expect(errorMessage.props.children).toContain('versuche es erneut');
+      expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+      expect(announceForAccessibility).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: originalPlatformOS,
+      });
+    }
+  },
+);
+
 test('zeigt bei unbekanntem Passwortlink-Fehler eine sichere Meldung und behält die E-Mail-Adresse', async () => {
   const technicalMessage = 'private@example.invalid: unexpected_auth_error at https://auth.example.invalid (HTTP 400)';
   auth.resetPasswordForEmail.mockResolvedValueOnce({
