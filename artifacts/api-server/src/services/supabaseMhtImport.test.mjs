@@ -1672,6 +1672,133 @@ test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Sch
   }
 });
 
+test("setzt den Import nach einer Abfrage ohne optionale Metadatenspalten fort", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fixturePath = new URL("../../scripts/fixtures/real-schedule-format-sample.mht", import.meta.url);
+  const sourceText = (await readFile(fixturePath, "utf8"))
+    .replace("19. Januar 2025", "16. November 2026");
+  const existingEventSelections = [];
+  const databaseOperations = [];
+  let commitPayload;
+  let commitCalls = 0;
+  let historyWriteCalls = 0;
+  const fakeSupabase = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString("utf8");
+    response.setHeader("Content-Type", "application/json");
+
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-legacy-import-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "legacy-import-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+
+    if (request.url?.startsWith("/rest/v1/fortnite_events") && request.method === "GET") {
+      databaseOperations.push({ method: request.method, url: request.url });
+      const selection = new URL(request.url, "http://supabase.test").searchParams.get("select") ?? "";
+      existingEventSelections.push(selection);
+      if (selection.includes("game_ruleset") || selection.includes("tournament_series")) {
+        response.statusCode = 400;
+        response.end(JSON.stringify({
+          code: "42703",
+          message: "column fortnite_events.tournament_series does not exist",
+        }));
+        return;
+      }
+      response.end("[]");
+      return;
+    }
+
+    if (request.url === "/rest/v1/rpc/commit_mht_import" && request.method === "POST") {
+      databaseOperations.push({ method: request.method, url: request.url });
+      commitCalls += 1;
+      commitPayload = JSON.parse(body);
+      response.end(JSON.stringify({
+        inserted_count: commitPayload.p_events.length,
+        updated_count: 0,
+      }));
+      return;
+    }
+
+    if (request.url?.startsWith("/rest/v1/admin_import_history") && request.method === "POST") {
+      historyWriteCalls += 1;
+      response.statusCode = 201;
+      response.end("");
+      return;
+    }
+
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-legacy-import-token",
+          "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "legacy-metadata-import",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(existingEventSelections.length, 2);
+    assert.match(existingEventSelections[0], /game_ruleset/);
+    assert.match(existingEventSelections[0], /tournament_series/);
+    assert.doesNotMatch(existingEventSelections[1], /game_ruleset|tournament_series/);
+    assert.ok(commitPayload?.p_events.length > 0);
+    assert.equal(result.importedCount, commitPayload.p_events.length);
+    assert.equal(result.insertedCount, commitPayload.p_events.length);
+    assert.equal(result.updatedCount, 0);
+    assert.equal(commitCalls, 1);
+    assert.equal(historyWriteCalls, 0, "Die Historie wird nur über den gemeinsamen Commit geschrieben.");
+    assert.equal(databaseOperations.length, 3);
+    assert.equal(databaseOperations[0].method, "GET");
+    assert.equal(databaseOperations[1].method, "GET");
+    assert.equal(databaseOperations[2].url, "/rest/v1/rpc/commit_mht_import");
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("weist einen leeren Datumsbereich ab, ohne Termine oder Importhistorie zu schreiben", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
