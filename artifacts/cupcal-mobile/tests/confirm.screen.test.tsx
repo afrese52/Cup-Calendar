@@ -697,6 +697,54 @@ test('bestätigt Routenparameter, wenn die Start-URL bei offenem Bildschirm fehl
   });
 });
 
+test('tauscht denselben Code nach fehlgeschlagener Start-URL und wartendem App-Link nur einmal aus', async () => {
+  const initialUrl = deferred<string | null>();
+  mockInitialUrlPromise.current = initialUrl.promise;
+  mockRouteParams.current = {
+    code: 'shared-confirmation-code',
+    flow_id: 'shared-confirmation-flow',
+  };
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
+  expect(mockUrlListener.current).not.toBeNull();
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=shared-confirmation-code&sb_flow_id=shared-confirmation-flow',
+    });
+    await Promise.resolve();
+  });
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    initialUrl.reject(new Error('Start-URL konnte nicht gelesen werden.'));
+    await initialUrl.promise.catch(() => undefined);
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith(
+      'shared-confirmation-code',
+      { flowId: 'shared-confirmation-flow' },
+    );
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+    expect(view.getAllByTestId('email-confirmation-return-button')).toHaveLength(1);
+  });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(1);
+  expect(view.queryByText('Bestätigung fehlgeschlagen')).toBeNull();
+
+  await fireEvent.press(view.getByTestId('email-confirmation-return-button'));
+  expect(mockRouterReplace).toHaveBeenCalledTimes(1);
+  expect(mockRouterReplace).toHaveBeenCalledWith('/(tabs)/settings');
+});
+
 test('übergibt sb_flow_id aus Routenparametern nach fehlgeschlagener Start-URL', async () => {
   const initialUrl = deferred<string | null>();
   mockInitialUrlPromise.current = initialUrl.promise;
