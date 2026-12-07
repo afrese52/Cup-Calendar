@@ -1316,6 +1316,78 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('bleibt nach verzögertem Registrierungsfehler im Registrierungsmodus und erlaubt einen neuen Versuch', async () => {
+  type SignUpResult = { data: { session: null }; error: Error | null };
+  const originalPlatformOS = Platform.OS;
+  const pendingSignUps: Array<(result: SignUpResult) => void> = [];
+  const settledSignUps = new Set<number>();
+  const finishSignUp = (index: number, result: SignUpResult) => {
+    if (settledSignUps.has(index)) return;
+    const resolve = pendingSignUps[index];
+    if (!resolve) return;
+    settledSignUps.add(index);
+    resolve(result);
+  };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.signUp.mockImplementation(
+    () => new Promise((resolve) => { pendingSignUps.push(resolve); }),
+  );
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    const submitButton = view.getByTestId('auth-submit-button');
+    await fireEvent.press(submitButton);
+
+    expect(pendingSignUps).toHaveLength(1);
+    await waitFor(() => {
+      expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    });
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+
+    await act(async () => finishSignUp(0, {
+      data: { session: null },
+      error: new Error('unexpected_registration_failure'),
+    }));
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.',
+    );
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityLabel)
+      .toBe('Schon ein Konto? Anmelden');
+    expect(view.getByTestId('auth-mode-toggle').props.accessibilityState.disabled).toBe(false);
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+
+    await enterCredentials(view);
+    await fireEvent.press(submitButton);
+    expect(pendingSignUps).toHaveLength(2);
+    expect(auth.signUp).toHaveBeenCalledTimes(2);
+    expect(auth.signUp).toHaveBeenCalledTimes(2);
+    await waitFor(() => {
+      expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    });
+
+    await act(async () => finishSignUp(1, { data: { session: null }, error: null }));
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    expect(view.getByTestId('auth-success-message').props.children).toBe(
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+    );
+    expect(view.getByTestId('account-session-status').props.children).toBe('Konto erstellen');
+  } finally {
+    await act(async () => {
+      pendingSignUps.forEach((_, index) => {
+        finishSignUp(index, {
+          data: { session: null },
+          error: new Error('unexpected_registration_failure'),
+        });
+      });
+    });
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('behält die Registrierungsadresse sichtbar, wenn das E-Mail-Feld während der Anfrage geändert wird', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
