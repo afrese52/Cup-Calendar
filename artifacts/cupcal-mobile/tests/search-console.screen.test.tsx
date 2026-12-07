@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import type { SearchConsoleReportItem } from '@workspace/api-client-react';
@@ -1016,6 +1016,105 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
   const fileInstance = mockedFile.mock.results.at(-1)?.value as { write: jest.Mock };
   const escapedQueryCell = `"${query.replaceAll('"', '""')}"`;
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(escapedQueryCell));
+});
+
+test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu', async () => {
+  const firstUrl = 'https://cupcal.af-software.app/turnierkalender-app/';
+  const secondUrl = 'https://cupcal.af-software.app/anderer-turnierkalender/';
+  const decomposedQuery = 'Ma\u0308dchen Cup';
+  const accessibilityLabel = `Suchbegriff: \u2068${decomposedQuery}\u2069`;
+  const reportFor = (
+    url: string,
+    query: string,
+    clicks: number,
+    impressions: number,
+  ): SearchConsoleReportItem => ({
+    url,
+    indexing: {
+      verdict: 'PASS',
+      coverageState: 'Indexiert',
+      robotsTxtState: 'ALLOWED',
+      indexingState: 'INDEXING_ALLOWED',
+      lastCrawlTime: null,
+      pageFetchState: 'SUCCESSFUL',
+      googleCanonical: url,
+      userCanonical: url,
+      canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+      crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
+    },
+    performance: {
+      clicks,
+      impressions,
+      ctr: clicks / impressions,
+      position: 3.5,
+      recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+    },
+    performanceTrend: emptyPerformanceTrend,
+    queries: [{ query, clicks, impressions, ctr: clicks / impressions, position: 3.5 }],
+    queryComparisons: [{
+      query,
+      currentClicks: clicks,
+      currentImpressions: impressions,
+      currentPosition: 3.5,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: 'new',
+    }],
+    queryLimitReached: { current: false, comparison: false },
+    countries: [],
+    countryComparisons: [],
+    devices: [],
+    deviceComparisons: [],
+  });
+  mockFetch
+    .mockResolvedValueOnce(Response.json({
+      configured: true,
+      property: 'https://cupcal.af-software.app/',
+      serviceAccountEmail: 'cupcal-search@project.iam.gserviceaccount.com',
+    }))
+    .mockResolvedValueOnce(Response.json({
+      property: 'https://cupcal.af-software.app/',
+      data: [
+        reportFor(firstUrl, decomposedQuery, 7, 41),
+        reportFor(secondUrl, 'Mädchen Cup', 3, 12),
+      ],
+    }));
+
+  const view = await renderScreen();
+  await view.findByText('Google-Dienstkonto ist eingerichtet.');
+  await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
+
+  const queryNode = await view.findByLabelText(accessibilityLabel);
+  expect(queryNode.props.children).toBe(decomposedQuery);
+  expect(queryNode.props.style).toEqual(expect.arrayContaining([
+    expect.objectContaining({ writingDirection: 'auto' }),
+  ]));
+  const queryCard = queryNode.parent?.parent?.parent;
+  expect(queryCard).toBeDefined();
+  expect(within(queryCard!).getAllByText(firstUrl).length).toBeGreaterThan(0);
+  expect(within(queryCard!).queryByText(secondUrl)).toBeNull();
+  expect(within(queryCard!).getByText(decomposedQuery, { exact: true })).toBeTruthy();
+  expect(within(queryCard!).getByText('Aktuell: 7 Klicks · 41 Impressionen')).toBeTruthy();
+
+  await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
+  await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+
+  const fileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      mock: { results: Array<{ value: unknown }> };
+    };
+  };
+  const file = fileModule.File.mock.results.at(-1)?.value as
+    | { uri: string; content: string }
+    | undefined;
+  expect(file).toBeDefined();
+  expect(jest.mocked(Sharing.shareAsync).mock.calls[0]?.[0]).toBe(file!.uri);
+  const rows = parseTestCsv(file!.content);
+  const exportedQuery = rows.find(
+    (row) => row[0] === firstUrl && row[2] === decomposedQuery && row[1]?.startsWith('Aktuell:'),
+  );
+  expect(exportedQuery?.slice(3, 6)).toEqual(['7', '41', '3.5']);
 });
 
 test('teilt gleich datierte Berichte mit verschiedenen URLs ohne die erste Datei zu überschreiben', async () => {
