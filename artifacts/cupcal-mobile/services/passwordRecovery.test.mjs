@@ -675,6 +675,34 @@ test('verwirft eine fehlende oder abgelaufene Recovery-Sitzung nach einem App-Ne
   assert.equal(recoveryStorage.values.size, 0);
 });
 
+test('blockiert den Passwortwechsel, wenn der Recovery-Marker nach einem Neustart nicht lesbar ist', async () => {
+  const recoveryStorage = createMemoryStorage();
+  recoveryStorage.values.set('cupcal.password-recovery-user-id', 'account-a');
+  recoveryStorage.getItem = async () => {
+    throw new Error('SecureStore marker read failed');
+  };
+  let updateCalled = false;
+  const reopenedAfterRestart = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: validSession }, error: null }),
+    updateUser: async () => {
+      updateCalled = true;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  await assert.rejects(
+    reopenedAfterRestart.restoreRecoverySession(),
+    /SecureStore marker read failed/,
+  );
+  assert.equal(reopenedAfterRestart.isPending(), false);
+  await assert.rejects(
+    reopenedAfterRestart.saveNewPassword('new-password'),
+    /gültigen Wiederherstellungslink/i,
+  );
+  assert.equal(updateCalled, false);
+  assert.equal(recoveryStorage.values.get('cupcal.password-recovery-user-id'), 'account-a');
+});
+
 test('erkennt eine normale gespeicherte Anmeldung nicht als Recovery-Sitzung an', async () => {
   let updateCalled = false;
   const reopenedAfterRestart = createPasswordRecovery(createAuth({
