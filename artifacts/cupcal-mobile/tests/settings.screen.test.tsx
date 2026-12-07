@@ -5405,6 +5405,110 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test.each(['success', 'error'] as const)(
+  'behält auf Android nach Hintergrund und Rückkehr die laufende Abmeldung bis zum %s bei',
+  async (outcome) => {
+    const originalPlatformOS = Platform.OS;
+    const originalAppState = AppState.currentState;
+    const pendingSignOuts: Array<(result: { error: Error | null }) => void> = [];
+    const settledSignOuts = new Set<number>();
+    const finishSignOut = (index: number, result: { error: Error | null }) => {
+      if (settledSignOuts.has(index)) return;
+      const resolve = pendingSignOuts[index];
+      if (!resolve) return;
+      settledSignOuts.add(index);
+      resolve(result);
+    };
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+    auth.signOut.mockImplementation(
+      () => new Promise((resolve) => { pendingSignOuts.push(resolve); }),
+    );
+    let view: RenderedSettings | undefined;
+
+    const switchAppState = async () => {
+      await act(async () => {
+        Object.defineProperty(AppState, 'currentState', {
+          configurable: true,
+          value: 'background',
+        });
+      });
+      await act(async () => {
+        Object.defineProperty(AppState, 'currentState', {
+          configurable: true,
+          value: 'active',
+        });
+        view?.rerender(<SettingsScreen />);
+      });
+    };
+    const expectSignOutPending = () => {
+      expect(view?.getByTestId('sign-out-status').props).toMatchObject({
+        accessible: true,
+        accessibilityLiveRegion: 'polite',
+        children: 'Abmeldung läuft. Bitte warten.',
+      });
+      expect(view?.getByTestId('sign-out-button').props.accessibilityLabel).toBe('Abmeldung läuft');
+      expect(view?.getByTestId('sign-out-button').props.accessibilityState).toEqual({
+        disabled: true,
+        busy: true,
+      });
+    };
+
+    try {
+      view = await render(<SettingsScreen />);
+      expect(await view.findByText('test@example.invalid')).toBeTruthy();
+      await fireEvent.press(view.getByTestId('sign-out-button'));
+      expect(pendingSignOuts).toHaveLength(1);
+      await waitFor(expectSignOutPending);
+
+      await switchAppState();
+      expectSignOutPending();
+
+      if (outcome === 'success') {
+        await act(async () => {
+          mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+          finishSignOut(0, { error: null });
+        });
+        expect(view.queryByTestId('sign-out-status')).toBeNull();
+        expect(view.getByTestId('auth-success-message').props.children).toBe('Du bist abgemeldet.');
+        expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+      } else {
+        await act(async () => {
+          finishSignOut(0, { error: new Error('Globale Abmeldung fehlgeschlagen') });
+        });
+        await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(2));
+        expect(pendingSignOuts).toHaveLength(2);
+        await switchAppState();
+        expectSignOutPending();
+
+        await act(async () => {
+          finishSignOut(1, { error: new Error('Lokale Sitzung konnte nicht gelöscht werden') });
+        });
+        const errorMessage = await view.findByTestId('auth-error-message');
+        expect(errorMessage.props.children).toBe(
+          'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+        );
+        expect(view.queryByTestId('sign-out-status')).toBeNull();
+        expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+      }
+    } finally {
+      for (let index = 0; index < pendingSignOuts.length; index += 1) {
+        if (!settledSignOuts.has(index)) {
+          await act(async () => finishSignOut(index, {
+            error: new Error('Testabmeldung wurde aufgeräumt'),
+          }));
+        }
+      }
+      await act(async () => view?.unmount());
+      Object.defineProperty(AppState, 'currentState', {
+        configurable: true,
+        value: originalAppState,
+      });
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
 test('verwirft eine verspätete Abmeldeantwort nach einem externen Sitzungswechsel', async () => {
   auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
   let finishSignOut!: (result: { error: Error | null }) => void;
