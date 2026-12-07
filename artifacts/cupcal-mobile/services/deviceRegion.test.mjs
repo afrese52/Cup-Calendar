@@ -38,6 +38,60 @@ function makeLocationApi({
   return { api, calls };
 }
 
+async function assertSafeLocationApiFailure(operation, coordinates, expectedMessage) {
+  const reportedOutput = [];
+  const consoleMethods = ['debug', 'error', 'info', 'log', 'trace', 'warn'];
+  const originalConsoleMethods = new Map(
+    consoleMethods.map((method) => [method, console[method]]),
+  );
+  const originalEmitWarning = process.emitWarning;
+  const serializeOutput = (args) =>
+    args
+      .map((value) => {
+        if (typeof value === 'string') return value;
+        return JSON.stringify(value, (_key, nested) =>
+          nested instanceof Error
+            ? { name: nested.name, message: nested.message, stack: nested.stack }
+            : nested,
+        ) ?? String(value);
+      })
+      .join(' ');
+
+  for (const method of consoleMethods) {
+    console[method] = (...args) => reportedOutput.push(serializeOutput(args));
+  }
+  process.emitWarning = (...args) => {
+    reportedOutput.push(serializeOutput(args));
+    return process;
+  };
+
+  let caughtError;
+  try {
+    await operation();
+  } catch (error) {
+    caughtError = error;
+  } finally {
+    for (const [method, original] of originalConsoleMethods) {
+      console[method] = original;
+    }
+    process.emitWarning = originalEmitWarning;
+  }
+
+  assert.ok(caughtError instanceof Error);
+  assert.equal(caughtError.message, expectedMessage);
+  assert.equal(caughtError.cause, undefined);
+  reportedOutput.push(serializeOutput([caughtError]));
+
+  const capturedOutput = reportedOutput.join('\n');
+  for (const coordinate of [coordinates.latitude, coordinates.longitude]) {
+    assert.equal(
+      capturedOutput.includes(String(coordinate)),
+      false,
+      'Standortkoordinate wurde in einer Fehler- oder Diagnoseausgabe gefunden',
+    );
+  }
+}
+
 test('fragt beim ersten automatischen Ermitteln um Erlaubnis und liefert nur den Regionscode', async () => {
   const { api, calls } = makeLocationApi({
     currentPermission: permission('undetermined', true),
@@ -175,60 +229,77 @@ test('gibt bei einem Standortanbieterfehler keine Koordinaten in Fehler- oder Di
   assert.ok(providerError.message.includes(String(coordinates.latitude)));
   assert.ok(providerError.message.includes(String(coordinates.longitude)));
 
-  const reportedOutput = [];
-  const consoleMethods = ['debug', 'error', 'info', 'log', 'trace', 'warn'];
-  const originalConsoleMethods = new Map(
-    consoleMethods.map((method) => [method, console[method]]),
+  await assertSafeLocationApiFailure(
+    () => resolveDeviceRegion('initial', api),
+    coordinates,
+    'Standort konnte nicht ermittelt werden.',
   );
-  const originalEmitWarning = process.emitWarning;
-  const serializeOutput = (args) =>
-    args
-      .map((value) => {
-        if (typeof value === 'string') return value;
-        return JSON.stringify(value, (_key, nested) =>
-          nested instanceof Error
-            ? { name: nested.name, message: nested.message, stack: nested.stack }
-            : nested,
-        ) ?? String(value);
-      })
-      .join(' ');
+});
 
-  for (const method of consoleMethods) {
-    console[method] = (...args) => reportedOutput.push(serializeOutput(args));
-  }
-  process.emitWarning = (...args) => {
-    reportedOutput.push(serializeOutput(args));
-    return process;
+test('gibt bei einem Fehler der Berechtigungsabfrage keine Standortdetails aus', async () => {
+  const coordinates = { latitude: 45.987654, longitude: 6.123456 };
+  const { api } = makeLocationApi();
+  api.getForegroundPermissionsAsync = async () => {
+    throw new Error(`Berechtigungsabfrage bei ${coordinates.latitude}, ${coordinates.longitude}`);
   };
 
-  try {
-    let caughtError;
-    try {
-      await resolveDeviceRegion('initial', api);
-    } catch (error) {
-      caughtError = error;
-    }
+  await assertSafeLocationApiFailure(
+    () => resolveDeviceRegion('initial', api),
+    coordinates,
+    'Standortberechtigung konnte nicht geprüft werden.',
+  );
+});
 
-    assert.ok(caughtError instanceof Error);
-    reportedOutput.push(serializeOutput([caughtError]));
+test('gibt bei einem Fehler der Berechtigungsanfrage keine Standortdetails aus', async () => {
+  const coordinates = { latitude: 44.876543, longitude: 5.234567 };
+  const { api } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+  });
+  api.requestForegroundPermissionsAsync = async () => {
+    throw new Error(`Berechtigungsanfrage bei ${coordinates.latitude}, ${coordinates.longitude}`);
+  };
 
-    const capturedOutput = reportedOutput.join('\n');
-    assert.equal(
-      capturedOutput.includes(String(coordinates.latitude)),
-      false,
-      'Breitengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
-    );
-    assert.equal(
-      capturedOutput.includes(String(coordinates.longitude)),
-      false,
-      'Längengrad wurde in einer Fehler- oder Diagnoseausgabe gefunden',
-    );
-  } finally {
-    for (const [method, original] of originalConsoleMethods) {
-      console[method] = original;
+  await assertSafeLocationApiFailure(
+    () => resolveDeviceRegion('initial', api),
+    coordinates,
+    'Standortberechtigung konnte nicht angefordert werden.',
+  );
+});
+
+test('gibt bei einem Fehler des Standortdienst-Status vor der Anfrage keine Standortdetails aus', async () => {
+  const coordinates = { latitude: 43.765432, longitude: 4.345678 };
+  const { api } = makeLocationApi();
+  api.hasServicesEnabledAsync = async () => {
+    throw new Error(`Statusabfrage bei ${coordinates.latitude}, ${coordinates.longitude}`);
+  };
+
+  await assertSafeLocationApiFailure(
+    () => resolveDeviceRegion('initial', api),
+    coordinates,
+    'Standortdienste konnten nicht überprüft werden.',
+  );
+});
+
+test('gibt bei einem Fehler des Standortdienst-Status nach der Anfrage keine Standortdetails aus', async () => {
+  const coordinates = { latitude: 42.654321, longitude: 3.456789 };
+  const { api, calls } = makeLocationApi({
+    currentPermission: permission('undetermined', true),
+  });
+  let checks = 0;
+  api.hasServicesEnabledAsync = async () => {
+    checks += 1;
+    if (checks === 2) {
+      throw new Error(`Statusabfrage bei ${coordinates.latitude}, ${coordinates.longitude}`);
     }
-    process.emitWarning = originalEmitWarning;
-  }
+    return true;
+  };
+
+  await assertSafeLocationApiFailure(
+    () => resolveDeviceRegion('initial', api),
+    coordinates,
+    'Standortdienste konnten nicht überprüft werden.',
+  );
+  assert.equal(calls.requests, 1);
 });
 
 test('speichert bei Standortpräferenzen ausschließlich Region und Auswahlart', async () => {

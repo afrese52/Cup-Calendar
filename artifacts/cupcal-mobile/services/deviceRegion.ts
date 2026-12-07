@@ -18,17 +18,36 @@ export type RegionPermissionRequest = 'initial' | 'explicit';
 
 type LocationApi = typeof import('expo-location');
 
+async function safeLocationCall<T>(
+  operation: () => Promise<T>,
+  fallbackMessage: string,
+): Promise<T> {
+  try {
+    return await operation();
+  } catch {
+    // Native location errors can contain coordinates or other provider details.
+    // Never retain them as a cause or include them in the message.
+    throw new Error(fallbackMessage);
+  }
+}
+
 export async function resolveDeviceRegion(
   request: RegionPermissionRequest,
   locationApi?: LocationApi,
 ): Promise<DeviceRegionResult> {
   const location = locationApi ?? (await import('expo-location'));
-  const permission = await location.getForegroundPermissionsAsync();
+  const permission = await safeLocationCall(
+    () => location.getForegroundPermissionsAsync(),
+    'Standortberechtigung konnte nicht geprüft werden.',
+  );
 
   // Detect disabled device-wide location services before requesting permission.
   // This keeps the manual region picker available without prompting users for a
   // permission that cannot be used until they re-enable the system service.
-  if (!(await location.hasServicesEnabledAsync())) {
+  if (!(await safeLocationCall(
+    () => location.hasServicesEnabledAsync(),
+    'Standortdienste konnten nicht überprüft werden.',
+  ))) {
     return { status: 'services-disabled', permission };
   }
 
@@ -38,7 +57,10 @@ export async function resolveDeviceRegion(
     (request === 'explicit' || permission.status === 'undetermined');
   let resolvedPermission = permission;
   if (shouldAsk) {
-    resolvedPermission = await location.requestForegroundPermissionsAsync();
+    resolvedPermission = await safeLocationCall(
+      () => location.requestForegroundPermissionsAsync(),
+      'Standortberechtigung konnte nicht angefordert werden.',
+    );
   }
 
   if (!resolvedPermission.granted) {
@@ -50,7 +72,10 @@ export async function resolveDeviceRegion(
 
   // Recheck after a permission prompt in case the user disabled location
   // services while the native dialog was open.
-  if (!(await location.hasServicesEnabledAsync())) {
+  if (!(await safeLocationCall(
+    () => location.hasServicesEnabledAsync(),
+    'Standortdienste konnten nicht überprüft werden.',
+  ))) {
     return { status: 'services-disabled', permission: resolvedPermission };
   }
 
