@@ -1335,6 +1335,73 @@ test("protokolliert Turnierkorrekturfehler ohne Provider- oder Abfragedetails", 
   }
 });
 
+test("verbirgt sensible Fehlerdetails bei einem unerwarteten Auth-Prüffehler", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const originalFetch = globalThis.fetch;
+  const sensitiveConnectionDetail =
+    "private auth provider failure; https://auth.internal/session?token=private-token; query=SELECT private_user";
+  const thrownFetchError = Object.defineProperty({}, "msg", {
+    get() {
+      throw new Error(sensitiveConnectionDetail);
+    },
+  });
+  let apiServer;
+  let tempDir;
+  let logs = [];
+
+  try {
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = "https://supabase.test";
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    logs = loaded.logs;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    globalThis.fetch = async (input, init) => {
+      const requestUrl = input instanceof Request ? input.url : String(input);
+      if (requestUrl.endsWith("/auth/v1/user")) throw thrownFetchError;
+      return originalFetch.call(globalThis, input, init);
+    };
+
+    const response = await originalFetch.call(
+      globalThis,
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/tournament-type/history`,
+      {
+        headers: { Authorization: "Bearer sensitive-auth-failure-token" },
+      },
+    );
+    const body = await response.text();
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(JSON.parse(body), {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.deepEqual(logs, [["Could not verify admin importer session"]]);
+    assert.doesNotMatch(
+      `${JSON.stringify(logs)}\n${body}`,
+      /private auth provider failure|auth\.internal|private-token|private_user/i,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
