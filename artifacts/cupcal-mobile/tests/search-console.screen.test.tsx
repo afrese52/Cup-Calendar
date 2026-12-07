@@ -938,9 +938,11 @@ test('zeigt den letzten Canonical-Prüferfolg und einen aktuellen Fehler im Admi
   expect(view.getByText(/Letzter erfolgreicher Lauf:/)).toBeTruthy();
 });
 
-test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader', async () => {
+test('ordnet Suchbegriff und aktuelle sowie verglichene Kennzahlen für Screenreader zu', async () => {
   const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
   const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;
+  const rowAccessibilityLabel =
+    `${accessibilityLabel}. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: 3 Klicks · 12 Impressionen. In beiden Zeiträumen`;
   mockFetch
     .mockResolvedValueOnce(Response.json({
       configured: true,
@@ -994,9 +996,20 @@ test('beschriftet gemischte arabisch-lateinische Suchbegriffe für Screenreader'
   await view.findByText('Google-Dienstkonto ist eingerichtet.');
   await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
 
-  const queryNode = await view.findByLabelText(accessibilityLabel);
-  expect(queryNode.props.accessibilityLabel).toBe(accessibilityLabel);
-  expect(queryNode.props.children).toBe(query);
+  const queryRow = await view.findByLabelText(rowAccessibilityLabel);
+  expect(queryRow.props.accessibilityRole).toBe('text');
+  expect(queryRow.props.accessibilityLabel).toBe(rowAccessibilityLabel);
+  expect(queryRow.props.accessible).toBe(true);
+  expect(queryRow.props.accessibilityLabel.indexOf('Suchbegriff:')).toBeLessThan(
+    queryRow.props.accessibilityLabel.indexOf('Aktuell:'),
+  );
+  expect(queryRow.props.accessibilityLabel.indexOf('Aktuell:')).toBeLessThan(
+    queryRow.props.accessibilityLabel.indexOf('Vergleich:'),
+  );
+  const queryNode = view.getByText(query);
+  expect(queryNode.props.accessible).toBe(false);
+  expect(view.getByText('Aktuell: 7 Klicks · 41 Impressionen').props.accessible).toBe(false);
+  expect(view.getByText('Vergleich: 3 Klicks · 12 Impressionen').props.accessible).toBe(false);
   expect(queryNode.props.style).toEqual(expect.arrayContaining([
     expect.objectContaining({ writingDirection: 'auto' }),
   ]));
@@ -1022,7 +1035,8 @@ test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu'
   const firstUrl = 'https://cupcal.af-software.app/turnierkalender-app/';
   const secondUrl = 'https://cupcal.af-software.app/anderer-turnierkalender/';
   const decomposedQuery = 'Ma\u0308dchen Cup';
-  const accessibilityLabel = `Suchbegriff: \u2068${decomposedQuery}\u2069`;
+  const accessibilityLabel =
+    `Suchbegriff: \u2068${decomposedQuery}\u2069. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: – Klicks · – Impressionen. Neu`;
   const reportFor = (
     url: string,
     query: string,
@@ -1086,11 +1100,13 @@ test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu'
   await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
 
   const queryNode = await view.findByLabelText(accessibilityLabel);
-  expect(queryNode.props.children).toBe(decomposedQuery);
-  expect(queryNode.props.style).toEqual(expect.arrayContaining([
+  expect(queryNode.props.accessible).toBe(true);
+  const visibleQuery = view.getByText(decomposedQuery, { exact: true });
+  expect(visibleQuery.props.accessible).toBe(false);
+  expect(visibleQuery.props.style).toEqual(expect.arrayContaining([
     expect.objectContaining({ writingDirection: 'auto' }),
   ]));
-  const queryCard = queryNode.parent?.parent?.parent;
+  const queryCard = queryNode.parent?.parent;
   expect(queryCard).toBeDefined();
   expect(within(queryCard!).getAllByText(firstUrl).length).toBeGreaterThan(0);
   expect(within(queryCard!).queryByText(secondUrl)).toBeNull();
