@@ -138,6 +138,10 @@ function queryAccessibilityLabel(query: string) {
   return `Suchbegriff: \u2068${query}\u2069`;
 }
 
+function queryPageAccessibilityLabel(pageUrl: string) {
+  return `Seite: \u2068${pageUrl}\u2069`;
+}
+
 const PAGE_FETCH_STATE_LABELS: Record<string, string> = {
   SUCCESSFUL: 'Abruf erfolgreich',
   SOFT_404: 'Seite scheint nicht vorhanden zu sein (Soft-404)',
@@ -1034,7 +1038,7 @@ export default function SearchConsoleScreen() {
                         key={comparison.query}
                         accessible
                         accessibilityRole="text"
-                        accessibilityLabel={`${queryAccessibilityLabel(comparison.query)}. ${currentMetrics}. ${comparisonMetrics}. ${status}`}
+                        accessibilityLabel={`${queryAccessibilityLabel(comparison.query)}. ${queryPageAccessibilityLabel(result.url)}. ${currentMetrics}. ${comparisonMetrics}. ${status}`}
                         style={[styles.queryRow, { borderColor: colors.border }]}
                       >
                         <Text
