@@ -1033,6 +1033,14 @@ test('zeigt gemischte arabisch-lateinische Suchbegriffe auf Android unverändert
   const fileInstance = mockedFile.mock.results.at(-1)?.value as { write: jest.Mock };
   const escapedQueryCell = `"${query.replaceAll('"', '""')}"`;
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(escapedQueryCell));
+  const exportedFile = mockedFile.mock.results.at(-1)?.value as { content: string };
+  const exportedQueryRows = parseTestCsv(exportedFile.content).filter(
+    (row) => row[0] === 'https://cupcal.af-software.app/turnierkalender-app/'
+      && row[2] === query
+      && (row[1]?.startsWith('Aktuell:') || row[1]?.startsWith('Vergleich:')),
+  );
+  expect(exportedQueryRows).toHaveLength(2);
+  expect(exportedQueryRows.every((row) => row.length === 14 && row[2] === query)).toBe(true);
 });
 
 test('unterscheidet denselben Suchbegriff auf zwei Seiten im Screenreader', async () => {
