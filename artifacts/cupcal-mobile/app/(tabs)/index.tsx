@@ -153,6 +153,7 @@ export default function CalendarScreen() {
   const [regionSource, setRegionSource] = useState<'automatic' | 'manual'>('manual');
   const [regionStatus, setRegionStatus] = useState<DeviceRegionStatus | 'loading' | 'unavailable'>('loading');
   const [regionMessage, setRegionMessage] = useState<string | null>(null);
+  const [regionPreferenceMessage, setRegionPreferenceMessage] = useState<string | null>(null);
   const [isDetectingRegion, setIsDetectingRegion] = useState(false);
   const [locationPermission, setLocationPermission] =
     useState<LocationPermissionResponse | null>(null);
@@ -216,7 +217,9 @@ export default function CalendarScreen() {
           });
         } catch {
           if (mounted.current && version === requestVersion.current) {
-            setRegionMessage('Region erkannt, aber die Einstellung konnte nicht gespeichert werden.');
+            setRegionPreferenceMessage(
+              'Region erkannt, aber die Einstellung konnte nicht gespeichert werden.',
+            );
           }
         }
       } else if (result.status === 'permission-required') {
@@ -272,7 +275,7 @@ export default function CalendarScreen() {
         }
       } catch {
         if (!cancelled) {
-          setRegionMessage('Gespeicherte Region konnte nicht geladen werden.');
+          setRegionPreferenceMessage('Gespeicherte Region konnte nicht geladen werden.');
         }
       }
 
@@ -342,8 +345,11 @@ export default function CalendarScreen() {
     setRegionSource('manual');
     setRegionStatus('ready');
     setRegionMessage(null);
+    setRegionPreferenceMessage(null);
     void saveCalendarRegionPreference({ region, source: 'manual' }).catch(() => {
-      setRegionMessage('Region ausgewählt, aber die Einstellung konnte nicht gespeichert werden.');
+      setRegionPreferenceMessage(
+        'Region ausgewählt, aber die Einstellung konnte nicht gespeichert werden.',
+      );
     });
   };
 
@@ -395,11 +401,12 @@ export default function CalendarScreen() {
     setRegionSource('manual');
     setRegionStatus('ready');
     setRegionMessage(null);
+    setRegionPreferenceMessage(null);
     setFilterOpen(true);
     await Promise.all([
       saveLocationDisclosureShown().catch(() => undefined),
       saveCalendarRegionPreference({ region: 'Alle Regionen', source: 'manual' }).catch(() => {
-        setRegionMessage('Manuelle Auswahl konnte nicht gespeichert werden.');
+        setRegionPreferenceMessage('Manuelle Auswahl konnte nicht gespeichert werden.');
       }),
     ]);
   };
@@ -844,6 +851,15 @@ export default function CalendarScreen() {
                     testID="calendar-region-message"
                   >
                     {regionMessage}
+                  </Text>
+                ) : null}
+                {regionPreferenceMessage ? (
+                  <Text
+                    accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
+                    style={[styles.regionMessage, { color: colors.warning }]}
+                    testID="calendar-region-preference-message"
+                  >
+                    {regionPreferenceMessage}
                   </Text>
                 ) : null}
                 {locationPermission?.status === 'denied' && !locationPermission.canAskAgain &&

@@ -855,6 +855,75 @@ test('verarbeitet nach URL-Lesefehler Routenparameter und zwei wartende Links in
   });
 });
 
+test('verarbeitet zwei wartende gültige Links nach ungültigem Routen-Code weiter', async () => {
+  const initialUrl = deferred<string | null>();
+  mockInitialUrlPromise.current = initialUrl.promise;
+  mockRouteParams.current = {
+    code: 'expired-route-code',
+    flow_id: 'expired-route-flow',
+  };
+  supabase.auth.exchangeCodeForSession.mockImplementation(async (code: string) => {
+    if (code === 'expired-route-code') {
+      return {
+        data: { session: null },
+        error: Object.assign(new Error('Email link is invalid or has expired.'), {
+          code: 'otp_expired',
+        }),
+      };
+    }
+    const userId = code === 'first-valid-pending-code'
+      ? 'first-valid-pending-account'
+      : 'last-valid-pending-account';
+    const session = { user: { id: userId } };
+    mockPersistedSession = session;
+    return { data: { session }, error: null };
+  });
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
+  await act(async () => {
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=first-valid-pending-code&sb_flow_id=first-valid-pending-flow',
+    });
+    mockUrlListener.current?.({
+      url: 'cupcal-android://auth/confirm?code=last-valid-pending-code&flow_id=last-valid-pending-flow',
+    });
+    await Promise.resolve();
+  });
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    initialUrl.reject(new Error('Start-URL konnte nicht gelesen werden.'));
+    await initialUrl.promise.catch(() => undefined);
+  });
+
+  await waitFor(() => {
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledTimes(3);
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      1,
+      'expired-route-code',
+      { flowId: 'expired-route-flow' },
+    );
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      2,
+      'first-valid-pending-code',
+      { flowId: 'first-valid-pending-flow' },
+    );
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenNthCalledWith(
+      3,
+      'last-valid-pending-code',
+      { flowId: 'last-valid-pending-flow' },
+    );
+    expect(mockPersistedSession?.user.id).toBe('last-valid-pending-account');
+    expect(view.getByText('Bestätigt')).toBeTruthy();
+    expect(view.getByText(
+      'Deine E-Mail-Adresse ist bestätigt. Du kannst CupCal jetzt verwenden.',
+    )).toBeTruthy();
+    expect(view.queryByText('Bestätigung fehlgeschlagen')).toBeNull();
+    expect(view.getAllByTestId('email-confirmation-return-button')).toHaveLength(1);
+  });
+});
+
 test('ändert nach dem Schließen bei verspätetem Fehler keinen Seitenzustand', async () => {
   const exchange = deferred<any>();
   const stateUpdates = trackStateUpdatesAfterUnmount();

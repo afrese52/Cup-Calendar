@@ -1009,6 +1009,52 @@ test.each(['android', 'ios'] as const)(
   },
 );
 
+test('zeigt einen fehlgeschlagenen Ladevorgang trotz Standortprüfung an', async () => {
+  mockRegionPreference.loadCalendarRegionPreference.mockRejectedValue(
+    new Error('Local storage unavailable') as never,
+  );
+
+  const view = await render(<CalendarScreen />);
+  await waitFor(() =>
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+  );
+  await fireEvent.press(view.getByTestId('calendar-filter'));
+
+  expect(
+    view.getByTestId('calendar-region-preference-message').props.children,
+  ).toBe('Gespeicherte Region konnte nicht geladen werden.');
+  expect(view.getByTestId('calendar-filter-region-NAE')).toBeTruthy();
+});
+
+test('behält eine manuell gewählte Region bei Speicherfehler sichtbar ausgewählt', async () => {
+  mockRegionPreference.saveCalendarRegionPreference.mockRejectedValue(
+    new Error('Local storage unavailable') as never,
+  );
+
+  const view = await render(<CalendarScreen />);
+  await fireEvent.press(view.getByTestId('calendar-filter'));
+  await fireEvent.press(view.getByTestId('calendar-filter-region-NAE'));
+
+  await waitFor(() => {
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(
+      view.getByTestId('calendar-region-preference-message').props.children,
+    ).toBe('Region ausgewählt, aber die Einstellung konnte nicht gespeichert werden.');
+  });
+});
+
+test('stellt eine nicht gespeicherte manuelle Region beim nächsten Öffnen nicht wieder her', async () => {
+  mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue(null as never);
+
+  const view = await render(<CalendarScreen />);
+  await fireEvent.press(view.getByTestId('calendar-filter'));
+
+  expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+    .toBe(false);
+  expect(view.queryByText('Manuell ausgewählt · NAE')).toBeNull();
+});
+
 test('überschreibt eine manuelle Region nach der Rückkehr in die App nicht', async () => {
   mockRegionPreference.loadCalendarRegionPreference.mockResolvedValue({
     region: 'EU',
