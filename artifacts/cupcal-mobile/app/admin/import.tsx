@@ -497,7 +497,6 @@ export default function AdminImportScreen() {
     setError(null);
     const { range, error: rangeError } = dateRangeFromInputs(startDateText, endDateText);
     if (rangeError) {
-      setError(rangeError);
       return;
     }
     if (preview && !range) {
@@ -619,8 +618,9 @@ export default function AdminImportScreen() {
     if (!pickedFile || !preview) return;
     setError(null);
     const { range, error: rangeError } = dateRangeFromInputs(startDateText, endDateText);
-    if (rangeError || !range) {
-      setError(rangeError ?? 'Bitte wähle einen Start- und Endtag für den Importzeitraum aus.');
+    if (rangeError) return;
+    if (!range) {
+      setError('Bitte wähle einen Start- und Endtag für den Importzeitraum aus.');
       return;
     }
     try {
@@ -867,11 +867,20 @@ export default function AdminImportScreen() {
                     </View>
                   </View>
                   {dateRangeError ? (
-                    <Text accessibilityRole="alert" style={[styles.detailCopy, { color: colors.destructive }]}>
+                    <Text
+                      accessibilityRole="alert"
+                      testID="import-date-range-error"
+                      style={[styles.detailCopy, { color: colors.destructive }]}
+                    >
                       {dateRangeError}
                     </Text>
-                  ) : !previewIsCurrent ? (
-                    <Text accessibilityRole="alert" style={[styles.detailCopy, { color: colors.warning }]}>
+                  ) : null}
+                  {!previewIsCurrent ? (
+                    <Text
+                      accessibilityRole="alert"
+                      testID="stale-import-preview-warning"
+                      style={[styles.detailCopy, { color: colors.warning }]}
+                    >
                       Die angezeigten Zahlen gehören noch zur vorherigen Spanne. Aktualisiere die Vorschau vor der Bestätigung.
                     </Text>
                   ) : null}
