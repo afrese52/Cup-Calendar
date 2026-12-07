@@ -316,6 +316,21 @@ async function pressTab(send) {
   });
 }
 
+async function pressEnter(send) {
+  await send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+  });
+  await send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+  });
+}
+
 async function waitForFocusUpdate(send) {
   // DevTools can acknowledge keyup before the browser paints focus-driven scrolling.
   await send('Runtime.evaluate', {
@@ -442,8 +457,11 @@ async function inspectKeyboardTopicPageTarget(send) {
 async function inspectPage(send, route, {
   checkKeyboardTopicLinks = false,
   checkKeyboardTopicNavigation = false,
+  checkKeyboardTopicSkipLink = false,
 } = {}) {
   let skipLinkFocus;
+  let topicSkipLinkFocus;
+  let topicSkipLinkActivation;
   let keyboardTopicLinks;
   let keyboardTopicNavigation;
   let keyboardTopicPageTargets;
@@ -505,6 +523,94 @@ async function inspectPage(send, route, {
     await send('Runtime.evaluate', {
       expression: "document.documentElement.style.scrollBehavior = 'auto'",
     });
+    if (checkKeyboardTopicSkipLink) {
+      await pressTab(send);
+      await waitForFocusUpdate(send);
+      const skipLinkResponse = await send('Runtime.evaluate', {
+        expression: `(() => {
+          const link = document.querySelector('.skip-link');
+          if (!link) return null;
+          const style = getComputedStyle(link);
+          const rect = link.getBoundingClientRect();
+          const outlineWidth = Number.parseFloat(style.outlineWidth) || 0;
+          const outlineOffset = Number.parseFloat(style.outlineOffset) || 0;
+          const ringExtent = outlineWidth + Math.max(0, outlineOffset);
+          const ring = {
+            left: rect.left - ringExtent,
+            right: rect.right + ringExtent,
+            top: rect.top - ringExtent,
+            bottom: rect.bottom + ringExtent,
+          };
+          const clippedBy = [];
+          for (let ancestor = link.parentElement; ancestor; ancestor = ancestor.parentElement) {
+            const ancestorStyle = getComputedStyle(ancestor);
+            const bounds = ancestor.getBoundingClientRect();
+            if (['hidden', 'clip'].includes(ancestorStyle.overflowX) &&
+              (ring.left < bounds.left - 1 || ring.right > bounds.right + 1)) {
+              clippedBy.push(ancestor.className?.toString() || ancestor.tagName.toLowerCase());
+            }
+            if (['hidden', 'clip'].includes(ancestorStyle.overflowY) &&
+              (ring.top < bounds.top - 1 || ring.bottom > bounds.bottom + 1)) {
+              clippedBy.push(ancestor.className?.toString() || ancestor.tagName.toLowerCase());
+            }
+          }
+          return {
+            active: document.activeElement === link,
+            visible: style.display !== 'none' && style.visibility !== 'hidden' &&
+              Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
+            focusVisible: link.matches(':focus-visible'),
+            outlineVisible: style.outlineStyle === 'solid' && outlineWidth >= 3 &&
+              style.outlineColor !== 'transparent',
+            insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
+              rect.top >= -1 && rect.bottom <= innerHeight + 1,
+            ringInsideViewport: ring.left >= -1 && ring.right <= innerWidth + 1 &&
+              ring.top >= -1 && ring.bottom <= innerHeight + 1,
+            contentFits: link.scrollWidth <= link.clientWidth + 1 &&
+              link.scrollHeight <= link.clientHeight + 1,
+            clippedBy,
+          };
+        })()`,
+        returnByValue: true,
+      });
+      topicSkipLinkFocus = skipLinkResponse.result?.value ?? null;
+      await pressEnter(send);
+      await waitForFocusUpdate(send);
+      const activationResponse = await send('Runtime.evaluate', {
+        expression: `(() => {
+          const main = document.querySelector('#main-content');
+          const heading = main?.querySelector('h1');
+          const header = document.querySelector('.topbar');
+          const mainRect = main?.getBoundingClientRect();
+          const headingRect = heading?.getBoundingClientRect();
+          const headerRect = header?.getBoundingClientRect();
+          const headingStyle = heading && getComputedStyle(heading);
+          return {
+            hash: location.hash,
+            mainFocused: document.activeElement === main,
+            mainVisible: Boolean(mainRect && mainRect.top < innerHeight && mainRect.bottom > 0),
+            headingVisible: Boolean(heading && headingStyle.display !== 'none' &&
+              headingStyle.visibility !== 'hidden' && headingRect.width > 0 && headingRect.height > 0 &&
+              headingRect.top >= -1 && headingRect.bottom <= innerHeight + 1),
+            headingBelowHeader: Boolean(headingRect && headerRect &&
+              headingRect.top >= headerRect.bottom - 1),
+          };
+        })()`,
+        returnByValue: true,
+      });
+      topicSkipLinkActivation = activationResponse.result?.value ?? null;
+
+      const currentUrlResponse = await send('Runtime.evaluate', {
+        expression: "location.origin + location.pathname + location.search",
+        returnByValue: true,
+      });
+      const currentUrl = currentUrlResponse.result?.value;
+      if (!currentUrl) throw new Error('Die Themenseite konnte nach dem Sprunglink nicht neu geladen werden.');
+      await send('Page.navigate', { url: currentUrl });
+      await waitForPage(send);
+      await send('Runtime.evaluate', {
+        expression: "document.documentElement.style.scrollBehavior = 'auto'",
+      });
+    }
     keyboardTopicNavigation = [];
     keyboardTopicPageTargets = [];
     const seenHrefs = new Set();
@@ -863,6 +969,11 @@ async function inspectPage(send, route, {
     result.keyboardTopicNavigationChecked = true;
     result.keyboardTopicPageTargets = keyboardTopicPageTargets;
     result.headingInitiallyInsideViewport = headingInitiallyInsideViewport;
+  }
+  if (checkKeyboardTopicSkipLink) {
+    result.topicSkipLinkChecked = true;
+    result.topicSkipLinkFocus = topicSkipLinkFocus;
+    result.topicSkipLinkActivation = topicSkipLinkActivation;
   }
   return result;
 }
@@ -1444,6 +1555,23 @@ function assertPageLayout(page, viewport, result) {
     if (result.navigationCurrentPage !== result.breadcrumbCurrentPage) {
       issues.push('Navigation und Breadcrumb markieren unterschiedliche Seiten');
     }
+    if (result.topicSkipLinkChecked) {
+      const skipLink = result.topicSkipLinkFocus;
+      if (
+        !skipLink?.active || !skipLink.visible || !skipLink.focusVisible ||
+        !skipLink.outlineVisible || !skipLink.insideViewport ||
+        !skipLink.ringInsideViewport || !skipLink.contentFits || skipLink.clippedBy.length > 0
+      ) {
+        issues.push('Sprunglink ist beim ersten Tastaturfokus nicht sichtbar oder abgeschnitten');
+      }
+      const activation = result.topicSkipLinkActivation;
+      if (
+        activation?.hash !== '#main-content' || !activation.mainFocused ||
+        !activation.mainVisible || !activation.headingVisible || !activation.headingBelowHeader
+      ) {
+        issues.push('Sprunglink führt nicht sichtbar zum Hauptinhalt unterhalb des Kopfbereichs');
+      }
+    }
     if (
       !result.headingVisible || !result.headingText ||
       (!viewport.allowVerticalScrolling && !result.headingInsideViewport)
@@ -1511,6 +1639,37 @@ function assertVisibilityGuardsRejectBadTargets(page, viewport, result) {
       index === 0 ? { ...link, [property]: false } : link
     ),
   });
+
+  if (result.topicSkipLinkChecked) {
+    const skipLinkFailure = 'Sprunglink ist beim ersten Tastaturfokus nicht sichtbar oder abgeschnitten';
+    assertRejected(
+      {
+        ...result,
+        topicSkipLinkFocus: { ...result.topicSkipLinkFocus, visible: false },
+      },
+      skipLinkFailure,
+      'Ein versteckter Sprunglink muss den Browsercheck fehlschlagen lassen.',
+    );
+    assertRejected(
+      {
+        ...result,
+        topicSkipLinkFocus: { ...result.topicSkipLinkFocus, clippedBy: ['topic-shell'] },
+      },
+      skipLinkFailure,
+      'Ein abgeschnittener Sprunglink muss den Browsercheck fehlschlagen lassen.',
+    );
+    assertRejected(
+      {
+        ...result,
+        topicSkipLinkActivation: {
+          ...result.topicSkipLinkActivation,
+          headingBelowHeader: false,
+        },
+      },
+      'Sprunglink führt nicht sichtbar zum Hauptinhalt',
+      'Ein durch den Kopfbereich verdeckter Hauptinhalt muss den Browsercheck fehlschlagen lassen.',
+    );
+  }
 
   if (!viewport.allowVerticalScrolling) {
     assertRejected(
@@ -2063,6 +2222,8 @@ async function run() {
           checkKeyboardTopicLinks: page.path === '/' && viewport.width <= 360 && viewport.height >= 800,
           checkKeyboardTopicNavigation: page.path !== '/' &&
             viewport.width <= 360 && viewport.height >= 800,
+          checkKeyboardTopicSkipLink: page.path !== '/' &&
+            [320, 360].includes(viewport.width) && viewport.height >= 800,
         });
         assertPageLayout(page, viewport, result);
         if (result.keyboardTopicNavigationChecked) {
