@@ -409,6 +409,45 @@ test("kennzeichnet leere Zeiträume und schützt Suchbegriffe vor Tabellenformel
   assert.ok(csv.includes("Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus."));
 });
 
+test("schützt Formel-Suchbegriffe nach Tabulator oder Zeilenumbruch als einzelnes CSV-Feld", () => {
+  const tabPrefixedQuery = '\t=HYPERLINK("https://example.test","Tab")';
+  const newlinePrefixedQuery = '\n=SUM(1,2)';
+  const csv = buildSearchConsoleCsv([reportItem([
+    {
+      query: tabPrefixedQuery,
+      currentClicks: 5,
+      currentImpressions: 23,
+      currentPosition: 3.5,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "new",
+    },
+    {
+      query: newlinePrefixedQuery,
+      currentClicks: 2,
+      currentImpressions: 11,
+      currentPosition: 6,
+      comparisonClicks: null,
+      comparisonImpressions: null,
+      comparisonPosition: null,
+      status: "new",
+    },
+  ])], periods);
+  const [headers, ...rows] = parseGermanCsv(Buffer.from(csv, "utf8").toString("utf8"));
+  const tabRow = rows.find((row) => row[2] === `'${tabPrefixedQuery}`);
+  const newlineRow = rows.find((row) => row[2] === `'${newlinePrefixedQuery}`);
+
+  assert.equal(headers.length, 14);
+  assert.ok(tabRow, "der Tabulatorwert bleibt ein einzelnes, entschärftes Suchbegriff-Feld");
+  assert.ok(newlineRow, "der Zeilenumbruchwert bleibt ein einzelnes, entschärftes Suchbegriff-Feld");
+  assert.deepEqual(tabRow.slice(2, 6), [`'${tabPrefixedQuery}`, "5", "23", "3.5"]);
+  assert.deepEqual(newlineRow.slice(2, 6), [`'${newlinePrefixedQuery}`, "2", "11", "6"]);
+  assert.equal(rows.filter((row) => row[2] === `'${tabPrefixedQuery}`).length, 1);
+  assert.equal(rows.filter((row) => row[2] === `'${newlinePrefixedQuery}`).length, 1);
+  assert.ok(rows.every((row) => row.length === 14), "jede CSV-Zeile behält alle 14 Spalten");
+});
+
 test("entschärft Formelzeichen in Seiten- und Canonical-Adressen im CSV-Rundlauf", () => {
   const pageUrl = '=HYPERLINK("https://example.test","Seite")';
   const websiteCanonical = '+HYPERLINK("https://example.test","Website")';
