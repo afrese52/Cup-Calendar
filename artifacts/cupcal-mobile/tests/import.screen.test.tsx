@@ -1484,6 +1484,7 @@ test('meldet ein unbekanntes Snapshot-Alter, ohne es als veraltet auszugeben', a
 });
 
 test('zeigt geänderte Zeiten und Turnierdetails, aber keine Änderungen für neue oder gleiche Termine', async () => {
+  setPlatformOS('android');
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   mockPreviewImport.mockResolvedValue({
     ...preview,
@@ -1539,13 +1540,18 @@ test('zeigt geänderte Zeiten und Turnierdetails, aber keine Änderungen für ne
         previousTeamFormat: 'Duos',
         previousTournamentType: 'FNCS',
         previousCategory: 'Liga',
+        previousGameRuleset: 'Unranked',
+        previousTournamentSeries: 'FNCS 2025',
         previousStartTime: '2026-11-12T17:00:00.000Z',
         previousEndTime: '2026-11-12T21:00:00.000Z',
         gameMode: 'Battle Royale',
+        gameRuleset: 'Ranked',
+        tournamentSeries: 'FNCS',
         teamFormat: 'Solo',
         tournamentType: 'Cash Cup',
         category: 'Turnier',
-        warnings: [],
+        warnings: ['Die Turnierzuordnung muss geprüft werden.'],
+        reviewNotes: ['Kategorie nicht erkannt; Standardwert „Turnier“ wurde gesetzt.'],
         willUpdate: true,
       },
     ],
@@ -1568,6 +1574,23 @@ test('zeigt geänderte Zeiten und Turnierdetails, aber keine Änderungen für ne
   expect(screen.getByText(/Kategorie Liga → Turnier/)).toBeTruthy();
   expect(screen.queryByTestId('event-detail-changes-new-event')).toBeNull();
   expect(screen.queryByTestId('event-detail-changes-same-event')).toBeNull();
+  expect(screen.getByTestId('event-title-changed-event').props).toMatchObject({
+    accessible: true,
+    accessibilityRole: 'text',
+    accessibilityLabel: 'Termin: Termin mit Zeitänderung',
+  });
+  expect(screen.getByTestId('event-meta-changed-event').props.accessibilityLabel)
+    .toBe('Region: EU. Beginn: 12.11.2026, 19:00 Uhr. Spielformat: Solo. Regelwerk: Ranked. Turnierserie: FNCS.');
+  expect(screen.getByTestId('event-detail-changes-changed-event').props.accessibilityLabel)
+    .toBe('Geänderte Angaben für Termin mit Zeitänderung. Titel: vorher Alter Titel. Jetzt Termin mit Zeitänderung. Spielformat: vorher Duos. Jetzt Solo. Spielmodus: vorher Reload. Jetzt Battle Royale. Regelwerk: vorher Unranked. Jetzt Ranked. Turnierserie: vorher FNCS 2025. Jetzt FNCS. Turniertyp: vorher FNCS. Jetzt Cash Cup. Kategorie: vorher Liga. Jetzt Turnier.');
+  expect(screen.getByTestId('event-time-changes-changed-event').props.accessibilityLabel)
+    .toBe('Geänderte Zeiten für Termin mit Zeitänderung. Startzeit: vorher 12.11.2026, 18:00 Uhr. Jetzt 12.11.2026, 19:00 Uhr. Endzeit: vorher 12.11.2026, 22:00 Uhr. Jetzt 12.11.2026, 21:00 Uhr.');
+  expect(screen.getByTestId('event-notes-changed-event').props.accessibilityLabel)
+    .toBe('Hinweise für Termin mit Zeitänderung. Warnungen: Die Turnierzuordnung muss geprüft werden. Hinweise zu automatisch gesetzten Standardwerten: Kategorie nicht erkannt; Standardwert „Turnier“ wurde gesetzt.');
+  expect(screen.getByTestId('event-state-changed-event').props.accessibilityLabel)
+    .toBe('Importstatus für Termin mit Zeitänderung: Prüfen.');
+  expect(screen.queryByTestId('event-notes-new-event')).toBeNull();
+  expect(screen.queryByTestId('event-notes-same-event')).toBeNull();
 });
 
 test('zeigt auch geänderte Termine außerhalb der ersten zwanzig Vorschauzeilen', async () => {

@@ -198,6 +198,48 @@ function hasPreviewChanges(event: MhtImportPreview['events'][number]) {
   );
 }
 
+function eventDetailChangesAccessibilityLabel(event: MhtImportPreview['events'][number]) {
+  const changes: string[] = [];
+  if (event.previousTitle) changes.push(`Titel: vorher ${event.previousTitle}. Jetzt ${event.title}.`);
+  if (event.previousTeamFormat) changes.push(`Spielformat: vorher ${event.previousTeamFormat}. Jetzt ${event.teamFormat}.`);
+  if (event.previousGameMode) changes.push(`Spielmodus: vorher ${event.previousGameMode}. Jetzt ${event.gameMode}.`);
+  if (event.previousGameRuleset) changes.push(`Regelwerk: vorher ${event.previousGameRuleset}. Jetzt ${event.gameRuleset ?? 'unbekannt'}.`);
+  if (event.previousTournamentSeries) changes.push(`Turnierserie: vorher ${event.previousTournamentSeries}. Jetzt ${event.tournamentSeries ?? 'keine'}.`);
+  if (event.previousTournamentType) changes.push(`Turniertyp: vorher ${event.previousTournamentType}. Jetzt ${event.tournamentType}.`);
+  if (event.previousCategory) changes.push(`Kategorie: vorher ${event.previousCategory}. Jetzt ${event.category}.`);
+  return `Geänderte Angaben für ${event.title}. ${changes.join(' ')}`;
+}
+
+function eventTimeChangesAccessibilityLabel(
+  event: MhtImportPreview['events'][number],
+  timeZone: string,
+) {
+  const changes: string[] = [];
+  if (event.previousStartTime) {
+    changes.push(
+      `Startzeit: vorher ${formatImportTime(event.previousStartTime, timeZone)} Uhr. Jetzt ${formatImportTime(event.startTime, timeZone)} Uhr.`,
+    );
+  }
+  if (event.previousEndTime) {
+    changes.push(
+      `Endzeit: vorher ${formatImportTime(event.previousEndTime, timeZone)} Uhr. Jetzt ${formatImportTime(event.endTime, timeZone)} Uhr.`,
+    );
+  }
+  return `Geänderte Zeiten für ${event.title}. ${changes.join(' ')}`;
+}
+
+function eventNotesAccessibilityLabel(
+  event: MhtImportPreview['events'][number],
+  reviewNotes: string[],
+) {
+  const notes: string[] = [];
+  if (event.warnings.length > 0) notes.push(`Warnungen: ${event.warnings.join(' ')}`);
+  if (reviewNotes.length > 0) {
+    notes.push(`Hinweise zu automatisch gesetzten Standardwerten: ${reviewNotes.join(' ')}`);
+  }
+  return `Hinweise für ${event.title}. ${notes.join(' ')}`;
+}
+
 function resultCopy(result: MhtImportResult) {
   return `${result.importedCount} Termine gespeichert: ${result.insertedCount} neu, ${result.updatedCount} aktualisiert. ${result.skippedWarningCount} mit unklarer Zuordnung, ${result.skippedPastCount} vergangene Termine und ${result.skippedInvalidCount} fehlerhafte Karten wurden übersprungen.`;
 }
@@ -944,11 +986,32 @@ export default function AdminImportScreen() {
                     {visiblePreviewEvents.map((event) => {
                       const reviewNotes = event.reviewNotes ?? [];
                       const hasWarnings = event.warnings.length > 0 || reviewNotes.length > 0;
+                      const eventStatus = event.warnings.length > 0
+                        ? 'Prüfen'
+                        : reviewNotes.length > 0
+                          ? 'Standardwert'
+                          : event.willUpdate
+                            ? 'Update'
+                            : 'Neu';
                       return (
                         <View key={event.id} style={[styles.eventRow, { borderBottomColor: colors.border }]}>
                           <View style={styles.eventCopy}>
-                            <Text style={[styles.eventTitle, { color: colors.foreground }]}>{event.title}</Text>
-                            <Text style={[styles.eventMeta, { color: colors.mutedForeground }]}>
+                            <Text
+                              accessible
+                              accessibilityRole="text"
+                              accessibilityLabel={`Termin: ${event.title}`}
+                              testID={`event-title-${event.id}`}
+                              style={[styles.eventTitle, { color: colors.foreground }]}
+                            >
+                              {event.title}
+                            </Text>
+                            <Text
+                              accessible
+                              accessibilityRole="text"
+                              accessibilityLabel={`Region: ${event.region ?? preview.region}. Beginn: ${formatImportTime(event.startTime, preview.timeZone)} Uhr. Spielformat: ${event.teamFormat}. ${event.gameRuleset ? `Regelwerk: ${event.gameRuleset}.` : `Spielmodus: ${event.gameMode}.`}${event.tournamentSeries ? ` Turnierserie: ${event.tournamentSeries}.` : ''}`}
+                              testID={`event-meta-${event.id}`}
+                              style={[styles.eventMeta, { color: colors.mutedForeground }]}
+                            >
                               {event.region ?? preview.region} · {formatImportTime(event.startTime, preview.timeZone)} · {event.teamFormat} · {event.gameRuleset ?? event.gameMode}
                               {event.tournamentSeries ? ` · ${event.tournamentSeries}` : ''}
                             </Text>
@@ -960,6 +1023,9 @@ export default function AdminImportScreen() {
                               || event.previousTournamentType
                               || event.previousCategory ? (
                                 <Text
+                                  accessible
+                                  accessibilityRole="text"
+                                  accessibilityLabel={eventDetailChangesAccessibilityLabel(event)}
                                   testID={`event-detail-changes-${event.id}`}
                                   style={[styles.timeChangeText, { color: colors.categoryLeague }]}
                                 >
@@ -981,6 +1047,9 @@ export default function AdminImportScreen() {
                               ) : null}
                             {event.previousStartTime || event.previousEndTime ? (
                               <Text
+                                accessible
+                                accessibilityRole="text"
+                                accessibilityLabel={eventTimeChangesAccessibilityLabel(event, preview.timeZone)}
                                 testID={`event-time-changes-${event.id}`}
                                 style={[styles.timeChangeText, { color: colors.categoryLeague }]}
                               >
@@ -994,19 +1063,25 @@ export default function AdminImportScreen() {
                               </Text>
                             ) : null}
                             {hasWarnings ? (
-                              <Text style={[styles.warningText, { color: colors.warning }]}>
+                              <Text
+                                accessible
+                                accessibilityRole="text"
+                                accessibilityLabel={eventNotesAccessibilityLabel(event, reviewNotes)}
+                                testID={`event-notes-${event.id}`}
+                                style={[styles.warningText, { color: colors.warning }]}
+                              >
                                 {[...event.warnings, ...reviewNotes].join(' ')}
                               </Text>
                             ) : null}
                           </View>
-                          <Text style={[styles.eventState, { color: hasWarnings ? colors.warning : event.willUpdate ? colors.categoryLeague : colors.success }]}>
-                            {event.warnings.length > 0
-                              ? 'Prüfen'
-                              : reviewNotes.length > 0
-                                ? 'Standardwert'
-                                : event.willUpdate
-                                  ? 'Update'
-                                  : 'Neu'}
+                          <Text
+                            accessible
+                            accessibilityRole="text"
+                            accessibilityLabel={`Importstatus für ${event.title}: ${eventStatus}.`}
+                            testID={`event-state-${event.id}`}
+                            style={[styles.eventState, { color: hasWarnings ? colors.warning : event.willUpdate ? colors.categoryLeague : colors.success }]}
+                          >
+                            {eventStatus}
                           </Text>
                         </View>
                       );
