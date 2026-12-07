@@ -589,6 +589,48 @@ test('verwirft wartende App-Link-Ereignisse, wenn der Bildschirm vor der Start-U
   }
 });
 
+test('führt einen gepufferten Kontolöschlink nach dem Schließen nicht mehr aus', async () => {
+  const initialUrl = deferred<string | null>();
+  const stateUpdates = trackStateUpdatesAfterUnmount();
+  mockInitialUrlPromise.current = initialUrl.promise;
+
+  try {
+    const view = await render(<ConfirmEmailScreen />);
+
+    expect(mockUrlListener.current).not.toBeNull();
+    await act(async () => {
+      mockUrlListener.current?.({
+        url: 'cupcal-android://auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code',
+      });
+      await Promise.resolve();
+    });
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(mockDeletionConfirm).not.toHaveBeenCalled();
+    expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    await act(async () => {
+      initialUrl.resolve(null);
+      await initialUrl.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
+    expect(mockDeletionConfirm).not.toHaveBeenCalled();
+    expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+    expect(mockPersistedSession).toBeNull();
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
+});
+
 test('ignoriert einen verspäteten Link nach dem Schließen trotz bereits registriertem Listener', async () => {
   const stateUpdates = trackStateUpdatesAfterUnmount();
   mockInitialUrl.current =
