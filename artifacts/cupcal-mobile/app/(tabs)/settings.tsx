@@ -178,6 +178,10 @@ export default function SettingsScreen() {
   const [confirmationResendClock, setConfirmationResendClock] = useState(() => Date.now());
   const [confirmationResendCooldownLoaded, setConfirmationResendCooldownLoaded] = useState(false);
   const announcedResendCooldownCompletionRef = useRef<number | null>(null);
+  const [passwordLinkRetryAvailableAt, setPasswordLinkRetryAvailableAt] = useState<number | null>(null);
+  const [passwordLinkRetryClock, setPasswordLinkRetryClock] = useState(() => Date.now());
+  const [passwordLinkRetryStatus, setPasswordLinkRetryStatus] = useState<string | null>(null);
+  const announcedPasswordLinkRetryCompletionRef = useRef<number | null>(null);
   const sessionRef = useRef<Session | null>(session);
   const sessionSwitchRevisionRef = useRef(0);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
@@ -197,6 +201,21 @@ export default function SettingsScreen() {
   const confirmationResendSecondsLeft = confirmationResendAvailableAt === null
     ? 0
     : Math.max(0, Math.ceil((confirmationResendAvailableAt - confirmationResendClock) / 1000));
+  const passwordLinkRetrySecondsLeft = passwordLinkRetryAvailableAt === null
+    ? 0
+    : Math.max(0, Math.ceil((passwordLinkRetryAvailableAt - passwordLinkRetryClock) / 1000));
+  const passwordLinkRetryLocked =
+    Platform.OS === 'android'
+    && authMode === 'forgot-password'
+    && passwordLinkRetrySecondsLeft > 0;
+  const passwordLinkRetryTimeLabel = passwordLinkRetrySecondsLeft === 1
+    ? '1 Sekunde'
+    : `${passwordLinkRetrySecondsLeft} Sekunden`;
+  const passwordLinkRetryCountdownLabel = passwordLinkRetrySecondsLeft === 1
+    ? 'Erneut senden in 1 Sekunde'
+    : `Erneut senden in ${passwordLinkRetrySecondsLeft} Sekunden`;
+  const passwordLinkRetryAccessibilityLabel =
+    `Passwortlink erneut anfordern. Gesperrt. Noch ${passwordLinkRetryTimeLabel} Wartezeit.`;
   const confirmationResendEmail = (registrationConfirmationEmail ?? email).trim();
   const confirmationResendHasEmail = confirmationResendEmail.length > 0;
   const confirmationResendDisabled =
@@ -279,6 +298,34 @@ export default function SettingsScreen() {
       appStateSubscription.remove();
     };
   }, [confirmationResendAvailableAt]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || passwordLinkRetryAvailableAt === null) return;
+
+    const refreshPasswordLinkRetryCountdown = () => {
+      const now = Date.now();
+      setPasswordLinkRetryClock(now);
+      if (now >= passwordLinkRetryAvailableAt) {
+        setPasswordLinkRetryAvailableAt(null);
+        if (announcedPasswordLinkRetryCompletionRef.current !== passwordLinkRetryAvailableAt) {
+          announcedPasswordLinkRetryCompletionRef.current = passwordLinkRetryAvailableAt;
+          setAuthError(null);
+          setPasswordLinkRetryStatus(
+            'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Passwortlink anfordern.',
+          );
+        }
+      }
+    };
+    refreshPasswordLinkRetryCountdown();
+    const timer = setInterval(refreshPasswordLinkRetryCountdown, 1000);
+    const appStateSubscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') refreshPasswordLinkRetryCountdown();
+    });
+    return () => {
+      clearInterval(timer);
+      appStateSubscription.remove();
+    };
+  }, [passwordLinkRetryAvailableAt]);
 
   useEffect(() => {
     if (accountDeletionRetryAvailableAt === null) return;
@@ -569,6 +616,11 @@ export default function SettingsScreen() {
 
   const submitAuth = async () => {
     if (!supabase || isSubmittingAuthRef.current) return;
+    if (
+      Platform.OS === 'android'
+      && authMode === 'forgot-password'
+      && passwordLinkRetrySecondsLeft > 0
+    ) return;
 
     const submittedAccountFocusGeneration = accountFocusGenerationRef.current;
     const reportRequestError = (message: string, recoveryEmail: string | null = null) => {
@@ -602,6 +654,9 @@ export default function SettingsScreen() {
     setAuthError(null);
     recoveryErrorEmailRef.current = null;
     setAuthMessage(null);
+    if (submittedMode === 'forgot-password' && Platform.OS === 'android') {
+      setPasswordLinkRetryStatus(null);
+    }
     const preserveConfirmedSession = () => {
       if (
         (submittedMode !== 'sign-in' && submittedMode !== 'sign-up')
@@ -669,6 +724,18 @@ export default function SettingsScreen() {
         }
         if (result.clearPassword) setPassword('');
       } else {
+        if (
+          submittedMode === 'forgot-password'
+          && Platform.OS === 'android'
+          && typeof result.retryAfterSeconds === 'number'
+          && result.retryAfterSeconds > 0
+        ) {
+          const availableAt = Date.now() + result.retryAfterSeconds * 1000;
+          announcedPasswordLinkRetryCompletionRef.current = null;
+          setPasswordLinkRetryAvailableAt(availableAt);
+          setPasswordLinkRetryClock(Date.now());
+          setPasswordLinkRetryStatus(null);
+        }
         reportRequestError(
           result.error,
           submittedMode === 'forgot-password' ? normalizedEmail : null,
@@ -841,6 +908,21 @@ export default function SettingsScreen() {
       : authMode === 'sign-in'
         ? 'Anmelden'
         : 'Konto erstellen';
+  const authSubmitButtonDisabled = isSubmittingAuth || passwordLinkRetryLocked;
+  const authSubmitAccessibilityLabel = submittingAction === 'submit'
+    ? authMode === 'forgot-password'
+      ? 'Passwortlink wird angefordert'
+      : authMode === 'sign-in'
+        ? 'Anmeldung läuft'
+        : 'Registrierung läuft'
+    : passwordLinkRetryLocked
+      ? passwordLinkRetryAccessibilityLabel
+      : authSubmitLabel;
+  const authSubmitVisibleLabel = submittingAction === 'submit'
+    ? 'Einen Moment …'
+    : passwordLinkRetryLocked
+      ? passwordLinkRetryCountdownLabel
+      : authSubmitLabel;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -1264,38 +1346,41 @@ export default function SettingsScreen() {
                   {authError}
                 </Text>
               ) : null}
+              {authMode === 'forgot-password' && passwordLinkRetryStatus ? (
+                <Text
+                  accessible
+                  accessibilityRole="text"
+                  accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : 'none'}
+                  testID="password-link-retry-after-status"
+                  style={[styles.authNotice, { color: colors.mutedForeground }]}
+                >
+                  {passwordLinkRetryStatus}
+                </Text>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={
-                  submittingAction === 'submit'
-                    ? authMode === 'forgot-password'
-                      ? 'Passwortlink wird angefordert'
-                      : authMode === 'sign-in'
-                        ? 'Anmeldung läuft'
-                        : 'Registrierung läuft'
-                    : authSubmitLabel
-                }
+                accessibilityLabel={authSubmitAccessibilityLabel}
                 accessibilityHint={
                   authMode === 'forgot-password'
                     ? 'Sendet einen Link an die angegebene E-Mail-Adresse.'
                     : undefined
                 }
                 accessibilityState={{
-                  disabled: isSubmittingAuth,
+                  disabled: authSubmitButtonDisabled,
                   busy: submittingAction === 'submit',
                 }}
                 testID="auth-submit-button"
-                disabled={isSubmittingAuth}
+                disabled={authSubmitButtonDisabled}
                 onPress={() => void submitAuth()}
                 style={({ pressed }) => [
                   styles.primaryButton,
                   { backgroundColor: colors.primary },
-                  pressed && !isSubmittingAuth ? styles.pressed : null,
-                  isSubmittingAuth ? styles.disabled : null,
+                  pressed && !authSubmitButtonDisabled ? styles.pressed : null,
+                  authSubmitButtonDisabled ? styles.disabled : null,
                 ]}
               >
                 <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-                  {submittingAction === 'submit' ? 'Einen Moment …' : authSubmitLabel}
+                  {authSubmitVisibleLabel}
                 </Text>
               </Pressable>
               {authMode === 'sign-in' ? (

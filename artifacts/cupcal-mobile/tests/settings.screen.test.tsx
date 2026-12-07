@@ -4390,6 +4390,120 @@ test.each([
   },
 );
 
+test('sperrt den Android-Passwortlink-Versand bis die Supabase-Wartezeit abgelaufen ist', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const retryAfterSeconds = 5;
+  const email = 'test@example.invalid';
+  auth.resetPasswordForEmail
+    .mockResolvedValueOnce({
+      error: Object.assign(new Error('Too many requests'), {
+        code: 'over_email_send_rate_limit',
+        status: 429,
+        retryAfter: retryAfterSeconds,
+      }),
+    })
+    .mockResolvedValueOnce({ error: null });
+  let view: Awaited<ReturnType<typeof render>> | undefined;
+
+  try {
+    view = await openSettings();
+    await fireEvent.press(view.getByTestId('forgot-password-button'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), email);
+    jest.useFakeTimers();
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 5 Sekunden und versuche es dann erneut.',
+    );
+    expect(view.getByTestId('auth-email-input').props.value).toBe(email);
+    const submitButton = view.getByTestId('auth-submit-button');
+    expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(submitButton.props.accessibilityLabel)
+      .toBe('Passwortlink erneut anfordern. Gesperrt. Noch 5 Sekunden Wartezeit.');
+    expect(view.getByText('Erneut senden in 5 Sekunden')).toBeTruthy();
+
+    await fireEvent.press(submitButton);
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(view.getByText('Erneut senden in 2 Sekunden')).toBeTruthy();
+    expect(submitButton.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    await fireEvent.press(submitButton);
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    await waitFor(() => {
+      expect(submitButton.props.accessibilityState).toEqual({ disabled: false, busy: false });
+    });
+    expect(submitButton.props.accessibilityLabel).toBe('Link anfordern');
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+    expect(view.getByTestId('password-link-retry-after-status').props.children).toBe(
+      'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Passwortlink anfordern.',
+    );
+
+    await fireEvent.press(submitButton);
+
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+    expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, email, {
+      redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+    });
+    expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, email, {
+      redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+    });
+  } finally {
+    if (view) {
+      await act(async () => {
+        view!.unmount();
+      });
+    }
+    jest.useRealTimers();
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalPlatformOS,
+    });
+  }
+});
+
+test('zeigt bei HTTP 429 ohne Retry-After den allgemeinen Wartehinweis auf Android', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.resetPasswordForEmail.mockResolvedValueOnce({
+    error: Object.assign(new Error('Too many requests'), {
+      code: 'over_email_send_rate_limit',
+      status: 429,
+    }),
+  });
+
+  try {
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('forgot-password-button'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+    );
+    expect(view.getByTestId('auth-email-input').props.value).toBe('test@example.invalid');
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState)
+      .toEqual({ disabled: false, busy: false });
+    expect(view.queryByTestId('password-link-retry-after-status')).toBeNull();
+  } finally {
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalPlatformOS,
+    });
+  }
+});
+
 test('zeigt bei unbekanntem Passwortlink-Fehler eine sichere Meldung und behält die E-Mail-Adresse', async () => {
   const technicalMessage = 'private@example.invalid: unexpected_auth_error at https://auth.example.invalid (HTTP 400)';
   auth.resetPasswordForEmail.mockResolvedValueOnce({
