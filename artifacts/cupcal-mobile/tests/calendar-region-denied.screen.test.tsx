@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import CalendarScreen from '../app/(tabs)/index';
 
 const mockContext: { current: Record<string, any> } = { current: {} };
@@ -149,6 +149,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   if (originalPlatformDescriptor) {
     Object.defineProperty(Platform, 'OS', originalPlatformDescriptor);
   }
@@ -158,6 +159,8 @@ test.each(['ios', 'android'] as const)(
   'lässt nach abgelehnter Standortfreigabe die manuelle Regionswahl auf %s erreichbar',
   async (platform) => {
     setPlatformOS(platform);
+    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
     let savedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
     mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
       savedPreference = preference as { region: string; source: 'automatic' | 'manual' };
@@ -165,9 +168,21 @@ test.each(['ios', 'android'] as const)(
 
     const firstOpen = await renderCalendarScreen();
     await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
+    const deniedMessage =
+      'Standortfreigabe wurde abgelehnt. Tippe auf „Automatisch“, um erneut zu fragen, oder wähle die Region manuell.';
     await waitFor(() =>
-      expect(firstOpen.getByText(/Standortfreigabe wurde abgelehnt/)).toBeTruthy(),
+      expect(firstOpen.getByText(deniedMessage)).toBeTruthy(),
     );
+    const status = firstOpen.getByTestId('calendar-region-status');
+    const deniedMessageNode = firstOpen.getByTestId('calendar-region-message');
+    expect(status.props.accessibilityRole).toBe('text');
+    expect(status.props.accessibilityLabel).toBe('Manuell ausgewählt · Alle Regionen');
+    expect(deniedMessageNode.props.accessibilityLabel).toBe(deniedMessage);
+    if (platform === 'ios') {
+      expect(announceSpy).toHaveBeenCalledWith(deniedMessage);
+    } else {
+      expect(deniedMessageNode.props.accessibilityLiveRegion).toBe('polite');
+    }
     expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial');
 
     await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
@@ -176,6 +191,12 @@ test.each(['ios', 'android'] as const)(
     );
     expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
       .toBe(true);
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityLabel)
+      .toBe('Region: NAE');
+    expect(status.props.accessibilityLabel).toBe('Manuell ausgewählt · NAE');
+    await waitFor(() => expect(announceSpy).toHaveBeenCalledWith(
+      'Filterstatus aktualisiert. Terminart: Alle Termine; Spielmerkmal: Alle Spielmerkmale; Region: NAE. Keine passenden Termine.',
+    ));
     expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1);
     firstOpen.unmount();
   },

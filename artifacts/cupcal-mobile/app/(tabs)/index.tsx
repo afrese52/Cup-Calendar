@@ -328,14 +328,10 @@ export default function CalendarScreen() {
   }, [detectRegion]);
 
   useEffect(() => {
-    if (
-      Platform.OS === 'ios' &&
-      regionStatus === 'services-disabled' &&
-      regionMessage
-    ) {
+    if (Platform.OS === 'ios' && regionMessage) {
       AccessibilityInfo.announceForAccessibility(regionMessage);
     }
-  }, [regionMessage, regionStatus]);
+  }, [regionMessage]);
 
   const selectRegionManually = (region: CalendarRegionFilter) => {
     manualSelectionMade.current = true;
@@ -803,6 +799,9 @@ export default function CalendarScreen() {
                 <View style={styles.regionStatusRow}>
                   <Feather name="map-pin" size={13} color={colors.primary} />
                   <Text
+                    testID="calendar-region-status"
+                    accessibilityRole="text"
+                    accessibilityLabel={regionStatusLabel}
                     accessibilityLiveRegion="polite"
                     style={[styles.regionStatusText, { color: colors.mutedForeground }]}
                     numberOfLines={2}
@@ -846,6 +845,8 @@ export default function CalendarScreen() {
                 </Text>
                 {regionMessage ? (
                   <Text
+                    accessibilityRole="text"
+                    accessibilityLabel={regionMessage}
                     accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
                     style={[styles.regionMessage, { color: colors.warning }]}
                     testID="calendar-region-message"
