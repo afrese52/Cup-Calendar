@@ -1139,31 +1139,24 @@ test.each(['ios', 'android'] as const)(
     } as never);
 
     const firstOpen = await render(<CalendarScreen />);
-    await waitFor(() => expect(firstOpen.getByTestId('calendar-filter')).toBeTruthy());
     expect(firstOpen.getByTestId('calendar-filter').props.accessibilityHint).toBe(
       'Öffnet Terminart, Spielmerkmal und manuelle Regionsauswahl.',
     );
     await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
-    await waitFor(() =>
-      expect(
-        firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/),
-      ).toBeTruthy(),
-    );
+    await waitFor(() => {
+      expect(firstOpen.getByText(/Standortdienste dieses Geräts sind ausgeschaltet/)).toBeTruthy();
+      expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded).toBe(true);
+      if (platform === 'ios') {
+        expect(announceForAccessibilitySpy).toHaveBeenCalledWith(disabledLocationMessage);
+      }
+    });
     const locationMessage = firstOpen.getByTestId('calendar-region-message');
     expect(locationMessage.props.accessibilityLiveRegion).toBe(
       platform === 'android' ? 'polite' : undefined,
     );
-    if (platform === 'ios') {
-      await waitFor(() =>
-        expect(announceForAccessibilitySpy).toHaveBeenCalledWith(disabledLocationMessage),
-      );
-    } else {
+    if (platform === 'android') {
       expect(announceForAccessibilitySpy).not.toHaveBeenCalledWith(disabledLocationMessage);
     }
-    await waitFor(() =>
-      expect(firstOpen.getByTestId('calendar-filter').props.accessibilityState.expanded)
-        .toBe(true),
-    );
     expect(firstOpen.getByText('REGION').props.accessibilityLabel).toBe(
       'Region manuell auswählen',
     );

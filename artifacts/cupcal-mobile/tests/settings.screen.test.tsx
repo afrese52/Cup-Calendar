@@ -5509,6 +5509,67 @@ test.each(['success', 'error'] as const)(
   },
 );
 
+test('wertet eine Token-Erneuerung während der Android-Abmeldung nicht als Kontowechsel', async () => {
+  const originalPlatformOS = Platform.OS;
+  let finishSignOut: ((result: { error: Error | null }) => void) | undefined;
+  let signOutCompleted = false;
+  const completeSignOut = (result: { error: Error | null }) => {
+    if (!finishSignOut || signOutCompleted) return;
+    signOutCompleted = true;
+    finishSignOut(result);
+  };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.signOut.mockImplementation(
+    () => new Promise((resolve) => { finishSignOut = resolve; }),
+  );
+
+  try {
+    const view = await render(<SettingsScreen />);
+    expect(await view.findByText('test@example.invalid')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('sign-out-button'));
+    await waitFor(() => {
+      expect(view.getByTestId('sign-out-button').props.accessibilityState).toEqual({
+        disabled: true,
+        busy: true,
+      });
+    });
+
+    const refreshedSession = {
+      ...testSession,
+      access_token: 'refreshed-during-signout-token',
+      refresh_token: 'refreshed-during-signout-refresh-token',
+    };
+    await act(async () => {
+      mockSupabase.__emitAuthStateChange('TOKEN_REFRESHED', refreshedSession);
+    });
+    expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+    expect(view.getByText('test@example.invalid')).toBeTruthy();
+    expect(view.getByTestId('sign-out-status').props.children).toBe(
+      'Abmeldung läuft. Bitte warten.',
+    );
+    expect(view.getByTestId('sign-out-button').props.accessibilityLabel).toBe('Abmeldung läuft');
+    expect(view.getByTestId('sign-out-button').props.accessibilityState).toEqual({
+      disabled: true,
+      busy: true,
+    });
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+
+    await act(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+      completeSignOut({ error: null });
+    });
+    expect(view.queryByTestId('sign-out-status')).toBeNull();
+    expect(view.getByTestId('auth-success-message').props.children).toBe('Du bist abgemeldet.');
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+  } finally {
+    if (!signOutCompleted) {
+      await act(async () => completeSignOut({ error: new Error('Testabmeldung wurde aufgeräumt') }));
+    }
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('verwirft eine verspätete Abmeldeantwort nach einem externen Sitzungswechsel', async () => {
   auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
   let finishSignOut!: (result: { error: Error | null }) => void;
