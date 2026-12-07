@@ -106,9 +106,14 @@ const getRecoveryErrorPresentation = (error: unknown) => {
     || code === 'over_email_send_rate_limit'
     || message.includes('rate limit')
     || message.includes('too many requests');
+  const isServerUnavailable =
+    typeof details.status === 'number'
+    && details.status >= 500
+    && details.status < 600;
 
   return {
     isRateLimited,
+    isServerUnavailable,
     retryAfterSeconds: isRateLimited ? getRateLimitRetryAfterSeconds(error) : null,
     message: friendlyPasswordResetError(error, 'Der Wiederherstellungslink konnte nicht geprüft werden.'),
   };
@@ -139,6 +144,7 @@ export default function ResetPasswordScreen() {
   const [isReturningToSignIn, setIsReturningToSignIn] = useState(false);
   const isReturningToSignInRef = useRef(false);
   const [isRecoveryRateLimited, setIsRecoveryRateLimited] = useState(false);
+  const [isRecoveryServerUnavailable, setIsRecoveryServerUnavailable] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaveErrorAnnounced, setIsSaveErrorAnnounced] = useState(false);
   const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
@@ -238,6 +244,7 @@ export default function ResetPasswordScreen() {
       if (!isMounted) return;
 
       setIsRecoveryReady(isReady);
+      setIsRecoveryServerUnavailable(false);
       setErrorMessage(
         isReady
           ? null
@@ -249,6 +256,7 @@ export default function ResetPasswordScreen() {
         const wasRecoveryUrl = await handlePasswordResetUrl(url);
         if (wasRecoveryUrl) {
           setIsRecoveryRateLimited(false);
+          setIsRecoveryServerUnavailable(false);
           setRetryAvailableAt(null);
           setRetryWaitSeconds(0);
           setRetryWaitFinished(false);
@@ -260,6 +268,7 @@ export default function ResetPasswordScreen() {
         setIsRecoveryReady(false);
         const presentation = getRecoveryErrorPresentation(error);
         setIsRecoveryRateLimited(presentation.isRateLimited);
+        setIsRecoveryServerUnavailable(presentation.isServerUnavailable);
         if (presentation.retryAfterSeconds !== null) {
           setRetryAvailableAt(Date.now() + presentation.retryAfterSeconds * 1_000);
           setRetryWaitSeconds(presentation.retryAfterSeconds);
@@ -283,6 +292,7 @@ export default function ResetPasswordScreen() {
           : 'Die Wiederherstellungssitzung ist abgelaufen oder ungültig. Fordere bitte einen neuen Link an.',
       );
       setIsRecoveryRateLimited(false);
+      setIsRecoveryServerUnavailable(false);
     });
 
     const linkSubscription = Linking.addEventListener('url', ({ url }) => {
@@ -301,6 +311,7 @@ export default function ResetPasswordScreen() {
           setIsRecoveryReady(false);
           const presentation = getRecoveryErrorPresentation(error);
           setIsRecoveryRateLimited(presentation.isRateLimited);
+          setIsRecoveryServerUnavailable(presentation.isServerUnavailable);
           if (presentation.retryAfterSeconds !== null) {
             setRetryAvailableAt(Date.now() + presentation.retryAfterSeconds * 1_000);
             setRetryWaitSeconds(presentation.retryAfterSeconds);
@@ -485,6 +496,8 @@ export default function ResetPasswordScreen() {
               ? 'Der Wiederherstellungslink wird geprüft …'
               : isRecoveryReady
                 ? 'Lege ein neues Passwort für dein CupCal-Konto fest.'
+                : isRecoveryServerUnavailable
+                  ? 'Der Wiederherstellungslink konnte noch nicht geprüft werden. Bitte versuche es in Kürze erneut.'
                 : isRecoveryRateLimited
                   ? retryWaitFinished
                     ? 'Die Wartezeit ist abgelaufen. Öffne den Wiederherstellungslink aus deiner E-Mail erneut.'
