@@ -1001,6 +1001,26 @@ test('fordert einen Bestätigungslink mit der CupCal-Rücksprungadresse erneut a
       error: 'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
     });
   });
+
+  await t.test('gibt die Serverfrist aus HTTP 429 an den Bildschirm weiter', async () => {
+    const result = await resendAccountConfirmation({
+      email: 'test@example.invalid',
+      emailConfirmationRedirectTo: 'cupcal-android://auth/confirm',
+      requestEmailConfirmation: async () => {
+        throw Object.assign(new Error('Too many requests'), {
+          code: 'over_email_send_rate_limit',
+          status: 429,
+          retryAfter: 5,
+        });
+      },
+    });
+
+    assert.deepEqual(result, {
+      ok: false,
+      error: 'Zu viele Versuche in kurzer Zeit. Bitte warte noch 5 Sekunden und versuche es dann erneut.',
+      retryAfterSeconds: 5,
+    });
+  });
 });
 
 test('meldet zuverlässig ab und unterscheidet lokale von globaler Abmeldung', async (t) => {
