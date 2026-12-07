@@ -3611,6 +3611,19 @@ test("schützt die Importhistorie vor nicht angemeldeten und nicht freigegebenen
     assert.equal(invalidDateResponse.status, 400);
     assert.match((await invalidDateResponse.json()).error, /Datum ist ungültig/);
     assert.equal(historyRequestCount, 2);
+
+    historyEntries.splice(0);
+    const emptyHistoryResponse = await fetch(historyUrl, {
+      headers: { Authorization: "Bearer authorized-admin-token" },
+    });
+    assert.equal(emptyHistoryResponse.status, 200);
+    const emptyHistoryResult = await emptyHistoryResponse.json();
+    assert.deepEqual(emptyHistoryResult, { entries: [] });
+    assert.deepEqual(
+      GetAdminImportHistoryResponse.parse(emptyHistoryResult),
+      { entries: [] },
+    );
+    assert.equal(historyRequestCount, 3);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
