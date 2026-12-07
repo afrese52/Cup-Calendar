@@ -115,7 +115,10 @@ const getRecoveryErrorPresentation = (error: unknown) => {
     isRateLimited,
     isServerUnavailable,
     retryAfterSeconds: isRateLimited ? getRateLimitRetryAfterSeconds(error) : null,
-    message: friendlyPasswordResetError(error, 'Der Wiederherstellungslink konnte nicht geprüft werden.'),
+    message: friendlyPasswordResetError(
+      error,
+      'Die Wiederherstellung konnte nicht geprüft werden. Bitte öffne den Link erneut oder fordere in den Einstellungen einen neuen Wiederherstellungslink an.',
+    ),
   };
 };
 

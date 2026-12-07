@@ -434,6 +434,28 @@ test('fordert nach dem Neustart einen neuen Link an, wenn keine Recovery-Sitzung
   expect(view.queryByTestId('reset-password-submit-button')).toBeNull();
 });
 
+test('blockiert das Reset-Formular bei einem Speicherlesefehler und zeigt sichere nächste Schritte', async () => {
+  mockRecoveryPending = false;
+  mockRestoreRecoverySession.mockRejectedValue(
+    new Error('SecureStore read failed: private storage detail'),
+  );
+
+  const view = await render(<ResetPasswordScreen />);
+
+  const nextStepMessage = await view.findByText(
+    'Die Wiederherstellung konnte nicht geprüft werden. Bitte öffne den Link erneut oder fordere in den Einstellungen einen neuen Wiederherstellungslink an.',
+  );
+  expect(nextStepMessage.props.accessible).toBe(true);
+  expect(nextStepMessage.props.accessibilityRole).toBe('alert');
+  expect(view.getByTestId('reset-password-return-button')).toBeTruthy();
+  expect(view.queryByTestId('reset-password-input')).toBeNull();
+  expect(view.queryByTestId('reset-password-confirm-input')).toBeNull();
+  expect(view.queryByTestId('reset-password-submit-button')).toBeNull();
+  expect(view.queryByText(/SecureStore read failed|private storage detail/i)).toBeNull();
+  expect(mockRestoreRecoverySession).toHaveBeenCalledTimes(1);
+  expect(mockSaveNewPassword).not.toHaveBeenCalled();
+});
+
 test('weist beim Zurücksetzen fünf Emojis sichtbar ab und akzeptiert sechs', async () => {
   mockSaveNewPassword.mockImplementation(async (password: string) => {
     if ([...password].length < 6) {
