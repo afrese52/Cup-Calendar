@@ -22,6 +22,7 @@
     "check:search-console-type-drift": "node scripts/check-search-console-type-drift.mjs",
     "test:supabase-password-live": "node scripts/runSupabasePasswordLiveTests.mjs",
     "test:supabase-password-boundaries-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite boundaries",
+    "test:supabase-password-sessions-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite sessions",
     "test:supabase-password-recovery-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite recovery",
     "test:supabase-password-signup-live": "node scripts/runSupabasePasswordLiveTests.mjs --suite signup",
     "test:screen": "jest --config jest.config.cjs --runInBand",

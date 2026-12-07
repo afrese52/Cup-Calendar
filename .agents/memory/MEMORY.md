@@ -55,3 +55,4 @@
 - [EAS-Remote-Versionszähler](eas-remote-version-counters.md) — Ein fehlgeschlagener Android-Store-Build kann den Remote-Versionscode bereits erhöhen, obwohl kein AAB entsteht.
 - [Supabase-Recovery-Link-Generierung](supabase-recovery-link-generation.md) — `auth.admin.generateLink` liefert `hashed_token` direkt auf oberster Ebene der Antwort.
 - [CupCal-Kalenderarchiv](cupcal-calendar-archive.md) — Historische Turniere bleiben im Kalenderarchiv; vergangene ICS-Termine werden nur bei ausdrücklich gewähltem Zeitraum importiert.
+- [Supabase-Sitzungen nach Passwortwechsel](supabase-password-change-sessions.md) — Im CupCal-Live-Test wurden Zugriff und Erneuerung der zweiten Sitzung nach dem Passwortwechsel abgewiesen.
