@@ -247,9 +247,29 @@ test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', as
       expectedMessage: invalidMessage,
     },
     {
+      name: 'OAuth-Fehler in Query blockiert Code im Fragment',
+      url: 'cupcal-android://auth/reset?error_code=otp_expired#type=recovery&code=must-not-exchange',
+      expectedMessage: expiredMessage,
+    },
+    {
+      name: 'OAuth-Fehler in Query blockiert Tokenpaar im Fragment',
+      url: 'cupcal-android://auth/reset?error=access_denied#type=recovery&access_token=must-not-set&refresh_token=must-not-set',
+      expectedMessage: rejectedMessage,
+    },
+    {
       name: 'error_description im Fragment',
       url: 'cupcal-android://auth/reset#code=must-not-exchange&error_description=Email+link+is+invalid',
       expectedMessage: invalidMessage,
+    },
+    {
+      name: 'OAuth-Fehler im Fragment blockiert Code in Query',
+      url: 'cupcal-android://auth/reset?type=recovery&code=must-not-exchange#error_code=otp_expired',
+      expectedMessage: expiredMessage,
+    },
+    {
+      name: 'OAuth-Fehler im Fragment blockiert Tokenpaar in Query',
+      url: 'cupcal-android://auth/reset?type=recovery&access_token=must-not-set&refresh_token=must-not-set#error=access_denied',
+      expectedMessage: rejectedMessage,
     },
     {
       name: 'error_code in Query',
