@@ -1108,6 +1108,62 @@ test('erklärt einen Speicherfehler nach erfolgreicher Registrierung und erlaubt
   });
 });
 
+test('erklärt einen Fehler beim Laden der Bestätigungsadresse und erlaubt sicheren Versand an eine eingegebene Adresse', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    default: {
+      getItem: jest.MockedFunction<(key: string) => Promise<string | null>>;
+    };
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  storageMock.default.getItem.mockImplementation(async (key) => {
+    if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+      throw new Error('PRIVATE_STORAGE_DIAGNOSTIC');
+    }
+    return null;
+  });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const email = 'entered.after.load-error@example.invalid';
+
+  try {
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => expect(view.getByText('Bei CupCal anmelden')).toBeTruthy());
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Die ausstehende Bestätigungsadresse konnte nicht geladen werden.',
+    );
+    expect(view.queryByText('PRIVATE_STORAGE_DIAGNOSTIC')).toBeNull();
+    expect(view.getByTestId('auth-submit-button')).toBeTruthy();
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+      .toMatchObject({ disabled: true });
+
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), email);
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      email,
+      ' gesendet.',
+    ]);
+    await waitFor(() => {
+      expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+        .toMatchObject({ disabled: false });
+    });
+    await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      email,
+      'cupcal-test://auth/confirm',
+    );
+  } finally {
+    storageMock.default.getItem.mockImplementation(
+      originalGetItem ?? (async () => null),
+    );
+  }
+});
+
 test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel und sendet an die gespeicherte Adresse', async () => {
   const registeredEmail = 'first.registration@example.invalid';
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
