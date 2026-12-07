@@ -1025,22 +1025,34 @@ export default function SearchConsoleScreen() {
                       : comparison.status === 'not_visible'
                         ? 'Nicht mehr sichtbar'
                         : 'In beiden Zeiträumen';
+                    const currentMetrics =
+                      `Aktuell: ${comparison.currentClicks ?? '–'} Klicks · ${comparison.currentImpressions ?? '–'} Impressionen`;
+                    const comparisonMetrics =
+                      `Vergleich: ${comparison.comparisonClicks ?? '–'} Klicks · ${comparison.comparisonImpressions ?? '–'} Impressionen`;
                     return (
-                      <View key={comparison.query} style={[styles.queryRow, { borderColor: colors.border }]}>
+                      <View
+                        key={comparison.query}
+                        accessible
+                        accessibilityRole="text"
+                        accessibilityLabel={`${queryAccessibilityLabel(comparison.query)}. ${currentMetrics}. ${comparisonMetrics}. ${status}`}
+                        style={[styles.queryRow, { borderColor: colors.border }]}
+                      >
                         <Text
-                          accessible
-                          accessibilityLabel={queryAccessibilityLabel(comparison.query)}
+                          accessible={false}
                           style={[styles.queryText, { color: colors.foreground }]}
                         >
                           {comparison.query}
                         </Text>
-                        <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
-                          Aktuell: {comparison.currentClicks ?? '–'} Klicks · {comparison.currentImpressions ?? '–'} Impressionen
+                        <Text accessible={false} style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
+                          {currentMetrics}
                         </Text>
-                        <Text style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
-                          Vergleich: {comparison.comparisonClicks ?? '–'} Klicks · {comparison.comparisonImpressions ?? '–'} Impressionen
+                        <Text accessible={false} style={[styles.queryMetrics, { color: colors.mutedForeground }]}>
+                          {comparisonMetrics}
                         </Text>
-                        <Text style={[styles.queryMetrics, { color: comparison.status === 'both' ? colors.mutedForeground : colors.primary }]}>
+                        <Text
+                          accessible={false}
+                          style={[styles.queryMetrics, { color: comparison.status === 'both' ? colors.mutedForeground : colors.primary }]}
+                        >
                           {status}
                         </Text>
                       </View>
