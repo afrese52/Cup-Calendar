@@ -1102,6 +1102,22 @@ test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel un
   await fireEvent.press(view.getByTestId('forgot-password-button'));
   expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
   await fireEvent.changeText(view.getByTestId('auth-email-input'), 'different@example.invalid');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+  expect(view.getByTestId('auth-success-message').props.children).toBe(
+    'Wenn zu dieser E-Mail ein CupCal-Konto besteht, erhältst du in Kürze einen Wiederherstellungslink. Der Versand kann etwas dauern. Prüfe auch deinen Spam-Ordner.',
+  );
+  expect(view.queryByText(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+  )).toBeNull();
+  expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(auth.resetPasswordForEmail).toHaveBeenCalledWith(
+    'different@example.invalid',
+    { redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset' },
+  );
+
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
 
   expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
