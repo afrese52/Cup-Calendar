@@ -571,6 +571,116 @@ test.each([
   },
 );
 
+test.each([
+  {
+    name: 'Europe/Berlin mit Sommerzeitwechsel',
+    region: 'EU',
+    timeZone: 'Europe/Berlin',
+    startDate: '2026-03-28',
+    endDate: '2026-03-29',
+    newCount: 3,
+    updateCount: 1,
+    events: [
+      { id: 'berlin-before-midnight', title: 'Berlin kurz vor Mitternacht', startTime: '2026-03-28T22:59:00.000Z' },
+      { id: 'berlin-after-midnight', title: 'Berlin kurz nach Mitternacht', startTime: '2026-03-28T23:01:00.000Z' },
+      { id: 'berlin-before-clock-change', title: 'Berlin vor der Zeitumstellung', startTime: '2026-03-29T00:59:00.000Z' },
+      { id: 'berlin-after-clock-change', title: 'Berlin nach der Zeitumstellung', startTime: '2026-03-29T01:01:00.000Z', willUpdate: true },
+    ],
+    expectedTimes: [
+      ['berlin-before-midnight', '28.03.2026, 23:59'],
+      ['berlin-after-midnight', '29.03.2026, 00:01'],
+      ['berlin-before-clock-change', '29.03.2026, 01:59'],
+      ['berlin-after-clock-change', '29.03.2026, 03:01'],
+    ],
+  },
+  {
+    name: 'Asia/Kolkata ohne Sommerzeitwechsel',
+    region: 'ASIA',
+    timeZone: 'Asia/Kolkata',
+    startDate: '2026-03-28',
+    endDate: '2026-03-29',
+    newCount: 1,
+    updateCount: 1,
+    events: [
+      { id: 'kolkata-before-midnight', title: 'Kolkata kurz vor Mitternacht', startTime: '2026-03-28T18:29:00.000Z' },
+      { id: 'kolkata-after-midnight', title: 'Kolkata kurz nach Mitternacht', startTime: '2026-03-28T18:31:00.000Z', willUpdate: true },
+    ],
+    expectedTimes: [
+      ['kolkata-before-midnight', '28.03.2026, 23:59'],
+      ['kolkata-after-midnight', '29.03.2026, 00:01'],
+    ],
+  },
+])(
+  'zeigt Mitternachtsgrenzen und Zähler passend zur Vorschau in $name',
+  async ({ name: _name, region, timeZone, startDate, endDate, newCount, updateCount, events, expectedTimes }) => {
+    setPlatformOS('android');
+    mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+    const previewEvents = events.map((event) => ({
+      ...event,
+      endTime: event.startTime,
+      previousTitle: null,
+      previousGameMode: null,
+      previousTeamFormat: null,
+      previousTournamentType: null,
+      previousCategory: null,
+      previousStartTime: null,
+      previousEndTime: null,
+      gameMode: 'Battle Royale',
+      teamFormat: 'Solo',
+      tournamentType: 'Cash Cup',
+      category: 'Turnier',
+      warnings: [],
+      willUpdate: event.willUpdate ?? false,
+    }));
+    mockPreviewImport.mockResolvedValue({
+      ...preview,
+      region,
+      timeZone,
+      startDate,
+      endDate,
+      events: previewEvents,
+      cardCount: previewEvents.length,
+      importableCount: previewEvents.length,
+      newCount,
+      updateCount,
+      warningCount: 0,
+      upcomingCount: previewEvents.length,
+      snapshotAt: '2026-03-27T12:00:00.000Z',
+      snapshotAgeMs: 0,
+    });
+    const screen = await openImportScreen();
+
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+
+    await waitFor(() => expect(screen.getByTestId('import-event-count-summary').props.accessibilityLabel)
+      .toBe(`${previewEvents.length} Termine insgesamt. Davon 0 geändert.`));
+    expect(mockPreviewImport).toHaveBeenCalledWith({
+      data: 'MIME-Version: 1.0\n',
+      params: undefined,
+    });
+    expect(screen.getByTestId('import-start-date').props.value).toBe('28.03.2026');
+    expect(screen.getByTestId('import-end-date').props.value).toBe('29.03.2026');
+    expect(screen.getByText(`${previewEvents.length} Termine importieren`)).toBeTruthy();
+    const expectStatValue = (label: string, value: number) => {
+      const labelText = screen.getByText(label);
+      expect(within(labelText.parent!).getByText(String(value))).toBeTruthy();
+    };
+    expectStatValue('importierbar', previewEvents.length);
+    expectStatValue('neu', newCount);
+    expectStatValue('aktualisiert', updateCount);
+    expectStatValue('Warnungen', 0);
+
+    for (const event of previewEvents) {
+      expect(screen.getByTestId(`event-title-${event.id}`)).toBeTruthy();
+    }
+    for (const [eventId, expectedTime] of expectedTimes) {
+      expect(screen.getByTestId(`event-meta-${eventId}`).props.accessibilityLabel)
+        .toContain(`Beginn: ${expectedTime} Uhr.`);
+    }
+  },
+);
+
 test('erklärt einen Zeitraum ohne Treffer, ohne alle vergangenen Termine gleichzusetzen', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
   mockPreviewImport.mockResolvedValue({
