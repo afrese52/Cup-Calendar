@@ -38,10 +38,12 @@ function createAssets({ includeMissingImport = false } = {}) {
     'index.html': `<!doctype html>
 <html lang="de"><head><title>Compression check</title>
 <link href="/assets/base.css" rel="stylesheet">
+<link rel="stylesheet" href="/assets/theme-f8a7c31.css">
 <link rel="preload" as="style" href="/assets/critical.css">
 <link rel="modulepreload" href="/assets/preloaded.js">
 </head><body>
 <script type="module" src="/assets/main.js"></script>
+<script src="/assets/runtime-b27c93de.js"></script>
 <script type="module">import './assets/inline.js';</script>
 <script src="https://i.replit.com/script.js"></script>
 ${'<!-- html-fixture -->'.repeat(100)}
@@ -49,6 +51,10 @@ ${'<!-- html-fixture -->'.repeat(100)}
     'assets/base.css': repeatedComment(
       `/* @import './missing-comment.css'; */\n@import './nested.css';\nbody { color: #123; }`,
       'base-css-',
+    ),
+    'assets/theme-f8a7c31.css': repeatedComment(
+      `:root { --theme-color: #123; }`,
+      'hashed-css-',
     ),
     'assets/critical.css': repeatedComment(
       `main { display: block; }`,
@@ -61,6 +67,10 @@ ${'<!-- html-fixture -->'.repeat(100)}
     'assets/preloaded.js': repeatedComment(
       `export const preloaded = true;`,
       'preloaded-js-',
+    ),
+    'assets/runtime-b27c93de.js': repeatedComment(
+      `const runtimeLoaded = true;`,
+      'hashed-js-',
     ),
     'assets/main.js': repeatedComment(
       `const exampleText = "import('./missing-text.js')";
@@ -96,7 +106,11 @@ console.log(shared);`,
   };
 }
 
-async function startFixture({ includeMissingImport, compressionBehavior } = {}) {
+async function startFixture({
+  includeMissingImport,
+  compressionBehavior,
+  cacheControlBehavior,
+} = {}) {
   const root = await mkdtemp(join(tmpdir(), 'cupcal-live-compression-'));
   temporaryRoots.add(root);
   await mkdir(join(root, 'assets'));
@@ -119,10 +133,26 @@ async function startFixture({ includeMissingImport, compressionBehavior } = {}) 
       ? brotliCompressSync(original)
       : gzipSync(original);
   };
+  const getCacheControl = (pathname, isHtml) => {
+    if (cacheControlBehavior === 'stale-html' && isHtml) {
+      return 'public, max-age=0, s-maxage=31536000, immutable';
+    }
+    if (
+      cacheControlBehavior === 'short-fingerprinted' &&
+      /^\/assets\/.+-[\w-]{6,}\./.test(pathname)
+    ) {
+      return 'private, max-age=3600';
+    }
+    if (isHtml) return 'no-cache';
+    return /^\/assets\/.+-[\w-]{6,}\./.test(pathname)
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=3600';
+  };
   const server = createStaticServer({
     root,
     compressHtml: true,
     getCompressedRepresentation,
+    getCacheControl,
   });
   activeServers.add(server);
   await new Promise((resolve, reject) => {
@@ -176,9 +206,11 @@ test('checks every HTML, module-preloaded, imported and CSS-imported asset', asy
       .map((line) => JSON.parse(line));
     const expectedAssets = [
       '/assets/base.css',
+      '/assets/theme-f8a7c31.css',
       '/assets/critical.css',
       '/assets/nested.css',
       '/assets/preloaded.js',
+      '/assets/runtime-b27c93de.js',
       '/assets/main.js',
       '/assets/inline.js',
       '/assets/side-effect.js',
@@ -229,6 +261,34 @@ test('fails when one encoding decodes to different file content', async () => {
     const result = await runCompressionCheck(fixture.origin);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /decoded asset content changed between encodings/);
+  } finally {
+    await closeFixture(fixture);
+  }
+});
+
+test('fails when the published homepage can remain stale after a release', async () => {
+  const fixture = await startFixture({ cacheControlBehavior: 'stale-html' });
+  try {
+    const result = await runCompressionCheck(fixture.origin);
+    assert.notEqual(result.code, 0);
+    assert.match(
+      result.stderr,
+      /HTML missing Accept-Encoding: Cache-Control must allow revalidation or force a fresh response/,
+    );
+  } finally {
+    await closeFixture(fixture);
+  }
+});
+
+test('fails when a fingerprinted asset does not have a one-year immutable cache', async () => {
+  const fixture = await startFixture({ cacheControlBehavior: 'short-fingerprinted' });
+  try {
+    const result = await runCompressionCheck(fixture.origin);
+    assert.notEqual(result.code, 0);
+    assert.match(
+      result.stderr,
+      /CSS \/assets\/theme-f8a7c31\.css missing Accept-Encoding: Cache-Control must include max-age of at least 31536000 seconds/,
+    );
   } finally {
     await closeFixture(fixture);
   }

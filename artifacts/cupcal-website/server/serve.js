@@ -200,6 +200,7 @@ export function createStaticServer({
   compressHtml = false,
   compress = compressRepresentation,
   getCompressedRepresentation,
+  getCacheControl = cacheControlFor,
   reportCompressionFailure = writeCompressionFailureEvent,
   reportCompressionWarning = writeCompressionWarningEvent,
   now = Date.now,
@@ -396,7 +397,7 @@ export function createStaticServer({
     }
 
     const headers = {
-      'cache-control': cacheControlFor(pathname, extension === '.html'),
+      'cache-control': getCacheControl(pathname, extension === '.html'),
       'content-length': body.length,
       'content-type': contentType,
       'vary': 'Accept-Encoding',
