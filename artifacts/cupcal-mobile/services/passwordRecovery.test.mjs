@@ -1915,6 +1915,169 @@ test(
   },
 );
 
+const livePasswordSessionsTestEnabled =
+  process.env.CUPCAL_RUN_SUPABASE_PASSWORD_SESSIONS_LIVE_TEST === '1';
+
+test(
+  'prüft die zweite Sitzung nach einer Passwortänderung',
+  { skip: !livePasswordSessionsTestEnabled },
+  async (t) => {
+    const supabaseUrl = (
+      process.env.SUPABASE_URL ??
+      process.env.EXPO_PUBLIC_SUPABASE_URL ??
+      ''
+    ).trim();
+    const publishableKey =
+      process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_PUBLISHABLE_KEY ??
+      process.env.SUPABASE_ANON_KEY;
+    const email = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL?.trim();
+    const initialPassword = process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD;
+    const missingEnv = [
+      !supabaseUrl && 'SUPABASE_URL or EXPO_PUBLIC_SUPABASE_URL',
+      !email && 'CUPCAL_SUPABASE_PASSWORD_TEST_EMAIL',
+      !initialPassword && 'CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD',
+      !publishableKey?.trim() && 'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY',
+    ].filter(Boolean);
+    assert.deepEqual(
+      missingEnv,
+      [],
+      `Für den Sitzungs-Live-Test fehlen: ${missingEnv.join(', ')}`,
+    );
+    assert.equal(
+      isPrivilegedSupabaseKey(publishableKey.trim()),
+      false,
+      'Der Live-Test akzeptiert ausschließlich einen öffentlichen Publishable- oder Anon-Key.',
+    );
+
+    const testClient = createClient(
+      supabaseUrl,
+      publishableKey.trim(),
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          storageKey: 'cupcal-password-session-device-a',
+        },
+      },
+    );
+    const otherDeviceClient = createClient(
+      supabaseUrl,
+      publishableKey.trim(),
+      {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          storageKey: 'cupcal-password-session-device-b',
+        },
+      },
+    );
+    const recovery = createPasswordRecovery(testClient.auth);
+    const changedPassword = `CupCal-${randomUUID()}-test!`;
+    let disposableUserId = null;
+    let disposableAccountVerified = false;
+    let passwordChangeAttempted = false;
+    let currentPassword = initialPassword;
+
+    try {
+      await runDisposablePasswordTest({
+        testClient,
+        shouldRestorePassword: () => disposableAccountVerified && passwordChangeAttempted,
+        shouldSignOut: () => disposableAccountVerified,
+        restorePassword: async () => {
+          let lastError = null;
+          for (const candidate of [...new Set([currentPassword, initialPassword])]) {
+            const { data, error } = await testClient.auth.signInWithPassword({
+              email,
+              password: candidate,
+            });
+            if (error) {
+              lastError = error;
+              continue;
+            }
+            if (
+              data.user?.id !== disposableUserId
+              || data.user?.user_metadata?.cupcal_disposable_password_test !== true
+            ) {
+              lastError = new Error('Die Sitzung gehört nicht zum markierten Wegwerf-Konto.');
+              continue;
+            }
+            if (candidate === initialPassword) return { error: null };
+            return testClient.auth.updateUser({ password: initialPassword });
+          }
+          return { error: lastError ?? new Error('Das Wegwerf-Passwort konnte nicht bestätigt werden.') };
+        },
+        reportRestoration: (status) => t.diagnostic(`CUPCAL_RESTORE_STATUS: ${status}`),
+      }, async () => {
+        const { data: firstDevice, error: firstSignInError } =
+          await testClient.auth.signInWithPassword({ email, password: initialPassword });
+        assert.ifError(firstSignInError);
+        assert.equal(
+          firstDevice.user?.user_metadata?.cupcal_disposable_password_test,
+          true,
+          'Verwende ausschließlich das ausdrücklich markierte Wegwerf-Konto.',
+        );
+        disposableUserId = firstDevice.user.id;
+        disposableAccountVerified = true;
+        recovery.markRecoverySession(true, disposableUserId);
+
+        const { data: secondDevice, error: secondSignInError } =
+          await otherDeviceClient.auth.signInWithPassword({ email, password: initialPassword });
+        assert.ifError(secondSignInError);
+        assert.equal(secondDevice.user?.id, disposableUserId);
+        assert.equal(
+          secondDevice.user?.user_metadata?.cupcal_disposable_password_test,
+          true,
+          'Die zweite Sitzung muss zum selben markierten Wegwerf-Konto gehören.',
+        );
+
+        passwordChangeAttempted = true;
+        currentPassword = changedPassword;
+        // Two independent Supabase clients model separate device sessions.
+        // CupCal's recovery service performs the same updateUser password operation.
+        await recovery.saveNewPassword(changedPassword);
+
+        const accessResult = await otherDeviceClient.auth.getUser();
+        const accessErrorCode = String(accessResult.error?.code ?? '').toLowerCase();
+        const accessErrorStatus = Number(
+          accessResult.error?.status ?? accessResult.error?.statusCode ?? 0,
+        );
+        const accessStatus = !accessResult.error
+          && accessResult.data.user?.id === disposableUserId
+          ? 'accepted'
+          : [400, 401, 403].includes(accessErrorStatus)
+            || ['bad_jwt', 'invalid_jwt', 'invalid_token', 'session_not_found', 'user_not_found']
+              .includes(accessErrorCode)
+            ? 'rejected'
+            : 'unknown';
+        const refreshResult = await otherDeviceClient.auth.refreshSession();
+        const refreshErrorCode = String(refreshResult.error?.code ?? '').toLowerCase();
+        const refreshErrorStatus = Number(
+          refreshResult.error?.status ?? refreshResult.error?.statusCode ?? 0,
+        );
+        const refreshStatus = !refreshResult.error
+          && refreshResult.data.session?.user.id === disposableUserId
+          ? 'accepted'
+          : [400, 401, 403].includes(refreshErrorStatus)
+            || ['invalid_refresh_token', 'refresh_token_not_found', 'invalid_grant']
+              .includes(refreshErrorCode)
+            ? 'rejected'
+            : 'unknown';
+
+        t.diagnostic(`CUPCAL_OTHER_DEVICE_ACCESS_STATUS: ${accessStatus}`);
+        t.diagnostic(`CUPCAL_OTHER_DEVICE_REFRESH_STATUS: ${refreshStatus}`);
+        assert.notEqual(accessStatus, 'unknown', 'Der Zugriff der zweiten Sitzung blieb ungeklärt.');
+        assert.notEqual(refreshStatus, 'unknown', 'Die Erneuerung der zweiten Sitzung blieb ungeklärt.');
+      });
+    } finally {
+      if (disposableAccountVerified) {
+        await otherDeviceClient.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      }
+      await otherDeviceClient.auth.dispose();
+    }
+  },
+);
+
 const livePasswordRecoveryTestEnabled =
   process.env.CUPCAL_RUN_SUPABASE_PASSWORD_RECOVERY_LIVE_TEST === '1';
 

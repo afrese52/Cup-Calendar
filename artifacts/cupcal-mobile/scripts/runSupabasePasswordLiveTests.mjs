@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 const suite = process.argv[2] === '--suite' ? process.argv[3] : 'all';
-if (!['all', 'boundaries', 'recovery', 'signup'].includes(suite) || process.argv.length > (suite === 'all' ? 2 : 4)) {
+if (!['all', 'boundaries', 'sessions', 'recovery', 'signup'].includes(suite) || process.argv.length > (suite === 'all' ? 2 : 4)) {
   console.error('Ungültiger Aufruf. Verwende den dokumentierten pnpm-Live-Testbefehl.');
   process.exit(2);
 }
@@ -59,6 +59,8 @@ try {
 
 const testPatterns = suite === 'recovery'
   ? ['Passwortgrenze in einer echten Supabase-Wiederherstellungssitzung']
+  : suite === 'sessions'
+    ? ['zweite Sitzung nach einer Passwortänderung']
   : suite === 'signup'
     ? ['Passwortgrenze bei einer echten Registrierung mit Wegwerfkonten']
     : suite === 'boundaries'
@@ -111,6 +113,9 @@ const childEnvironment = {
         ...(suite === 'all' || suite === 'recovery'
           ? { CUPCAL_RUN_SUPABASE_PASSWORD_RECOVERY_LIVE_TEST: '1' }
           : {}),
+        ...(suite === 'sessions'
+          ? { CUPCAL_RUN_SUPABASE_PASSWORD_SESSIONS_LIVE_TEST: '1' }
+          : {}),
       }),
 };
 for (const [name, value] of Object.entries(childEnvironment)) {
@@ -146,12 +151,21 @@ const expectedRestorations = suite === 'all'
   ? 3
   : suite === 'boundaries'
     ? 2
+    : suite === 'sessions'
+      ? 1
     : suite === 'recovery'
       ? 1
       : 0;
 const restoredCount = restorations.filter((status) => status === 'restored').length;
 const unchangedCount = restorations.filter((status) => status === 'unchanged').length;
 const failedRestoreCount = restorations.filter((status) => status === 'failed').length;
+const otherDeviceAccessStatus = output.match(
+  /CUPCAL_OTHER_DEVICE_ACCESS_STATUS: (accepted|rejected|unknown)/,
+)?.[1];
+const otherDeviceRefreshStatus = output.match(
+  /CUPCAL_OTHER_DEVICE_REFRESH_STATUS: (accepted|rejected|unknown)/,
+)?.[1];
+const restorationLabel = suite === 'sessions' ? 'Testkonto-Passwort' : 'Passwort-Wiederherstellung';
 
 if (child.error || child.status !== 0) {
   if (suite === 'signup') {
@@ -164,8 +178,13 @@ if (child.error || child.status !== 0) {
     );
   } else {
     console.error('Die Supabase-Live-Prüfung ist fehlgeschlagen. Fehlerdetails wurden zum Schutz der Zugangsdaten ausgeblendet.');
+    if (suite === 'sessions' && otherDeviceAccessStatus && otherDeviceRefreshStatus) {
+      console.error(
+        `Zweite Sitzung: Access-Token ${otherDeviceAccessStatus}, Erneuerung ${otherDeviceRefreshStatus}.`,
+      );
+    }
     console.error(
-      `Passwort-Wiederherstellung: ${restoredCount} erfolgreich, ${failedRestoreCount} fehlgeschlagen, ` +
+      `${restorationLabel}: ${restoredCount} erfolgreich, ${failedRestoreCount} fehlgeschlagen, ` +
         `${unchangedCount} unverändert; ` +
         `${Math.max(0, expectedRestorations - restorations.length)} Statusmeldungen nicht bestätigt.`,
     );
@@ -175,6 +194,12 @@ if (child.error || child.status !== 0) {
   (suite === 'signup' && (
     signupCleanupStatuses.length !== 2
     || signupCleanupStatuses.includes('unknown')
+  )) ||
+  (suite === 'sessions' && (
+    !otherDeviceAccessStatus
+    || !otherDeviceRefreshStatus
+    || otherDeviceAccessStatus === 'unknown'
+    || otherDeviceRefreshStatus === 'unknown'
   )) ||
   failedRestoreCount > 0 ||
   (suite === 'all' && (restoredCount !== 3 || unchangedCount !== 0)) ||
@@ -192,6 +217,10 @@ if (child.error || child.status !== 0) {
       ? `Supabase-Live-Prüfung erfolgreich: Registrierungs-Passwortgrenze bestanden; ` +
         `${signupCleanupStatuses.filter((status) => status === 'deleted').length} Testkonten gelöscht, ` +
         `${signupCleanupStatuses.filter((status) => status === 'not-created').length} nicht angelegt.`
+      : suite === 'sessions'
+        ? `Supabase-Live-Prüfung erfolgreich: zweite Sitzung nach Passwortänderung — ` +
+          `Access-Token ${otherDeviceAccessStatus === 'accepted' ? 'akzeptiert' : 'abgewiesen'}, ` +
+          `Erneuerung ${otherDeviceRefreshStatus === 'accepted' ? 'akzeptiert' : 'abgewiesen'}.`
       : `Supabase-Live-Prüfung erfolgreich: ${expectedRestorations} Passworttest${expectedRestorations === 1 ? '' : 's'} abgeschlossen.`,
   );
   if (expectedRestorations > 0) {

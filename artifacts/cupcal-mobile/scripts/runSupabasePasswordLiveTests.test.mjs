@@ -26,8 +26,8 @@ function validEnvironment(overrides = {}) {
   };
 }
 
-function runWrapper({ env, cwd = process.cwd() }) {
-  return spawnSync(process.execPath, [wrapperPath, '--suite', 'recovery'], {
+function runWrapper({ env, cwd = process.cwd(), suite = 'recovery' }) {
+  return spawnSync(process.execPath, [wrapperPath, '--suite', suite], {
     cwd,
     env,
     encoding: 'utf8',
@@ -95,6 +95,29 @@ test('weist beide Formate privilegierter Schlüssel ab und gibt kein Schlüsselm
   }
 });
 
+test('meldet zwei Sitzungsstatus sicher und braucht dafür keinen Recovery-Link', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'cupcal-password-sessions-wrapper-'));
+  const servicesDirectory = join(cwd, 'services');
+  mkdirSync(servicesDirectory);
+  const fixturePath = join(servicesDirectory, 'passwordRecovery.test.mjs');
+  const env = validEnvironment();
+  delete env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK;
+
+  try {
+    writeSessionFixture(fixturePath, 'accepted', 'rejected');
+    const result = runWrapper({ env, cwd, suite: 'sessions' });
+    const output = outputOf(result);
+
+    assert.equal(result.status, 0);
+    assert.match(output, /zweite Sitzung nach Passwortänderung/);
+    assert.match(output, /Access-Token akzeptiert, Erneuerung abgewiesen/);
+    assert.match(output, /Ursprüngliches Passwort nach 1 von 1/);
+    assertSecretsNotPrinted(output);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('verbirgt sensible Werte nach Netzwerk- und Recovery-Fehlern und meldet den Restore-Status', async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'cupcal-password-live-wrapper-'));
   const servicesDirectory = join(cwd, 'services');
@@ -128,6 +151,20 @@ test('Passwortgrenze in einer echten Supabase-Wiederherstellungssitzung', (t) =>
     process.env.CUPCAL_SUPABASE_PASSWORD_TEST_PASSWORD,
     process.env.CUPCAL_SUPABASE_PASSWORD_RECOVERY_TEST_LINK,
   ].join(' '));
+});
+`);
+}
+
+function writeSessionFixture(path, accessStatus, refreshStatus) {
+  writeFileSync(path, `
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+test('prüft die zweite Sitzung nach einer Passwortänderung', (t) => {
+  assert.equal(process.env.CUPCAL_RUN_SUPABASE_PASSWORD_SESSIONS_LIVE_TEST, '1');
+  t.diagnostic('CUPCAL_RESTORE_STATUS: restored');
+  t.diagnostic('CUPCAL_OTHER_DEVICE_ACCESS_STATUS: ${accessStatus}');
+  t.diagnostic('CUPCAL_OTHER_DEVICE_REFRESH_STATUS: ${refreshStatus}');
 });
 `);
 }
