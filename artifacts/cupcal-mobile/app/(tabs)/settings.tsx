@@ -18,6 +18,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type TextInputInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@supabase/supabase-js';
@@ -53,6 +54,7 @@ import { useCupCal } from '@/state/AppContext';
 const DISCLAIMER =
   'Teile der verwendeten Materialien sind Marken und/oder urheberrechtlich geschützte Werke von Epic Games, Inc. Alle Rechte vorbehalten. Dieses Material ist inoffiziell und wird nicht von Epic Games unterstützt.';
 const AUTH_MODE_FOCUS_DELAY_MS = 50;
+const EMAIL_FOCUS_AFTER_HEADING_DELAY_MS = 750;
 const PENDING_REGISTRATION_CONFIRMATION_MESSAGE =
   'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.';
 
@@ -157,6 +159,7 @@ export default function SettingsScreen() {
     };
   }, []));
   const accountFocusRef = useRef<React.ComponentRef<typeof Text>>(null);
+  const authEmailInputRef = useRef<TextInputInstance>(null);
   const lastAnnouncedAccountStatusRef = useRef<string | null>(null);
   const hasAnnouncedSessionCheckRef = useRef(false);
   const recoverySuccessEmailRef = useRef<string | null>(null);
@@ -417,15 +420,36 @@ export default function SettingsScreen() {
   }, [requestedAuthMode]);
 
   useEffect(() => {
-    if (focusAccount !== 'true' || isCheckingSession || Platform.OS === 'web') return;
+    if (
+      focusAccount !== 'true'
+      || isCheckingSession
+      || !isSettingsFocused
+      || Platform.OS === 'web'
+    ) {
+      return;
+    }
 
-    const timer = setTimeout(() => {
+    let emailFocusTimer: ReturnType<typeof setTimeout> | null = null;
+    const headingFocusTimer = setTimeout(() => {
       if (accountFocusRef.current) {
         AccessibilityInfo.sendAccessibilityEvent(accountFocusRef.current, 'focus');
       }
+      if (Platform.OS !== 'android' || requestedAuthMode !== 'sign-in') return;
+
+      emailFocusTimer = setTimeout(() => {
+        if (!isSettingsFocused || authMode !== 'sign-in') return;
+        const emailInput = authEmailInputRef.current;
+        if (emailInput) {
+          TextInput.State.focusTextInput(emailInput.getNativeRef());
+        }
+      }, EMAIL_FOCUS_AFTER_HEADING_DELAY_MS);
     }, 350);
-    return () => clearTimeout(timer);
-  }, [focusAccount, isCheckingSession]);
+
+    return () => {
+      clearTimeout(headingFocusTimer);
+      if (emailFocusTimer !== null) clearTimeout(emailFocusTimer);
+    };
+  }, [authMode, focusAccount, isCheckingSession, isSettingsFocused, requestedAuthMode]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -1120,6 +1144,7 @@ export default function SettingsScreen() {
                     : 'Wir schicken dir einen Link, mit dem du ein neues Passwort festlegen kannst.'}
               </Text>
               <TextInput
+                ref={authEmailInputRef}
                 accessibilityLabel="E-Mail-Adresse"
                 accessibilityHint={
                   authMode === 'forgot-password'
