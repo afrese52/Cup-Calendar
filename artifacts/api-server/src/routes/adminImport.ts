@@ -104,8 +104,18 @@ async function resolveSignedInUser(req: Request): Promise<
           : "unavailable",
       };
     }
-    if (!data.user) return { error: "unauthenticated" };
-    return { id: data.user.id, email: data.user.email ?? null };
+    const authUser = data?.user;
+    if (
+      !authUser
+      || typeof authUser.id !== "string"
+      || authUser.id.trim().length === 0
+    ) {
+      return { error: "unauthenticated" };
+    }
+    return {
+      id: authUser.id,
+      email: typeof authUser.email === "string" ? authUser.email : null,
+    };
   } catch {
     req.log.error("Could not verify admin importer session");
     return { error: "unavailable" };
