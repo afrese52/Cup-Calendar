@@ -27,6 +27,38 @@ function addDays(value: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
+function parseTestCsv(csv: string) {
+  return csv
+    .slice(1)
+    .split('\r\n')
+    .filter(Boolean)
+    .map((line) => {
+      const cells: string[] = [];
+      let cell = '';
+      let inQuotes = false;
+
+      for (let index = 0; index < line.length; index += 1) {
+        const character = line[index];
+        if (character === '"') {
+          if (inQuotes && line[index + 1] === '"') {
+            cell += '"';
+            index += 1;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (character === ';' && !inQuotes) {
+          cells.push(cell);
+          cell = '';
+        } else {
+          cell += character;
+        }
+      }
+
+      cells.push(cell);
+      return cells;
+    });
+}
+
 const reportStartDate = dateDaysAgo(28);
 const reportEndDate = dateDaysAgo(1);
 const emptyPerformanceTrend = {
@@ -647,6 +679,102 @@ test.each(['ios', 'android'] as const)(
     );
   },
 );
+
+test('bewahrt zusammengesetzte und kombinierte Akzente in der geteilten Exportdatei', async () => {
+  const url = 'https://cupcal.af-software.app/turnierkalender-app/';
+  const composedQuery = 'Mädchen Cup';
+  const decomposedQuery = 'Ma\u0308dchen Cup';
+  const periods = {
+    startDate: '2026-10-25',
+    endDate: '2026-11-21',
+    comparisonStartDate: '2026-09-27',
+    comparisonEndDate: '2026-10-24',
+  };
+  const report: SearchConsoleReportItem = {
+    url,
+    indexing: {
+      verdict: null,
+      coverageState: null,
+      robotsTxtState: null,
+      indexingState: null,
+      lastCrawlTime: null,
+      pageFetchState: null,
+      googleCanonical: null,
+      userCanonical: null,
+      canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
+      crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
+    },
+    performance: {
+      clicks: 12,
+      impressions: 80,
+      ctr: 0.15,
+      position: 4.2,
+      recommendationBasis: { status: 'limited', minimumImpressions: 100 },
+    },
+    performanceTrend: emptyPerformanceTrend,
+    queries: [],
+    queryComparisons: [composedQuery, decomposedQuery].map((query) => ({
+      query,
+      currentClicks: 12,
+      currentImpressions: 80,
+      currentPosition: 4.2,
+      comparisonClicks: 5,
+      comparisonImpressions: 60,
+      comparisonPosition: 7.1,
+      status: 'both' as const,
+    })),
+    queryLimitReached: { current: false, comparison: false },
+    countries: [],
+    countryComparisons: [],
+    devices: [],
+    deviceComparisons: [],
+  };
+
+  const result = await shareSearchConsoleCsv([report], periods);
+  const fileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      mock: { results: Array<{ value: unknown }> };
+    };
+  };
+  const file = fileModule.File.mock.results.at(-1)?.value as
+    | { uri: string; content: string }
+    | undefined;
+
+  expect(file).toBeDefined();
+  expect(file!.uri).toBe(result.uri);
+  expect(file!.content.charCodeAt(0)).toBe(0xfeff);
+  expect(file!.content.match(/\uFEFF/g)).toHaveLength(1);
+  expect(file!.content.endsWith('\r\n')).toBe(true);
+  expect(Sharing.shareAsync).toHaveBeenCalledTimes(1);
+  expect(Sharing.shareAsync).toHaveBeenCalledWith(
+    file!.uri,
+    expect.objectContaining({ mimeType: 'text/csv' }),
+  );
+
+  const rows = parseTestCsv(file!.content);
+  const expectedHeaders = [
+    'Seite',
+    'Zeitraum',
+    'Suchbegriff',
+    'Klicks',
+    'Impressionen',
+    'Position',
+    'Website-Canonical',
+    'Google-Canonical',
+    'Canonical-Status',
+    'Indexierungsstatus',
+    'Indexierung',
+    'Google-Abruf',
+    'Robots.txt',
+    'Letzter Crawl',
+  ];
+  expect(rows[0]).toEqual(expectedHeaders);
+  expect(rows.every((row) => row.length === expectedHeaders.length)).toBe(true);
+
+  const exportedQueries = rows.slice(1).map((row) => row[2]);
+  expect(exportedQueries).toContain(composedQuery);
+  expect(exportedQueries).toContain(decomposedQuery);
+});
 
 test.each(['ios', 'android'] as const)(
   'beendet einen abgebrochenen Teilen-Dialog auf %s ohne Fehlermeldung',
