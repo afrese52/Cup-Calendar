@@ -942,7 +942,7 @@ test('ordnet Suchbegriff und aktuelle sowie verglichene Kennzahlen für Screenre
   const query = 'بطولة Fortnite 2026; "cupcal.af-software.app" التسجيل';
   const accessibilityLabel = `Suchbegriff: \u2068${query}\u2069`;
   const rowAccessibilityLabel =
-    `${accessibilityLabel}. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: 3 Klicks · 12 Impressionen. In beiden Zeiträumen`;
+    `${accessibilityLabel}. Seite: \u2068https://cupcal.af-software.app/turnierkalender-app/\u2069. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: 3 Klicks · 12 Impressionen. In beiden Zeiträumen`;
   mockFetch
     .mockResolvedValueOnce(Response.json({
       configured: true,
@@ -1031,12 +1031,12 @@ test('ordnet Suchbegriff und aktuelle sowie verglichene Kennzahlen für Screenre
   expect(fileInstance.write).toHaveBeenCalledWith(expect.stringContaining(escapedQueryCell));
 });
 
-test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu', async () => {
+test('unterscheidet denselben Suchbegriff auf zwei Seiten im Screenreader', async () => {
   const firstUrl = 'https://cupcal.af-software.app/turnierkalender-app/';
   const secondUrl = 'https://cupcal.af-software.app/anderer-turnierkalender/';
   const decomposedQuery = 'Ma\u0308dchen Cup';
-  const accessibilityLabel =
-    `Suchbegriff: \u2068${decomposedQuery}\u2069. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: – Klicks · – Impressionen. Neu`;
+  const accessibilityLabelForPage = (pageUrl: string) =>
+    `Suchbegriff: \u2068${decomposedQuery}\u2069. Seite: \u2068${pageUrl}\u2069. Aktuell: 7 Klicks · 41 Impressionen. Vergleich: – Klicks · – Impressionen. Neu`;
   const reportFor = (
     url: string,
     query: string,
@@ -1091,7 +1091,7 @@ test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu'
       property: 'https://cupcal.af-software.app/',
       data: [
         reportFor(firstUrl, decomposedQuery, 7, 41),
-        reportFor(secondUrl, 'Mädchen Cup', 3, 12),
+        reportFor(secondUrl, decomposedQuery, 7, 41),
       ],
     }));
 
@@ -1099,19 +1099,30 @@ test('zeigt zerlegte Akzente unverändert und ordnet sie der richtigen Seite zu'
   await view.findByText('Google-Dienstkonto ist eingerichtet.');
   await fireEvent.press(view.getByLabelText('Suchdaten abrufen'));
 
-  const queryNode = await view.findByLabelText(accessibilityLabel);
-  expect(queryNode.props.accessible).toBe(true);
-  const visibleQuery = view.getByText(decomposedQuery, { exact: true });
-  expect(visibleQuery.props.accessible).toBe(false);
-  expect(visibleQuery.props.style).toEqual(expect.arrayContaining([
+  const firstQueryRow = await view.findByLabelText(accessibilityLabelForPage(firstUrl));
+  const secondQueryRow = await view.findByLabelText(accessibilityLabelForPage(secondUrl));
+  expect(firstQueryRow.props.accessible).toBe(true);
+  expect(secondQueryRow.props.accessible).toBe(true);
+  expect(firstQueryRow.props.accessibilityLabel).not.toBe(secondQueryRow.props.accessibilityLabel);
+  const firstVisibleQuery = within(firstQueryRow).getByText(decomposedQuery, { exact: true });
+  const secondVisibleQuery = within(secondQueryRow).getByText(decomposedQuery, { exact: true });
+  expect(firstVisibleQuery.props.accessible).toBe(false);
+  expect(secondVisibleQuery.props.accessible).toBe(false);
+  expect(firstVisibleQuery.props.children).toBe(decomposedQuery);
+  expect(secondVisibleQuery.props.children).toBe(decomposedQuery);
+  expect(firstVisibleQuery.props.style).toEqual(expect.arrayContaining([
     expect.objectContaining({ writingDirection: 'auto' }),
   ]));
-  const queryCard = queryNode.parent?.parent;
-  expect(queryCard).toBeDefined();
-  expect(within(queryCard!).getAllByText(firstUrl).length).toBeGreaterThan(0);
-  expect(within(queryCard!).queryByText(secondUrl)).toBeNull();
-  expect(within(queryCard!).getByText(decomposedQuery, { exact: true })).toBeTruthy();
-  expect(within(queryCard!).getByText('Aktuell: 7 Klicks · 41 Impressionen')).toBeTruthy();
+  const firstQueryCard = firstQueryRow.parent?.parent;
+  const secondQueryCard = secondQueryRow.parent?.parent;
+  expect(firstQueryCard).toBeDefined();
+  expect(secondQueryCard).toBeDefined();
+  expect(within(firstQueryCard!).getAllByText(firstUrl).length).toBeGreaterThan(0);
+  expect(within(firstQueryCard!).queryByText(secondUrl)).toBeNull();
+  expect(within(secondQueryCard!).getAllByText(secondUrl).length).toBeGreaterThan(0);
+  expect(within(secondQueryCard!).queryByText(firstUrl)).toBeNull();
+  expect(within(firstQueryCard!).getByText(decomposedQuery, { exact: true })).toBeTruthy();
+  expect(within(secondQueryCard!).getByText(decomposedQuery, { exact: true })).toBeTruthy();
 
   await fireEvent.press(view.getByLabelText('Suchbericht als CSV exportieren'));
   await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
