@@ -438,9 +438,13 @@ export default function CalendarScreen() {
         : 'Region wird anhand des Standorts ermittelt …'
       : (regionStatus === 'permission-required' ||
           regionStatus === 'settings-required' ||
-          regionStatus === 'services-disabled') &&
-          regionSource === 'automatic'
-        ? `Zuletzt automatisch ermittelt · ${selectedRegion}`
+          regionStatus === 'services-disabled' ||
+          regionStatus === 'unavailable') &&
+          regionSource === 'automatic' &&
+          selectedRegion !== 'Alle Regionen'
+        ? regionStatus === 'unavailable'
+          ? `Zuletzt bestätigt · ${selectedRegion} (nicht aktuell)`
+          : `Zuletzt automatisch ermittelt · ${selectedRegion}`
         : regionSource === 'automatic' && selectedRegion !== 'Alle Regionen'
           ? `Automatisch ermittelt · ${selectedRegion}`
           : regionSource === 'manual'

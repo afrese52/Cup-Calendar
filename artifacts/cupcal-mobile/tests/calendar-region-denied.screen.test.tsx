@@ -304,6 +304,40 @@ test.each(['ios', 'android'] as const)(
 );
 
 test(
+  'behält nach einem Android-Anbieterfehler die letzte automatische Region als nicht aktuell bestätigt',
+  async () => {
+    setPlatformOS('android');
+    mockPreference.loadCalendarRegionPreference.mockResolvedValue({
+      region: 'EU',
+      source: 'automatic',
+    } as never);
+    mockDeviceRegion.resolveDeviceRegion.mockImplementationOnce(async () => {
+      throw new Error('Standortanbieter vorübergehend nicht verfügbar');
+    });
+
+    const view = await renderCalendarScreen();
+    await waitFor(() =>
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+    );
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+
+    const status = view.getByTestId('calendar-region-status');
+    await waitFor(() =>
+      expect(status.props.accessibilityLabel)
+        .toBe('Zuletzt bestätigt · EU (nicht aktuell)'),
+    );
+    expect(view.getByText(
+      'Standort konnte nicht ermittelt werden. Du kannst die Region manuell wählen.',
+    )).toBeTruthy();
+    expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
+      .toBe(true);
+    expect(view.getByTestId('calendar-filter-region-NAE')).toBeTruthy();
+    expect(mockPreference.saveCalendarRegionPreference).not.toHaveBeenCalled();
+    view.unmount();
+  },
+);
+
+test(
   'ermöglicht nach einem Anbieterfehler auf Android einen erfolgreichen automatischen Neuversuch',
   async () => {
     setPlatformOS('android');
