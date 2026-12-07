@@ -1,6 +1,7 @@
 import React from 'react';
 import { expect, jest, test } from '@jest/globals';
 import { fireEvent, render } from '@testing-library/react-native';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ErrorFallback } from '../components/ErrorFallback';
 
 jest.mock('react-native', () => {
@@ -63,4 +64,40 @@ test('redacts GPS coordinates from visible development error details', async () 
   expect(visibleDetails).toContain('Stack Trace:');
   expect(visibleDetails).not.toContain('37.4219983');
   expect(visibleDetails).not.toContain('-122.0840001');
+});
+
+test('keeps GPS coordinates redacted when ErrorBoundary catches a render error', async () => {
+  const latitude = '64.1234567';
+  const longitude = '-21.9876543';
+  const renderError = new Error(
+    `GPS lookup failed at ${latitude}, ${longitude}`,
+  );
+
+  function ThrowingChild(): React.ReactElement {
+    throw renderError;
+  }
+
+  const consoleError = jest
+    .spyOn(console, 'error')
+    .mockImplementation(() => undefined);
+
+  try {
+    const view = await render(
+      <ErrorBoundary>
+        <ThrowingChild />
+      </ErrorBoundary>,
+    );
+
+    expect(view.getByText('Something went wrong')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('View error details'));
+
+    const visibleDetails = String(
+      view.getByText(/Error:/).props.children,
+    );
+    expect(visibleDetails).toContain('GPS lookup failed');
+    expect(visibleDetails).not.toContain(latitude);
+    expect(visibleDetails).not.toContain(longitude);
+  } finally {
+    consoleError.mockRestore();
+  }
 });
