@@ -168,6 +168,28 @@ function event(overrides = {}) {
   };
 }
 
+test("lehnt negative erfolgreiche Importzähler im generierten API-Vertrag ab", () => {
+  const validResult = {
+    importedCount: 0,
+    insertedCount: 0,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  };
+  const countFields = Object.keys(validResult);
+
+  assert.equal(ImportMhtScheduleResponse.safeParse(validResult).success, true);
+  for (const field of countFields) {
+    const result = ImportMhtScheduleResponse.safeParse({
+      ...validResult,
+      [field]: -1,
+    });
+    assert.equal(result.success, false, `${field} darf nicht negativ sein`);
+  }
+});
+
 test("liefert die getrennten Felder zusätzlich zu den bisherigen API-Angaben", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]
