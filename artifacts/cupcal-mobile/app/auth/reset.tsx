@@ -160,7 +160,7 @@ export default function ResetPasswordScreen() {
   }, [hasUnsavedPassword, isSaving]);
 
   useEffect(() => {
-    if (!isSaved || Platform.OS === 'web') return;
+    if (!isSaved || Platform.OS !== 'ios') return;
 
     const reactTag = ReactNative.findNodeHandle(successMessageRef.current);
     if (typeof reactTag === 'number') {

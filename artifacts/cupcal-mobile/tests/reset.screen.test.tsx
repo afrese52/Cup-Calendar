@@ -1029,6 +1029,7 @@ test.each(['ios', 'android'] as const)(
     });
     const focusSpy = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
     const findNodeHandleSpy = jest.spyOn(ReactNative, 'findNodeHandle').mockReturnValue(123);
+    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
     mockSaveNewPassword.mockResolvedValue(undefined);
     try {
       const view = await render(<ResetPasswordScreen />);
@@ -1046,9 +1047,19 @@ test.each(['ios', 'android'] as const)(
         'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.',
       );
       expect(view.getByText('Passwort geändert')).toBeTruthy();
-      await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(123));
-      expect(findNodeHandleSpy).toHaveBeenCalledTimes(1);
-      expect(focusSpy).toHaveBeenCalledTimes(1);
+      if (platform === 'ios') {
+        await waitFor(() => expect(focusSpy).toHaveBeenCalledWith(123));
+        expect(findNodeHandleSpy).toHaveBeenCalledTimes(1);
+        expect(focusSpy).toHaveBeenCalledTimes(1);
+      } else {
+        expect(findNodeHandleSpy).not.toHaveBeenCalled();
+        expect(focusSpy).not.toHaveBeenCalled();
+      }
+      if (platform === 'android') {
+        expect(
+          announceSpy.mock.calls.filter(([message]) => message === successMessage.props.children),
+        ).toHaveLength(0);
+      }
 
       const returnButton = view.getByTestId('reset-password-return-button');
       expect(returnButton.props.accessibilityRole).toBe('button');
@@ -1059,11 +1070,12 @@ test.each(['ios', 'android'] as const)(
       expect(mockRouterReplace).toHaveBeenCalledWith(
         '/(tabs)/settings?authMode=sign-in&focusAccount=true',
       );
-      expect(focusSpy).toHaveBeenCalledTimes(1);
+      expect(focusSpy).toHaveBeenCalledTimes(platform === 'ios' ? 1 : 0);
       expect(mockSaveNewPassword).toHaveBeenCalledTimes(1);
     } finally {
       focusSpy.mockRestore();
       findNodeHandleSpy.mockRestore();
+      announceSpy.mockRestore();
       Object.defineProperty(Platform, 'OS', {
         configurable: true,
         value: originalPlatformOS,
@@ -1126,7 +1138,7 @@ test('stellt den Passworterfolg auf Android ohne Fokus-Handle als höflichen Sta
     await fireEvent.press(view.getByTestId('reset-password-submit-button'));
 
     const successMessage = await view.findByTestId('reset-password-success-message');
-    expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
+    expect(findNodeHandleSpy).not.toHaveBeenCalled();
     expect(focusSpy).not.toHaveBeenCalled();
     expect(announceSpy).not.toHaveBeenCalled();
     expect(successMessage.props.accessible).toBe(true);
@@ -2082,8 +2094,13 @@ test.each(['ios', 'android'] as const)(
       expect(announceSpy.mock.calls.filter(([message]) => message === 'Passwort wird gespeichert …')).toHaveLength(
         platform === 'ios' ? 1 : 0,
       );
-      expect(focusSpy).toHaveBeenCalledWith(expect.any(Number));
-      expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
+      if (platform === 'ios') {
+        expect(focusSpy).toHaveBeenCalledWith(expect.any(Number));
+        expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
+      } else {
+        expect(focusSpy).not.toHaveBeenCalled();
+        expect(findNodeHandleSpy).not.toHaveBeenCalled();
+      }
     } finally {
       announceSpy.mockRestore();
       focusSpy.mockRestore();
