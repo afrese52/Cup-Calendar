@@ -231,6 +231,57 @@ test('weist ungültige Wiederherstellungslinks ab und sperrt den Passwortwechsel
   );
 });
 
+test('ignoriert Fehlerlink auf fremder Auth-Route ohne aktive Recovery-Sitzung zu verändern', async () => {
+  const calls = {
+    exchangeCodeForSession: 0,
+    setSession: 0,
+    getSession: 0,
+    updateUser: 0,
+  };
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => {
+      calls.exchangeCodeForSession += 1;
+      return { data: { session: validSession }, error: null };
+    },
+    setSession: async () => {
+      calls.setSession += 1;
+      return { error: null };
+    },
+    getSession: async () => {
+      calls.getSession += 1;
+      return { data: { session: validSession }, error: null };
+    },
+    updateUser: async () => {
+      calls.updateUser += 1;
+      return { error: null };
+    },
+  }));
+
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(recovery.isPending(), true);
+  const callsAfterRecoveryLink = { ...calls };
+  assert.deepEqual(callsAfterRecoveryLink, {
+    exchangeCodeForSession: 1,
+    setSession: 0,
+    getSession: 1,
+    updateUser: 0,
+  });
+
+  assert.equal(
+    await recovery.handlePasswordResetUrl(
+      'cupcal-android://auth/confirm?error=access_denied&error_description=confirmation+failed',
+    ),
+    false,
+  );
+  assert.equal(recovery.isPending(), true);
+  assert.deepEqual(calls, callsAfterRecoveryLink);
+
+  await recovery.saveNewPassword('new-password');
+  assert.equal(calls.updateUser, 1);
+  assert.equal(calls.exchangeCodeForSession, 1);
+  assert.equal(calls.setSession, 0);
+});
+
 test('weist Fehlerparameter in Query und Fragment ohne Sitzungsaustausch ab', async (t) => {
   const expiredMessage =
     'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
