@@ -118,6 +118,18 @@ export default function ConfirmEmailScreen() {
         return;
       }
 
+      if (
+        isDeletion &&
+        !callback.code &&
+        !(callback.accessToken && callback.refreshToken)
+      ) {
+        setStatus('error');
+        setMessage(
+          'Der Bestätigungslink für die Kontolöschung ist unvollständig oder ungültig. Bitte fordere einen neuen Löschlink an.',
+        );
+        return;
+      }
+
       try {
         if (isDeletion && !callback.deletionToken) {
           throw new Error('Der Kontolöschungs-Bestätigungscode fehlt.');

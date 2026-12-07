@@ -1214,6 +1214,40 @@ test('lehnt einen Token-Link ohne Zugriffstoken verständlich ab', async () => {
   expect(supabase.auth.setSession).not.toHaveBeenCalled();
 });
 
+test('lehnt eine E-Mail-Bestätigung mit Sitzungstoken aus Query und Fragment ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?type=signup&access_token=query-access-token#refresh_token=fragment-refresh-token';
+  const view = await render(<ConfirmEmailScreen />);
+
+  expect(await view.findByText(
+    'Der Bestätigungslink ist unvollständig oder enthält keinen gültigen Code. Bitte fordere einen neuen an.',
+  )).toBeTruthy();
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(mockPersistedSession).toBeNull();
+});
+
+test('lehnt einen Kontolöschlink mit über Query und Fragment verteilten Sitzungstoken ab', async () => {
+  mockInitialUrl.current =
+    'cupcal-android://auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&access_token=query-access-token#refresh_token=fragment-refresh-token';
+  const view = await render(<ConfirmEmailScreen />);
+
+  const message = await view.findByText(
+    'Der Bestätigungslink für die Kontolöschung ist unvollständig oder ungültig. Bitte fordere einen neuen Löschlink an.',
+  );
+  expect(message).toBeTruthy();
+  expect(message.props.accessibilityRole).toBe('alert');
+  expect(view.getByText('Bestätigung fehlgeschlagen')).toBeTruthy();
+  expect(view.queryByText('Konto gelöscht')).toBeNull();
+  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  expect(mockDeletionConfirm).not.toHaveBeenCalled();
+  expect(removeBookmarksForDeletedUser).not.toHaveBeenCalled();
+  expect(supabase.auth.signOut).not.toHaveBeenCalled();
+  expect(mockPersistedSession).toBeNull();
+});
+
 test('löscht das Konto erst nach dem E-Mail-Link und meldet danach ab', async () => {
   mockInitialUrl.current =
     'https://cupcal.example/auth/confirm?flow=cupcal-account-deletion&deletion_token=signed-proof&code=one-time-code';
