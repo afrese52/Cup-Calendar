@@ -4299,6 +4299,52 @@ test('hält nach einem verzögerten Passwortlink-Fehler den Wiederherstellungsmo
   expect(await view.findByTestId('auth-success-message')).toBeTruthy();
 });
 
+test.each([
+  [
+    408,
+    'Die Anfrage hat zu lange gedauert. Bitte prüfe deine Verbindung und versuche es erneut.',
+  ],
+  [
+    425,
+    'Der Server kann die Anfrage gerade noch nicht bearbeiten. Bitte warte kurz und versuche es erneut.',
+  ],
+] as const)(
+  'behält nach HTTP-%s beim Passwortlink die E-Mail und erlaubt einen neuen Versuch',
+  async (status, expectedError) => {
+    auth.resetPasswordForEmail
+      .mockResolvedValueOnce({
+        error: Object.assign(new Error(`Temporary request failure (${status})`), { status }),
+      })
+      .mockResolvedValueOnce({ error: null });
+    const email = 'test@example.invalid';
+    const view = await openSettings();
+    await fireEvent.press(view.getByTestId('forgot-password-button'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), email);
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(expectedError);
+    expect(view.getByTestId('auth-email-input').props.value).toBe(email);
+    expect(view.getByTestId('auth-submit-button').props.accessibilityState).toEqual({
+      disabled: false,
+      busy: false,
+    });
+    expect(view.getByText('Passwort zurücksetzen')).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(2);
+    expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, email, {
+      redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+    });
+    expect(auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, email, {
+      redirectTo: 'cupcal-test://auth/reset?flow=cupcal-password-reset',
+    });
+  },
+);
+
 test('zeigt bei unbekanntem Passwortlink-Fehler eine sichere Meldung und behält die E-Mail-Adresse', async () => {
   const technicalMessage = 'private@example.invalid: unexpected_auth_error at https://auth.example.invalid (HTTP 400)';
   auth.resetPasswordForEmail.mockResolvedValueOnce({
