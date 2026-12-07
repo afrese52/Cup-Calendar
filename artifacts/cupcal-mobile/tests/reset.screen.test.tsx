@@ -78,6 +78,15 @@ const mockFriendlyAuthError = jest.fn((
   ) {
     return 'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
   }
+  if (code === 'cupcal_password_recovery_link_expired') {
+    return 'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  }
+  if (code === 'cupcal_password_recovery_link_invalid') {
+    return 'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.';
+  }
+  if (code === 'cupcal_password_recovery_link_rejected') {
+    return 'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.';
+  }
   if (code === 'weak_password' || message.includes('weak password')) {
     return 'Das Passwort ist zu kurz oder zu unsicher. Bitte wähle ein stärkeres Passwort.';
   }
@@ -433,6 +442,63 @@ test('fordert nach dem Neustart einen neuen Link an, wenn keine Recovery-Sitzung
   expect(view.queryByTestId('reset-password-confirm-input')).toBeNull();
   expect(view.queryByTestId('reset-password-submit-button')).toBeNull();
 });
+
+test.each([
+  [
+    'abgelaufenen Link',
+    'cupcal-android://auth/reset?error_code=otp_expired',
+    Object.assign(new Error('Provider reported an expired link'), {
+      code: 'cupcal_password_recovery_link_expired',
+    }),
+    'Der Wiederherstellungslink ist abgelaufen oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+  ],
+  [
+    'ungültigen Link',
+    'cupcal-android://auth/reset?error_code=email_link_invalid',
+    Object.assign(new Error('Provider reported an invalid link'), {
+      code: 'cupcal_password_recovery_link_invalid',
+    }),
+    'Der Wiederherstellungslink ist ungültig oder wurde bereits verwendet. Fordere bitte einen neuen Link an.',
+  ],
+  [
+    'abgelehnten Link',
+    'cupcal-android://auth/reset?error=access_denied',
+    Object.assign(new Error('Provider rejected the recovery link'), {
+      code: 'cupcal_password_recovery_link_rejected',
+    }),
+    'Die Wiederherstellung wurde abgelehnt. Bitte fordere einen neuen Link an und öffne ihn erneut.',
+  ],
+  [
+    'unbekannten Providerfehler',
+    'cupcal-android://auth/reset?error_code=provider_private_code',
+    Object.assign(new Error('Internal provider failure: private recovery details'), {
+      code: 'provider_private_code',
+    }),
+    'Die Wiederherstellung konnte nicht geprüft werden. Bitte öffne den Link erneut oder fordere in den Einstellungen einen neuen Wiederherstellungslink an.',
+  ],
+])(
+  'liest TalkBack den passenden sicheren Hinweis für einen %s vor',
+  async (_case, url, error, expectedMessage) => {
+    const originalPlatformOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    mockRecoveryPending = false;
+    mockGetInitialURL.mockResolvedValueOnce(url);
+    mockHandlePasswordResetUrl.mockRejectedValueOnce(error);
+
+    try {
+      const view = await render(<ResetPasswordScreen />);
+      const message = await view.findByText(expectedMessage);
+
+      expect(message.props.accessible).toBe(true);
+      expect(message.props.accessibilityRole).toBe('text');
+      expect(message.props.accessibilityLiveRegion).toBe('assertive');
+      expect(mockHandlePasswordResetUrl).toHaveBeenCalledWith(url);
+      expect(view.queryByText(/private recovery details|provider_private_code/i)).toBeNull();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
 
 test('blockiert das Reset-Formular bei einem Speicherlesefehler und zeigt sichere nächste Schritte', async () => {
   mockRecoveryPending = false;
