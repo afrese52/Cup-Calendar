@@ -1527,6 +1527,7 @@ test("gibt Zeitänderungen im authentifizierten Import-Vorschau-Endpunkt zurück
     const response = await requestPreview("Bearer valid-admin-preview-token");
     const result = await response.json();
     assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(response.headers.get("cache-control"), "no-store");
     PreviewMhtImportResponse.parse(result);
 
     assert.equal("schedule" in result, false, "Die vollständige Parser-Antwort bleibt intern.");
