@@ -3596,6 +3596,99 @@ test("lists the 20 newest imports with stable order for equal timestamps", async
   );
 });
 
+test("weist Nicht-Admins den tatsächlichen Import vor jeglichem Datenbankzugriff ab", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fixturePath = new URL("../../scripts/fixtures/real-schedule-format-sample.mht", import.meta.url);
+  const originalSourceText = await readFile(fixturePath, "utf8");
+  const futureDate = new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000));
+  const sourceText = originalSourceText.replace("19. Januar 2025", futureDate);
+  assert.notEqual(sourceText, originalSourceText);
+  const databaseOperations = [];
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-non-admin-import-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "ordinary-import-test-user",
+        email: "user@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({ method: request.method, url: request.url });
+      response.statusCode = 500;
+      response.end(JSON.stringify({ message: "Unexpected database access" }));
+      return;
+    }
+    response.statusCode = 404;
+    response.end(JSON.stringify({ message: "Unexpected test request" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const importUrl =
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`;
+    const response = await fetch(importUrl, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer valid-non-admin-import-token",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Idempotency-Key": "non-admin-import-attempt",
+      },
+      body: sourceText,
+    });
+    const result = await response.json();
+
+    assert.equal(response.status, 403);
+    assert.deepEqual(result, {
+      authorized: false,
+      reason: "not_admin",
+      error: "Dieses Konto darf keine Termine importieren.",
+    });
+    assert.equal(result.importedCount, undefined);
+    assert.deepEqual(
+      databaseOperations,
+      [],
+      "Vor der Ablehnung dürfen weder Termine noch Importhistorie gelesen oder verändert werden.",
+    );
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("prüft ICS-Dateien über die Admin-API und weist Nicht-Admins ab", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
