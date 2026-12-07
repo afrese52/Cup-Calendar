@@ -190,6 +190,39 @@ test("lehnt negative erfolgreiche Importzähler im generierten API-Vertrag ab", 
   }
 });
 
+test("lehnt ungültige Admin-IDs und Zeitstempel im Verlaufsschema ab", () => {
+  const validEntry = {
+    id: 12,
+    importedAt: "2026-11-15T12:00:00.000Z",
+    adminUserId: "2d81b842-8d9c-4de3-8411-6787a91e68e9",
+    adminEmail: "admin@cupcal.test",
+    sourceHint: null,
+    startDate: null,
+    endDate: null,
+    insertedCount: 2,
+    updatedCount: 0,
+    skippedCount: 0,
+    skippedWarningCount: null,
+    skippedPastCount: null,
+    skippedInvalidCount: null,
+    skippedCards: [],
+  };
+
+  assert.equal(GetAdminImportHistoryResponse.safeParse({ entries: [validEntry] }).success, true);
+  assert.equal(
+    GetAdminImportHistoryResponse.safeParse({
+      entries: [{ ...validEntry, adminUserId: "not-a-uuid" }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    GetAdminImportHistoryResponse.safeParse({
+      entries: [{ ...validEntry, importedAt: "not-a-timestamp" }],
+    }).success,
+    false,
+  );
+});
+
 test("liefert die getrennten Felder zusätzlich zu den bisherigen API-Angaben", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]
@@ -3658,6 +3691,8 @@ test("meldet Ausfälle und fehlerhafte Importhistorie-Antworten sicher und unver
   let historyHangs = true;
   let historyMalformed = false;
   let historyUnexpectedShape = false;
+  let historyInvalidAdminId = false;
+  let historyInvalidTimestamp = false;
   let historyReadCount = 0;
   let historyMutationCount = 0;
   const fakeSupabase = createServer((request, response) => {
@@ -3689,6 +3724,14 @@ test("meldet Ausfälle und fehlerhafte Importhistorie-Antworten sicher und unver
         }
         if (historyUnexpectedShape) {
           response.end(JSON.stringify({ entries: historyEntries }));
+          return;
+        }
+        if (historyInvalidAdminId || historyInvalidTimestamp) {
+          response.end(JSON.stringify(historyEntries.map((entry) => ({
+            ...entry,
+            ...(historyInvalidAdminId ? { admin_user_id: "not-a-uuid" } : {}),
+            ...(historyInvalidTimestamp ? { imported_at: "not-a-timestamp" } : {}),
+          }))));
           return;
         }
         response.end(JSON.stringify(historyEntries));
@@ -3793,6 +3836,34 @@ test("meldet Ausfälle und fehlerhafte Importhistorie-Antworten sicher und unver
     assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
 
     historyUnexpectedShape = false;
+    historyInvalidAdminId = true;
+    const invalidAdminIdResponse = await fetch(historyUrl, { headers });
+    const invalidAdminIdBody = await invalidAdminIdResponse.text();
+    assert.equal(invalidAdminIdResponse.status, 503);
+    assert.deepEqual(JSON.parse(invalidAdminIdBody), {
+      error: "Die Importhistorie kann gerade nicht geladen werden.",
+    });
+    assert.doesNotMatch(
+      invalidAdminIdBody,
+      /not-a-uuid|admin_user_id|admin@cupcal\.test|admin_import_history|postgres:\/\/|private/i,
+    );
+    assert.equal(historyMutationCount, 0);
+
+    historyInvalidAdminId = false;
+    historyInvalidTimestamp = true;
+    const invalidTimestampResponse = await fetch(historyUrl, { headers });
+    const invalidTimestampBody = await invalidTimestampResponse.text();
+    assert.equal(invalidTimestampResponse.status, 503);
+    assert.deepEqual(JSON.parse(invalidTimestampBody), {
+      error: "Die Importhistorie kann gerade nicht geladen werden.",
+    });
+    assert.doesNotMatch(
+      invalidTimestampBody,
+      /not-a-timestamp|imported_at|admin@cupcal\.test|admin_import_history|postgres:\/\/|private/i,
+    );
+    assert.equal(historyMutationCount, 0);
+
+    historyInvalidTimestamp = false;
     const recoveredResponse = await fetch(historyUrl, { headers });
     assert.equal(recoveredResponse.status, 200);
     const recoveredBody = await recoveredResponse.json();
@@ -3815,7 +3886,7 @@ test("meldet Ausfälle und fehlerhafte Importhistorie-Antworten sicher und unver
       skippedInvalidCount: null,
       skippedCards: [],
     });
-    assert.equal(historyReadCount, 5);
+    assert.equal(historyReadCount, 7);
     assert.equal(historyMutationCount, 0);
     assert.deepEqual(historyEntries.map(({ id }) => id), [12]);
   } finally {
