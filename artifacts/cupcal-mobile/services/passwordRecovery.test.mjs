@@ -1405,6 +1405,59 @@ test('ordnet parallele Wiederherstellungslinks mit aktuellen sb_flow_id-Werten k
   assert.equal(recovery.isPending(), true);
 });
 
+test('führt einen wartenden neuen Reset-Link nach Fehler des älteren mit eigener Flow-ID aus', async () => {
+  let rejectOlderExchange;
+  const olderExchange = new Promise((_resolve, reject) => {
+    rejectOlderExchange = reject;
+  });
+  let resolveNewerExchange;
+  const newerExchange = new Promise((resolve) => {
+    resolveNewerExchange = resolve;
+  });
+  const calls = [];
+  const storage = createMemoryStorage();
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: (code, options) => {
+      calls.push({ code, options });
+      return code === 'older-code' ? olderExchange : newerExchange;
+    },
+  }), storage);
+  const olderUrl =
+    'cupcal-android://auth/reset?code=older-code&type=recovery&sb_flow_id=older-flow';
+  const newerUrl =
+    'cupcal-android://auth/reset#code=newer-code&type=recovery&sb_flow_id=newer-flow';
+
+  const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [{
+    code: 'older-code',
+    options: { flowId: 'older-flow' },
+  }]);
+
+  const newerRequest = recovery.handlePasswordResetUrl(newerUrl);
+  assert.equal(recovery.isPending(), false);
+  await Promise.resolve();
+  assert.equal(calls.length, 1, 'Der neue Code wartet, bis der ältere Austausch beendet ist.');
+
+  rejectOlderExchange(new Error('Network request failed'));
+  await assert.rejects(olderRequest, /Network request failed/i);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [
+    { code: 'older-code', options: { flowId: 'older-flow' } },
+    { code: 'newer-code', options: { flowId: 'newer-flow' } },
+  ]);
+  assert.equal(recovery.isPending(), false);
+
+  resolveNewerExchange({
+    data: { session: { ...validSession, access_token: 'newer-recovery-access-token' } },
+    error: null,
+  });
+  assert.equal(await newerRequest, true);
+  assert.equal(recovery.isPending(), true);
+  assert.equal(storage.values.get('cupcal.password-recovery-user-id'), 'account-a');
+  assert.equal(await recovery.restoreRecoverySession(), true);
+});
+
 test('ordnet gleichzeitige Wiederherstellungslinks mit Flow-IDs im Fragment korrekt zu', async () => {
   let releaseFirstExchange;
   const firstExchange = new Promise((resolve) => {
