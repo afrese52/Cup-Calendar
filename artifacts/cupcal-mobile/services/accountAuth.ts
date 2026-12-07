@@ -354,7 +354,7 @@ export function friendlyAuthError(
 
 export type AuthOperationResult =
   | { ok: true; message: string; clearPassword?: boolean; emailConfirmationRequired?: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: string; retryAfterSeconds?: number };
 
 export type ResendAccountConfirmationResult =
   | { ok: true; message: string; resendCooldownSeconds: number }
@@ -592,6 +592,9 @@ export async function submitAccountAuth(
       ...(data.session ? {} : { emailConfirmationRequired: true }),
     };
   } catch (error) {
+    const retryAfterSeconds = mode === 'forgot-password'
+      ? getRateLimitRetryAfterSeconds(error)
+      : null;
     return {
       ok: false,
       error: mode === 'sign-in' && isSignInCredentialRejectionError(error)
@@ -605,6 +608,7 @@ export async function submitAccountAuth(
                 : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
             { includeUnknownDetails: false },
           ),
+      ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
     };
   }
 }
