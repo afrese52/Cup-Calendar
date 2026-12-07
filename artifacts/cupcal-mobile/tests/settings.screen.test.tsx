@@ -1043,18 +1043,29 @@ test('registriert ein Konto und zeigt die Bestätigungsmeldung', async () => {
 
 test('erklärt einen Speicherfehler nach erfolgreicher Registrierung und erlaubt erneutes Senden', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
     default: {
       setItem: jest.MockedFunction<
         (key: string, value: string) => Promise<void>
       >;
     };
   };
+  const olderRegisteredEmail = 'older.registration@example.invalid';
+  storageMock.__values.set(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, olderRegisteredEmail);
   storageMock.default.setItem.mockRejectedValueOnce(new Error('Lokaler Speicher ist nicht verfügbar.'));
 
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
-  const view = await openSettings();
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(view.getByText('Bei CupCal anmelden')).toBeTruthy());
+  await waitFor(() => {
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      olderRegisteredEmail,
+      ' gesendet.',
+    ]);
+  });
   await fireEvent.press(view.getByTestId('auth-mode-toggle'));
   await enterCredentials(view);
   await fireEvent.press(view.getByTestId('auth-submit-button'));
@@ -1071,12 +1082,30 @@ test('erklärt einen Speicherfehler nach erfolgreicher Registrierung und erlaubt
     'test@example.invalid',
     ' gesendet.',
   ]);
+  expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
 
   await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
   expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
     'test@example.invalid',
     'cupcal-test://auth/confirm',
   );
+
+  await act(async () => {
+    view.unmount();
+  });
+  const restartedView = await render(<SettingsScreen />);
+  await waitFor(() => expect(restartedView.getByText('Bei CupCal anmelden')).toBeTruthy());
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(restartedView.queryByTestId('auth-success-message')).toBeNull();
+  expect(restartedView.queryByTestId('confirmation-resend-recipient')).toBeNull();
+  expect(restartedView.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
+  await act(async () => {
+    restartedView.unmount();
+  });
 });
 
 test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel und sendet an die gespeicherte Adresse', async () => {
