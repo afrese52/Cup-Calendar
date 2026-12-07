@@ -64,6 +64,10 @@ function calendarFilterStatus(
   return `Terminart: ${category}; Spielmerkmal: ${feature}; Region: ${region}`;
 }
 
+function regionPreferenceSaveFailureMessage(region: CalendarRegionFilter) {
+  return `Die Auswahl „${region}“ gilt nur für diese Sitzung. Sie konnte nicht gespeichert werden und wird nach einem App-Neustart nicht wiederhergestellt.`;
+}
+
 function matchingEventCount(
   events: TournamentEvent[],
   category: CalendarCategoryFilter,
@@ -333,6 +337,12 @@ export default function CalendarScreen() {
     }
   }, [regionMessage]);
 
+  useEffect(() => {
+    if (Platform.OS === 'ios' && regionPreferenceMessage) {
+      AccessibilityInfo.announceForAccessibility(regionPreferenceMessage);
+    }
+  }, [regionPreferenceMessage]);
+
   const selectRegionManually = (region: CalendarRegionFilter) => {
     manualSelectionMade.current = true;
     requestVersion.current += 1;
@@ -343,9 +353,7 @@ export default function CalendarScreen() {
     setRegionMessage(null);
     setRegionPreferenceMessage(null);
     void saveCalendarRegionPreference({ region, source: 'manual' }).catch(() => {
-      setRegionPreferenceMessage(
-        'Region ausgewählt, aber die Einstellung konnte nicht gespeichert werden.',
-      );
+      setRegionPreferenceMessage(regionPreferenceSaveFailureMessage(region));
     });
   };
 
@@ -402,7 +410,7 @@ export default function CalendarScreen() {
     await Promise.all([
       saveLocationDisclosureShown().catch(() => undefined),
       saveCalendarRegionPreference({ region: 'Alle Regionen', source: 'manual' }).catch(() => {
-        setRegionPreferenceMessage('Manuelle Auswahl konnte nicht gespeichert werden.');
+        setRegionPreferenceMessage(regionPreferenceSaveFailureMessage('Alle Regionen'));
       }),
     ]);
   };
@@ -856,6 +864,8 @@ export default function CalendarScreen() {
                 ) : null}
                 {regionPreferenceMessage ? (
                   <Text
+                    accessibilityRole="text"
+                    accessibilityLabel={regionPreferenceMessage}
                     accessibilityLiveRegion={Platform.OS === 'android' ? 'polite' : undefined}
                     style={[styles.regionMessage, { color: colors.warning }]}
                     testID="calendar-region-preference-message"

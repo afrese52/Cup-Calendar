@@ -203,6 +203,67 @@ test.each(['ios', 'android'] as const)(
 );
 
 test.each(['ios', 'android'] as const)(
+  'erklärt auf %s eine nur vorübergehend gespeicherte manuelle Regionswahl',
+  async (platform) => {
+    setPlatformOS(platform);
+    const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    let persistedPreference: { region: string; source: 'automatic' | 'manual' } | null = null;
+    mockPreference.loadCalendarRegionPreference.mockImplementation(async () => persistedPreference);
+    mockPreference.saveCalendarRegionPreference.mockImplementation(async () => {
+      throw new Error('Local storage unavailable');
+    });
+
+    const firstOpen = await renderCalendarScreen();
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter'));
+    await waitFor(() =>
+      expect(firstOpen.getByText(/Standortfreigabe wurde abgelehnt/)).toBeTruthy(),
+    );
+    await fireEvent.press(firstOpen.getByTestId('calendar-filter-region-NAE'));
+
+    const saveFailureMessage =
+      'Die Auswahl „NAE“ gilt nur für diese Sitzung. Sie konnte nicht gespeichert werden und wird nach einem App-Neustart nicht wiederhergestellt.';
+    const preferenceMessage = await firstOpen.findByTestId('calendar-region-preference-message');
+    await waitFor(() => {
+      expect(preferenceMessage.props.children).toBe(saveFailureMessage);
+      expect(preferenceMessage.props.accessibilityLabel).toBe(saveFailureMessage);
+    });
+    if (platform === 'ios') {
+      expect(announceSpy).toHaveBeenCalledWith(saveFailureMessage);
+    } else {
+      expect(preferenceMessage.props.accessibilityLiveRegion).toBe('polite');
+    }
+    expect(firstOpen.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(true);
+    expect(firstOpen.getByTestId('calendar-region-status').props.accessibilityLabel)
+      .toBe('Manuell ausgewählt · NAE');
+    expect(persistedPreference).toBeNull();
+    firstOpen.unmount();
+  },
+);
+
+test.each(['ios', 'android'] as const)(
+  'zeigt nach einem Neustart ohne gespeicherte Regionswahl auf %s die Standardregion',
+  async (platform) => {
+    setPlatformOS(platform);
+    mockPreference.loadCalendarRegionPreference.mockResolvedValue(null as never);
+
+    const view = await renderCalendarScreen();
+    await waitFor(() =>
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledWith('initial'),
+    );
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+
+    expect(view.getByTestId('calendar-filter-region-NAE').props.accessibilityState.selected)
+      .toBe(false);
+    expect(view.getByTestId('calendar-region-status').props.accessibilityLabel)
+      .toBe('Manuell ausgewählt · Alle Regionen');
+    expect(view.queryByTestId('calendar-region-preference-message')).toBeNull();
+    view.unmount();
+  },
+);
+
+test.each(['ios', 'android'] as const)(
   'zeigt nach einem Anbieterfehler auf %s eine neutrale Meldung und erlaubt die manuelle Regionswahl',
   async (platform) => {
     setPlatformOS(platform);
