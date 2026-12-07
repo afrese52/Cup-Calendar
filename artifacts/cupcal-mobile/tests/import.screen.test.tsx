@@ -1094,6 +1094,87 @@ test('aktualisiert eine zunächst frische Vorschau und verlangt Bestätigung, we
   alertSpy.mockRestore();
 });
 
+test('verlangt nach Vorschaufehler eine neue Bestätigung für den wieder veralteten Snapshot', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  const firstStalePreview = {
+    ...preview,
+    importableCount: 1,
+    snapshotAt: '2026-11-11T10:00:00.000Z',
+    snapshotAgeMs: 25 * 60 * 60 * 1000,
+    isSnapshotStale: true,
+  };
+  const recoveredStalePreview = {
+    ...firstStalePreview,
+    importableCount: 2,
+    snapshotAt: '2026-11-10T12:00:00.000Z',
+  };
+  mockPreviewImport
+    .mockResolvedValueOnce(firstStalePreview)
+    .mockResolvedValueOnce(firstStalePreview)
+    .mockRejectedValueOnce(new Error('Verbindung unterbrochen'))
+    .mockResolvedValueOnce(recoveredStalePreview)
+    .mockResolvedValueOnce(recoveredStalePreview);
+  mockImportSchedule.mockResolvedValue({
+    importedCount: 2,
+    insertedCount: 2,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  });
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const screen = await openImportScreen();
+
+  try {
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await fireEvent.press(await screen.findByTestId('confirm-import-button'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+    const firstConfirmation = alertSpy.mock.calls[0]?.[2]
+      ?.find((button) => button.text === 'Importieren');
+    expect(firstConfirmation).toBeTruthy();
+    await act(async () => {
+      await firstConfirmation?.onPress?.();
+    });
+    expect(await screen.findByText('Verbindung unterbrochen')).toBeTruthy();
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('confirm-import-button'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
+    expect(alertSpy).toHaveBeenNthCalledWith(
+      2,
+      'Veralteten Spielplan importieren?',
+      expect.stringContaining('2 geprüfte Termine importieren.'),
+      expect.any(Array),
+    );
+    expect(mockPreviewImport).toHaveBeenCalledTimes(4);
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+
+    const recoveredConfirmation = alertSpy.mock.calls[1]?.[2]
+      ?.find((button) => button.text === 'Importieren');
+    expect(recoveredConfirmation).toBeTruthy();
+    await act(async () => {
+      await recoveredConfirmation?.onPress?.();
+    });
+    await waitFor(() => expect(mockImportSchedule).toHaveBeenCalledTimes(1));
+    expect(mockPreviewImport).toHaveBeenCalledTimes(5);
+    expect(mockImportSchedule).toHaveBeenCalledWith({
+      data: 'MIME-Version: 1.0\n',
+      params: {
+        startDate: '2026-11-12',
+        endDate: '2026-11-12',
+        confirmStaleSnapshot: true,
+      },
+    });
+    expect(alertSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    alertSpy.mockRestore();
+  }
+});
+
 test('holt nach einem 409-Konflikt eine neue Vorschau ein und verlangt vor confirmStaleSnapshot eine erneute Freigabe', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   const freshPreview = {
