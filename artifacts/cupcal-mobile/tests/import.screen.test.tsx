@@ -517,6 +517,60 @@ test('zeigt Nullwerte nicht als aktuell an, wenn der Importzeitraum geändert wu
   expect(screen.queryByTestId('empty-import-explanation')).toBeNull();
 });
 
+test.each([
+  [
+    'einen ungültigen Kalendertag',
+    '31.02.2026',
+    '12.11.2026',
+    'Bitte gib beide Daten gültig im Format TT.MM.JJJJ ein.',
+  ],
+  [
+    'einen Starttag nach dem Endtag',
+    '13.11.2026',
+    '12.11.2026',
+    'Das Startdatum darf nicht nach dem Enddatum liegen.',
+  ],
+])(
+  'verhindert Vorschau und Import bei %s und kennzeichnet alte Zahlen als veraltet',
+  async (_caseName, startDate, endDate, expectedError) => {
+    mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
+    mockPreviewImport.mockResolvedValue({
+      ...preview,
+      importableCount: 2,
+      newCount: 1,
+      updateCount: 1,
+      cardCount: 2,
+      snapshotAt: '2026-11-12T12:00:00.000Z',
+      snapshotAgeMs: 0,
+      startDate: '2026-11-12',
+      endDate: '2026-11-12',
+    });
+    const screen = await openImportScreen();
+
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await screen.findByTestId('confirm-import-button');
+    expect(mockPreviewImport).toHaveBeenCalledTimes(1);
+
+    await fireEvent.changeText(screen.getByTestId('import-start-date'), startDate);
+    await fireEvent.changeText(screen.getByTestId('import-end-date'), endDate);
+
+    expect(screen.getByTestId('import-date-range-error').props.children).toBe(expectedError);
+    expect(screen.getByTestId('stale-import-preview-warning')).toBeTruthy();
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    expect(mockPreviewImport).toHaveBeenCalledTimes(1);
+
+    const confirmButton = screen.getByTestId('confirm-import-button');
+    expect(confirmButton.props.accessibilityState?.disabled ?? confirmButton.props.disabled).toBe(true);
+    await act(async () => {
+      await confirmButton.props.onPress?.();
+    });
+    expect(mockPreviewImport).toHaveBeenCalledTimes(1);
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+  },
+);
+
 test('erklärt einen Zeitraum ohne Treffer, ohne alle vergangenen Termine gleichzusetzen', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('events.ics'));
   mockPreviewImport.mockResolvedValue({
