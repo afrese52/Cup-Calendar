@@ -539,6 +539,47 @@ test('verhindert die Wiederholung desselben Links nach einem dauerhaften Supabas
   assert.equal(recovery.isPending(), false);
 });
 
+test('ruft setSession nach einer dauerhaften Ablehnung desselben Legacy-Links nur einmal auf', async () => {
+  let setSessionAttempts = 0;
+  let updateUserAttempts = 0;
+  const permanentError = { message: 'Invalid recovery session', status: 400 };
+  const legacyRecoveryUrl =
+    'cupcal-android://auth/reset#access_token=legacy-access&refresh_token=legacy-refresh&type=recovery';
+  const recovery = createPasswordRecovery(createAuth({
+    setSession: async (session) => {
+      setSessionAttempts += 1;
+      assert.deepEqual(session, {
+        access_token: 'legacy-access',
+        refresh_token: 'legacy-refresh',
+      });
+      return { error: permanentError };
+    },
+    updateUser: async () => {
+      updateUserAttempts += 1;
+      return { error: null };
+    },
+  }));
+
+  assert.equal(permanentError instanceof Error, false);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(legacyRecoveryUrl),
+    (error) => error === permanentError,
+  );
+  assert.equal(recovery.isPending(), false);
+
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(legacyRecoveryUrl),
+    (error) => error === permanentError,
+  );
+  assert.equal(setSessionAttempts, 1);
+  assert.equal(recovery.isPending(), false);
+  await assert.rejects(
+    recovery.saveNewPassword('valid-password'),
+    /Bitte öffne zuerst einen gültigen Wiederherstellungslink/,
+  );
+  assert.equal(updateUserAttempts, 0);
+});
+
 test('stellt eine gespeicherte Recovery-Sitzung nach einem App-Neustart wieder her', async () => {
   const recoveryStorage = createMemoryStorage();
   const openedBeforeRestart = createPasswordRecovery(createAuth({
