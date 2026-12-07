@@ -302,3 +302,70 @@ test.each(['ios', 'android'] as const)(
     view.unmount();
   },
 );
+
+test(
+  'ermöglicht nach einem Anbieterfehler auf Android einen erfolgreichen automatischen Neuversuch',
+  async () => {
+    setPlatformOS('android');
+    const providerError = new Error('Standortanbieterfehler bei 37.4219983, -122.0840001');
+    const savedPreferences: Array<{ region: string; source: 'automatic' | 'manual' }> = [];
+    mockDeviceRegion.resolveDeviceRegion
+      .mockImplementationOnce(async () => {
+        throw providerError;
+      })
+      .mockResolvedValueOnce({
+        status: 'ready',
+        region: 'EU',
+        permission: {
+          granted: true,
+          status: 'granted',
+          canAskAgain: true,
+          expires: 'never',
+        },
+      } as never);
+    mockPreference.saveCalendarRegionPreference.mockImplementation(async (preference) => {
+      savedPreferences.push(
+        preference as { region: string; source: 'automatic' | 'manual' },
+      );
+    });
+
+    const view = await renderCalendarScreen();
+    await waitFor(() =>
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(1),
+    );
+    await fireEvent.press(view.getByTestId('calendar-filter'));
+
+    const neutralMessage =
+      'Standort konnte nicht ermittelt werden. Du kannst die Region manuell wählen.';
+    await waitFor(() =>
+      expect(view.getByTestId('calendar-region-message').props.children).toBe(neutralMessage),
+    );
+    expect(JSON.stringify(view.toJSON())).not.toContain(providerError.message);
+
+    await fireEvent.press(view.getByTestId('calendar-region-detect'));
+    await waitFor(() =>
+      expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenCalledTimes(2),
+    );
+    expect(mockDeviceRegion.resolveDeviceRegion).toHaveBeenLastCalledWith('explicit');
+    await waitFor(() =>
+      expect(view.queryByTestId('calendar-region-message')).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(savedPreferences).toContainEqual({ region: 'EU', source: 'automatic' }),
+    );
+    expect(view.getByText('Automatisch ermittelt · EU')).toBeTruthy();
+    expect(view.getByTestId('calendar-filter-region-EU').props.accessibilityState.selected)
+      .toBe(true);
+
+    const manualRegion = view.getByTestId('calendar-filter-region-NAE');
+    expect(manualRegion).toBeTruthy();
+    await fireEvent.press(manualRegion);
+    await waitFor(() =>
+      expect(savedPreferences).toContainEqual({ region: 'NAE', source: 'manual' }),
+    );
+    expect(view.getByTestId('calendar-region-status').props.accessibilityLabel)
+      .toBe('Manuell ausgewählt · NAE');
+    expect(view.queryByTestId('calendar-region-message')).toBeNull();
+    view.unmount();
+  },
+);
