@@ -1106,6 +1106,46 @@ test('sagt den Passworterfolg auf iOS an, wenn kein nativer Fokus-Handle verfüg
   }
 });
 
+test('stellt den Passworterfolg auf Android ohne Fokus-Handle als höflichen Status bereit', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', {
+    configurable: true,
+    value: 'android',
+  });
+  const announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  const focusSpy = jest.spyOn(AccessibilityInfo, 'setAccessibilityFocus').mockImplementation(() => {});
+  const findNodeHandleSpy = jest.spyOn(ReactNative, 'findNodeHandle').mockReturnValue(undefined);
+  mockSaveNewPassword.mockResolvedValue(undefined);
+
+  try {
+    const view = await render(<ResetPasswordScreen />);
+
+    await waitFor(() => expect(view.getByTestId('reset-password-submit-button')).toBeTruthy());
+    await fireEvent.changeText(view.getByTestId('reset-password-input'), 'Mein-neues-Passwort-123');
+    await fireEvent.changeText(view.getByTestId('reset-password-confirm-input'), 'Mein-neues-Passwort-123');
+    await fireEvent.press(view.getByTestId('reset-password-submit-button'));
+
+    const successMessage = await view.findByTestId('reset-password-success-message');
+    expect(findNodeHandleSpy).toHaveBeenCalledWith(expect.anything());
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(announceSpy).not.toHaveBeenCalled();
+    expect(successMessage.props.accessible).toBe(true);
+    expect(successMessage.props.accessibilityRole).toBe('status');
+    expect(successMessage.props.accessibilityLiveRegion).toBe('polite');
+    expect(successMessage.props.children).toBe(
+      'Dein neues Passwort ist gespeichert. Du kannst dich jetzt mit diesem Passwort anmelden.',
+    );
+  } finally {
+    announceSpy.mockRestore();
+    focusSpy.mockRestore();
+    findNodeHandleSpy.mockRestore();
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalPlatformOS,
+    });
+  }
+});
+
 test('behält den Reset-Erfolg, wenn die Anmeldung nicht geöffnet werden kann', async () => {
   mockSaveNewPassword.mockResolvedValue(undefined);
   mockSignOut.mockResolvedValueOnce({ error: new Error('Network request failed') });
