@@ -1405,6 +1405,58 @@ test('ordnet parallele Wiederherstellungslinks mit aktuellen sb_flow_id-Werten k
   assert.equal(recovery.isPending(), true);
 });
 
+test('tauscht einen doppelt zugestellten wartenden Reset-Link nur einmal aus', async () => {
+  let releaseOlderExchange;
+  const olderExchange = new Promise((resolve) => {
+    releaseOlderExchange = resolve;
+  });
+  let releaseNewerExchange;
+  const newerExchange = new Promise((resolve) => {
+    releaseNewerExchange = resolve;
+  });
+  const calls = [];
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: (code, options) => {
+      calls.push({ code, options });
+      return code === 'older-code' ? olderExchange : newerExchange;
+    },
+  }));
+  const olderUrl =
+    'cupcal-android://auth/reset?code=older-code&type=recovery&sb_flow_id=older-flow';
+  const newerUrl =
+    'cupcal-android://auth/reset#code=newer-code&type=recovery&sb_flow_id=newer-flow';
+
+  const olderRequest = recovery.handlePasswordResetUrl(olderUrl);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [{
+    code: 'older-code',
+    options: { flowId: 'older-flow' },
+  }]);
+
+  const newerStartupRequest = recovery.handlePasswordResetUrl(newerUrl);
+  const newerUrlEventRequest = recovery.handlePasswordResetUrl(newerUrl);
+  assert.strictEqual(newerUrlEventRequest, newerStartupRequest);
+  await Promise.resolve();
+  assert.equal(calls.length, 1, 'Der doppelte Link soll während des Wartens keinen zweiten Austausch starten.');
+
+  releaseOlderExchange({ data: { session: validSession }, error: null });
+  assert.equal(await olderRequest, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [
+    { code: 'older-code', options: { flowId: 'older-flow' } },
+    { code: 'newer-code', options: { flowId: 'newer-flow' } },
+  ]);
+  assert.equal(calls.filter(({ code }) => code === 'newer-code').length, 1);
+
+  releaseNewerExchange({
+    data: { session: { ...validSession, access_token: 'newer-recovery-access-token' } },
+    error: null,
+  });
+  assert.equal(await newerStartupRequest, true);
+  assert.equal(await newerUrlEventRequest, true);
+  assert.equal(recovery.isPending(), true);
+});
+
 test('führt einen wartenden neuen Reset-Link nach Fehler des älteren mit eigener Flow-ID aus', async () => {
   let rejectOlderExchange;
   const olderExchange = new Promise((_resolve, reject) => {
