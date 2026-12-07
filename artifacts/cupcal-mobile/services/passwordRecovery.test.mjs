@@ -613,6 +613,48 @@ test('verarbeitet einen anderen gültigen Reset-Link nach dauerhafter Ablehnung'
   assert.equal(recoveryStorage.values.size, 1);
 });
 
+test('behält eine gültige Recovery-Sitzung im Prozess, wenn der Marker nicht gespeichert wird', async () => {
+  const recoveryStorage = createMemoryStorage();
+  recoveryStorage.setItem = async () => {
+    throw new Error('SecureStore marker write failed');
+  };
+  let currentProcessUpdateCalls = 0;
+  const currentProcess = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async () => ({
+      data: { session: validSession },
+      error: null,
+    }),
+    updateUser: async () => {
+      currentProcessUpdateCalls += 1;
+      return { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(await currentProcess.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(currentProcess.isPending(), true);
+  assert.equal(recoveryStorage.values.size, 0);
+
+  let restartedProcessUpdateCalls = 0;
+  const restartedProcess = createPasswordRecovery(createAuth({
+    getSession: async () => ({ data: { session: validSession }, error: null }),
+    updateUser: async () => {
+      restartedProcessUpdateCalls += 1;
+      return { error: null };
+    },
+  }), recoveryStorage);
+  assert.equal(await restartedProcess.restoreRecoverySession(), false);
+  assert.equal(restartedProcess.isPending(), false);
+  await assert.rejects(
+    restartedProcess.saveNewPassword('new-password'),
+    /gültigen Wiederherstellungslink/i,
+  );
+  assert.equal(restartedProcessUpdateCalls, 0);
+
+  await currentProcess.saveNewPassword('new-password');
+  assert.equal(currentProcessUpdateCalls, 1);
+  assert.equal(currentProcess.isPending(), false);
+});
+
 test('stellt eine gespeicherte Recovery-Sitzung nach einem App-Neustart wieder her', async () => {
   const recoveryStorage = createMemoryStorage();
   const openedBeforeRestart = createPasswordRecovery(createAuth({
