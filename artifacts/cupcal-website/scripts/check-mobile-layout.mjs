@@ -222,11 +222,27 @@ function connectToDevTools(webSocketUrl) {
     await loaded;
   }
 
+  function waitForNextLoad(timeoutMs = 30000, url = 'die Tastaturnavigation') {
+    let resolveLoad;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        loadWaiters.delete(resolveLoad);
+        reject(new Error(`Die Seite wurde nach ${url} nicht rechtzeitig neu geladen.`));
+      }, timeoutMs);
+      resolveLoad = () => {
+        clearTimeout(timeout);
+        resolve();
+      };
+      loadWaiters.add(resolveLoad);
+    });
+  }
+
   return {
     socket,
     ready,
     send,
     navigate,
+    waitForNextLoad,
     getBlockedWebFontFailures: () => failedRequests.filter((request) =>
       request.blockedReason === 'inspector' &&
       /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\//.test(request.url)
@@ -976,6 +992,126 @@ async function inspectPage(send, route, {
     result.topicSkipLinkActivation = topicSkipLinkActivation;
   }
   return result;
+}
+
+async function inspectFocusedTopicLink(send, selector) {
+  const response = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const element = document.activeElement;
+      if (!element?.matches(${JSON.stringify(selector)})) return null;
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        tag: element.tagName,
+        href: element.getAttribute('href'),
+        label: (element.getAttribute('aria-label') || element.innerText || element.textContent || '')
+          .replace(/\\s+/g, ' ').trim(),
+        visible: style.display !== 'none' && style.visibility !== 'hidden' &&
+          Number(style.opacity) > 0 && rect.width > 0 && rect.height > 0,
+        insideViewport: rect.left >= -1 && rect.right <= innerWidth + 1 &&
+          rect.top >= -1 && rect.bottom <= innerHeight + 1,
+        focusVisible: element.matches(':focus-visible'),
+      };
+    })()`,
+    returnByValue: true,
+  });
+  if (!response.result) {
+    throw new Error('Der Tastaturfokus des aktivierten Themenlinks konnte nicht ausgewertet werden.');
+  }
+  return response.result.value;
+}
+
+async function checkKeyboardTopicLinkActivations(devTools, baseUrl, sourcePage) {
+  const { send } = devTools;
+  const activationViewport = { width: 360, height: 800, mobile: true };
+  const targets = [
+    ...seoTopicPages.map((page) => ({
+      page,
+      kind: 'Themenmenü',
+      selector: 'nav[aria-label="CupCal-Themen"] a[href]',
+    })),
+    ...seoTopicPages
+      .filter((page) => page.path !== sourcePage.path)
+      .map((page) => ({
+        page,
+        kind: 'Weiterlesen-Karte',
+        selector: '.topic-related .topic-card[href]',
+      })),
+  ];
+
+  await configureViewport(send, activationViewport);
+  for (const target of targets) {
+    await devTools.navigate(new URL(sourcePage.path, baseUrl).href);
+    await waitForPage(send);
+    await send('Runtime.evaluate', {
+      expression: "document.documentElement.style.scrollBehavior = 'auto'",
+    });
+
+    let focusedLink = null;
+    for (let index = 0; index < 64; index += 1) {
+      await pressTab(send);
+      await waitForFocusUpdate(send);
+      const candidate = await inspectFocusedTopicLink(send, target.selector);
+      if (candidate?.href === target.page.path) {
+        focusedLink = candidate;
+        break;
+      }
+    }
+    assert.ok(
+      focusedLink,
+      `${target.kind}-Link ${target.page.path} wurde mit Tab nicht erreicht.`,
+    );
+    assert.equal(focusedLink.tag, 'A', `${target.kind}-Ziel muss ein echter Link sein.`);
+    assert.ok(
+      focusedLink.visible && focusedLink.insideViewport && focusedLink.focusVisible,
+      `${target.kind}-Link ${target.page.path} ist vor Enter nicht sichtbar fokussiert.`,
+    );
+
+    const loaded = devTools.waitForNextLoad(10000, target.page.path);
+    await pressEnter(send);
+    await loaded;
+    await waitForPage(send);
+
+    const destinationResponse = await send('Runtime.evaluate', {
+      expression: `(() => {
+        const heading = document.querySelector('.topic-hero h1');
+        const header = document.querySelector('.topbar');
+        const headingRect = heading?.getBoundingClientRect();
+        const headerRect = header?.getBoundingClientRect();
+        const style = heading && getComputedStyle(heading);
+        return {
+          pathname: location.pathname,
+          heading: heading?.textContent.trim() ?? '',
+          headingVisible: Boolean(heading && style.display !== 'none' &&
+            style.visibility !== 'hidden' && headingRect.width > 0 && headingRect.height > 0 &&
+            headingRect.left >= -1 && headingRect.right <= innerWidth + 1 &&
+            headingRect.top >= -1 && headingRect.bottom <= innerHeight + 1),
+          headingBelowHeader: Boolean(headingRect && headerRect &&
+            headingRect.top >= headerRect.bottom - 1),
+        };
+      })()`,
+      returnByValue: true,
+    });
+    const destination = destinationResponse.result?.value;
+    assert.ok(destination, `Das Ziel von ${target.kind} ${target.page.path} konnte nicht ausgewertet werden.`);
+    assert.equal(
+      destination.pathname,
+      target.page.path,
+      `Enter auf ${target.kind} muss exakt ${target.page.path} öffnen.`,
+    );
+    assert.equal(
+      destination.heading,
+      target.page.h1,
+      `Auf ${target.page.path} muss die erwartete Überschrift erscheinen.`,
+    );
+    assert.ok(
+      destination.headingVisible && destination.headingBelowHeader,
+      `Die Überschrift auf ${target.page.path} ist nach Enter nicht sichtbar oder wird vom Kopfbereich verdeckt.`,
+    );
+    console.log(
+      `${target.kind} ${target.page.path}: Enter lädt das exakte Ziel mit sichtbarer Überschrift.`,
+    );
+  }
 }
 
 async function inspectLegalPageAt320(send, page, viewport) {
@@ -2251,6 +2387,7 @@ async function run() {
       await devTools.send('Emulation.setEmulatedMedia', { features: [] });
       console.log(`${page.path} · Windows-Kontrastmodus: Links, Beschriftungen und Fokus sichtbar.`);
     }
+    await checkKeyboardTopicLinkActivations(devTools, baseUrl, seoTopicPages[0]);
     const legalTestPages = [...legalPages, deletionConfirmationPage];
     const legalViewport = {
       label: '400 % Browserzoom (320 CSS-Pixel, fest emuliert)',
