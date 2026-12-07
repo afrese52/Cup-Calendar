@@ -35,7 +35,7 @@ function createAssets({ includeMissingImport = false } = {}) {
     ? `import './missing.js';\n`
     : '';
   return {
-    'index.html': repeatedComment(`<!doctype html>
+    'index.html': `<!doctype html>
 <html lang="de"><head><title>Compression check</title>
 <link href="/assets/base.css" rel="stylesheet">
 <link rel="preload" as="style" href="/assets/critical.css">
@@ -44,9 +44,10 @@ function createAssets({ includeMissingImport = false } = {}) {
 <script type="module" src="/assets/main.js"></script>
 <script type="module">import './assets/inline.js';</script>
 <script src="https://i.replit.com/script.js"></script>
-</body></html>`, 'html-fixture-'),
+${'<!-- html-fixture -->'.repeat(100)}
+</body></html>`,
     'assets/base.css': repeatedComment(
-      `@import './nested.css';\nbody { color: #123; }`,
+      `/* @import './missing-comment.css'; */\n@import './nested.css';\nbody { color: #123; }`,
       'base-css-',
     ),
     'assets/critical.css': repeatedComment(
@@ -62,7 +63,9 @@ function createAssets({ includeMissingImport = false } = {}) {
       'preloaded-js-',
     ),
     'assets/main.js': repeatedComment(
-      `${missingImport}
+      `const exampleText = "import('./missing-text.js')";
+// import './missing-comment.js';
+${missingImport}
 import './side-effect.js';
 import { shared } from './shared.js';
 export { reexported } from './reexport.js';
@@ -75,7 +78,7 @@ console.log(shared);`,
       'inline-js-',
     ),
     'assets/side-effect.js': repeatedComment(
-      `window.sideEffectLoaded = true;`,
+      `const sideEffectLoaded = true; window.sideEffectLoaded = sideEffectLoaded;`,
       'side-effect-js-',
     ),
     'assets/shared.js': repeatedComment(
@@ -103,7 +106,7 @@ async function startFixture({ includeMissingImport, compressionBehavior } = {}) 
     await writeFile(join(root, relativePath), content);
   }
 
-  const compress = async (filePath, encoding, original) => {
+  const getCompressedRepresentation = async (filePath, encoding, original) => {
     if (compressionBehavior === 'corrupt-gzip' &&
         filePath.endsWith('/assets/main.js') && encoding === 'gzip') {
       return Buffer.from('not a gzip stream');
@@ -119,7 +122,7 @@ async function startFixture({ includeMissingImport, compressionBehavior } = {}) 
   const server = createStaticServer({
     root,
     compressHtml: true,
-    compress,
+    getCompressedRepresentation,
   });
   activeServers.add(server);
   await new Promise((resolve, reject) => {
