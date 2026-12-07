@@ -14,6 +14,7 @@ let mockPreventRemoveCallback: ((options: { data: { action: unknown }; repeat: (
 const mockGetInitialURL = jest.fn(async () => null as string | null);
 const mockHandlePasswordResetUrl = jest.fn(async (_url: string) => false);
 const mockRestoreRecoverySession = jest.fn(async () => mockRecoveryPending);
+let mockUrlListener: ((event: { url: string }) => void) | undefined;
 const mockGetRateLimitRetryAfterSeconds = (error: unknown) => {
   if (!error || typeof error !== 'object') return null;
   const details = error as { retryAfter?: unknown; message?: unknown };
@@ -97,7 +98,10 @@ const mockUsePreventRemove = jest.fn(
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-linking', () => ({
   getInitialURL: mockGetInitialURL,
-  addEventListener: () => ({ remove: jest.fn() }),
+  addEventListener: (_type: string, listener: (event: { url: string }) => void) => {
+    mockUrlListener = listener;
+    return { remove: jest.fn() };
+  },
 }));
 jest.mock('expo-router', () => ({
   router: { replace: mockRouterReplace },
@@ -163,6 +167,7 @@ beforeEach(() => {
   mockGetInitialURL.mockReset().mockResolvedValue(null);
   mockHandlePasswordResetUrl.mockReset().mockResolvedValue(false);
   mockRestoreRecoverySession.mockReset().mockImplementation(async () => mockRecoveryPending);
+  mockUrlListener = undefined;
   mockUsePreventRemove.mockClear();
   mockPreventRemoveEnabled = false;
   mockPreventRemoveCallback = undefined;
@@ -212,6 +217,43 @@ test.each([
     }
   },
 );
+
+test('zeigt den HTTP-503-Fehler am Reset-Link und öffnet nach erfolgreichem Versuch das Formular', async () => {
+  const recoveryUrl =
+    'cupcal-android://auth/reset?flow=cupcal-password-reset&code=retryable-code';
+  const serverError = { message: 'Service unavailable', status: 503 };
+  const serverMessage =
+    'Supabase ist vorübergehend nicht verfügbar. Warte bitte kurz und versuche es dann erneut.';
+  mockRecoveryPending = false;
+  mockGetInitialURL.mockResolvedValueOnce(recoveryUrl);
+  mockHandlePasswordResetUrl
+    .mockRejectedValueOnce(serverError)
+    .mockResolvedValueOnce(true);
+
+  const view = await render(<ResetPasswordScreen />);
+
+  expect(serverError instanceof Error).toBe(false);
+  expect(await view.findByText(serverMessage)).toBeTruthy();
+  expect(view.getByText(
+    'Der Wiederherstellungslink konnte noch nicht geprüft werden. Bitte versuche es in Kürze erneut.',
+  )).toBeTruthy();
+  expect(view.queryByText(/ungültig, abgelaufen oder wurde bereits verwendet/)).toBeNull();
+  expect(view.queryByTestId('reset-password-input')).toBeNull();
+  expect(mockHandlePasswordResetUrl).toHaveBeenCalledTimes(1);
+
+  mockRecoveryPending = true;
+  await act(async () => {
+    mockUrlListener?.({ url: recoveryUrl });
+  });
+
+  expect(await view.findByTestId('reset-password-input')).toBeTruthy();
+  expect(view.getByTestId('reset-password-confirm-input')).toBeTruthy();
+  expect(view.queryByText(serverMessage)).toBeNull();
+  expect(view.getByText('Lege ein neues Passwort für dein CupCal-Konto fest.')).toBeTruthy();
+  expect(mockHandlePasswordResetUrl).toHaveBeenCalledTimes(2);
+  expect(mockHandlePasswordResetUrl).toHaveBeenNthCalledWith(1, recoveryUrl);
+  expect(mockHandlePasswordResetUrl).toHaveBeenNthCalledWith(2, recoveryUrl);
+});
 
 test('zeigt die geltende Passwortlänge vor dem Speichern', async () => {
   const view = await render(<ResetPasswordScreen />);
