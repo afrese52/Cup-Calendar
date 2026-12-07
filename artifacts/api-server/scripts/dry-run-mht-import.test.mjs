@@ -394,6 +394,32 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     assert.equal(deniedResult.authorized, false);
     assert.equal(databaseOperations.length, operationsBeforeNonAdminPreview);
 
+    const operationsBeforeNonAdminAccessCheck = databaseOperations.length;
+    const nonAdminAccessResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
+      headers: {
+        Authorization: "Bearer valid-non-admin-preview-token",
+      },
+    });
+    const nonAdminAccessResult = await nonAdminAccessResponse.json();
+    assert.equal(nonAdminAccessResponse.status, 403);
+    assert.deepEqual(nonAdminAccessResult, {
+      authorized: false,
+      reason: "not_admin",
+    });
+    assert.equal(databaseOperations.length, operationsBeforeNonAdminAccessCheck);
+
+    const adminAccessResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
+      headers: {
+        Authorization: "Bearer valid-admin-preview-token",
+      },
+    });
+    const adminAccessResult = await adminAccessResponse.json();
+    assert.equal(adminAccessResponse.status, 200);
+    assert.deepEqual(adminAccessResult, {
+      authorized: true,
+      reason: null,
+    });
+
     const operationsBeforeAuthOutagePreview = databaseOperations.length;
     const unavailableResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
       method: "POST",
@@ -447,6 +473,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       headers: {
         Authorization: "Bearer valid-admin-preview-token",
         "Content-Type": "text/plain; charset=utf-8",
+        "Idempotency-Key": "dry-run-mht-import-test",
       },
       body: makeMht(html, { date: freshDate }),
     });

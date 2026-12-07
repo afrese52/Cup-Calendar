@@ -92,6 +92,10 @@ paths:
           description: Authentication required
         "403":
           description: Import access is not granted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminImportAccess"
   /v1/admin/events/tournament-type/search:
     get:
       operationId: searchAdminTournamentTypeEvents

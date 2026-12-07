@@ -374,12 +374,15 @@ router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
     return;
   }
 
-  res.json(
-    getAdminImportAccess(
-      user.email,
-      parseAdminEmailAllowlist(process.env["CUPCAL_IMPORT_ADMIN_EMAILS"]),
-    ),
+  const access = getAdminImportAccess(
+    user.email,
+    parseAdminEmailAllowlist(process.env["CUPCAL_IMPORT_ADMIN_EMAILS"]),
   );
+  if (!access.authorized) {
+    res.status(403).json(access);
+    return;
+  }
+  res.json(access);
 });
 
 router.get(

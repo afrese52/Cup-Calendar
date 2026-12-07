@@ -320,7 +320,7 @@ export const getGetAdminImportAccessQueryKey = () => {
     }
 
 
-export const getGetAdminImportAccessQueryOptions = <TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetAdminImportAccessQueryOptions = <TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void | AdminImportAccess>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -339,10 +339,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetAdminImportAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminImportAccess>>>
-export type GetAdminImportAccessQueryError = ErrorType<void>
+export type GetAdminImportAccessQueryError = ErrorType<void | AdminImportAccess>
 
 
-export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void>>(
+export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void | AdminImportAccess>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminImportAccess>>,
@@ -352,7 +352,7 @@ export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdm
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void>>(
+export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void | AdminImportAccess>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAdminImportAccess>>,
@@ -362,7 +362,7 @@ export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdm
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void>>(
+export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void | AdminImportAccess>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -370,7 +370,7 @@ export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdm
  * @summary Check access to the schedule importer
  */
 
-export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void>>(
+export function useGetAdminImportAccess<TData = Awaited<ReturnType<typeof getAdminImportAccess>>, TError = ErrorType<void | AdminImportAccess>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminImportAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
