@@ -409,6 +409,43 @@ test("kennzeichnet leere Zeiträume und schützt Suchbegriffe vor Tabellenformel
   assert.ok(csv.includes("Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus."));
 });
 
+test("entschärft Formelzeichen in Seiten- und Canonical-Adressen im CSV-Rundlauf", () => {
+  const pageUrl = '=HYPERLINK("https://example.test","Seite")';
+  const websiteCanonical = '+HYPERLINK("https://example.test","Website")';
+  const googleCanonical = '@SUM(1,2)';
+  const csv = buildSearchConsoleCsv([reportItem([{
+    query: "cupcal kalender",
+    currentClicks: 4,
+    currentImpressions: 18,
+    currentPosition: 2.5,
+    comparisonClicks: null,
+    comparisonImpressions: null,
+    comparisonPosition: null,
+    status: "new",
+  }], websiteCanonical, googleCanonical, pageUrl)], periods);
+
+  const [headers, ...rows] = parseGermanCsv(Buffer.from(csv, "utf8").toString("utf8"));
+  const queryRow = rows.find((row) => row[2] === "cupcal kalender");
+
+  assert.equal(headers.length, 14);
+  assert.ok(queryRow, "die Suchbegriffzeile bleibt im Tabellenexport erhalten");
+  assert.deepEqual(queryRow.slice(0, 9), [
+    `'${pageUrl}`,
+    "Aktuell: 2026-10-25 bis 2026-11-21",
+    "cupcal kalender",
+    "4",
+    "18",
+    "2.5",
+    `'${websiteCanonical}`,
+    `'${googleCanonical}`,
+    "Abweichend",
+  ]);
+  assert.ok(rows.every((row) => row.length === 14), "jede Zeile behält alle 14 Spalten");
+  assert.ok(rows.every((row) => row[0] === `'${pageUrl}`));
+  assert.ok(rows.every((row) => row[6] === `'${websiteCanonical}`));
+  assert.ok(rows.every((row) => row[7] === `'${googleCanonical}`));
+});
+
 test("exportiert verständliche Crawlingstatus und kennzeichnet fehlende Werte", () => {
   const csv = buildSearchConsoleCsv([
     reportItem([], null, null, undefined, {
