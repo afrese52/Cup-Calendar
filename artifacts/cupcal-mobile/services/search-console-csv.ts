@@ -98,6 +98,7 @@ function protectSpreadsheetFormula(value: string) {
 
 function quoteCsvCell(value: string | number | null) {
   const text = value == null ? '' : String(value);
+  // Apply the guard to every string field, including page and canonical URLs.
   const safeText = typeof value === 'string' ? protectSpreadsheetFormula(text) : text;
   return `"${safeText.replaceAll('"', '""')}"`;
 }
