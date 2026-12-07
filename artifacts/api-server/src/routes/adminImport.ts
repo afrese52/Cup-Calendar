@@ -1,7 +1,7 @@
 import express, { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { getSnapshotFreshness, parseMhtSchedule } from "../../scripts/dry-run-mht-import.mjs";
-import { parseIcsSchedule } from "../../scripts/ics-import.mjs";
+import { IcsScheduleParseError, parseIcsSchedule } from "../../scripts/ics-import.mjs";
 import { getAdminImportAccess, getSafeUpcomingEvents, parseAdminEmailAllowlist } from "../services/adminImportAccess";
 import {
   getSupabaseAdmin,
@@ -219,6 +219,22 @@ function parseScheduleFile(
     return parseIcsSchedule(sourceText, { region, timeZone: "Europe/Berlin" }) as ParsedSchedule;
   }
   return scheduleParser(sourceText);
+}
+
+function getPublicIcsParseHint(error: unknown): string | null {
+  if (!(error instanceof IcsScheduleParseError)) return null;
+  switch (error.code) {
+    case "invalid_format":
+      return "Die Datei ist kein gültiger ICS-Kalenderexport. Exportiere den Kalender erneut im ICS-Format.";
+    case "incomplete_event":
+      return "Die ICS-Datei ist unvollständig. Exportiere sie erneut und prüfe, ob alle Termine abgeschlossen sind.";
+    case "empty_calendar":
+      return "Die ICS-Datei enthält keine Termine. Wähle einen Kalenderexport mit mindestens einem Termin.";
+    case "missing_region":
+      return "Wähle zuerst eine Turnierregion für den ICS-Import aus.";
+    default:
+      return null;
+  }
 }
 
 function getRequestedRegion(req: Request, res: Response): string | undefined | null {
@@ -567,7 +583,8 @@ router.post(
         return;
       }
       res.status(400).json({
-        error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
+        error: getPublicIcsParseHint(error)
+          ?? "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
       });
     }
   },
@@ -663,6 +680,11 @@ router.post(
       });
     } catch (error) {
       req.log.error("MHT schedule import failed");
+      const icsParseHint = getPublicIcsParseHint(error);
+      if (icsParseHint) {
+        res.status(400).json({ error: icsParseHint });
+        return;
+      }
       if (error instanceof ExistingEventsQueryError) {
         res.status(503).json({
           error: "Vorhandene Termine konnten nicht geprüft werden. Der Import wurde nicht gespeichert.",
