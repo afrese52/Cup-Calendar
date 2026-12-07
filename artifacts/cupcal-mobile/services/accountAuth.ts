@@ -400,7 +400,16 @@ export async function savePendingAccountConfirmationEmail(email: string): Promis
   if (!normalizedEmail) {
     throw new Error('Die E-Mail-Adresse für die Bestätigung ist ungültig.');
   }
-  await storage.setItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, normalizedEmail);
+  try {
+    await storage.setItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, normalizedEmail);
+  } catch (error) {
+    try {
+      await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+    } catch {
+      // Preserve the original save error; stale values must not replace the new address.
+    }
+    throw error;
+  }
 }
 
 export async function clearPendingAccountConfirmationEmail(): Promise<void> {
