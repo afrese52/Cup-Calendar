@@ -4777,6 +4777,8 @@ test.each([
 });
 
 test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
@@ -4789,33 +4791,121 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
   };
-  const view = await openSettings();
-  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+  let view: Awaited<ReturnType<typeof render>> | undefined;
+  try {
+    view = await openSettings();
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
 
-  await fireEvent.press(view.getByTestId('resend-confirmation-button'));
+    await fireEvent.press(view.getByTestId('resend-confirmation-button'));
 
-  const errorMessage = await view.findByTestId('auth-error-message');
-  expect(errorMessage.props.accessibilityRole).toBe('alert');
-  expect(errorMessage.props.children).toBe(
-    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
-  );
-  expect(view.queryByTestId('auth-success-message')).toBeNull();
-  expect(view.queryByTestId('confirmation-resend-cooldown-status')).toBeNull();
-  expect(view.queryByText(/Erneut senden in \d+ Sekunden/)).toBeNull();
-  expect(storageMock.__values.has(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY)).toBe(false);
-  const resendButton = view.getByTestId('resend-confirmation-button');
-  expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
-  expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.children).toBe(
+      'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+    );
+    expect(view.queryByTestId('auth-success-message')).toBeNull();
+    expect(view.queryByTestId('confirmation-resend-cooldown-status')).toBeNull();
+    expect(view.queryByText(/Erneut senden in \d+ Sekunden/)).toBeNull();
+    expect(storageMock.__values.has(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY)).toBe(false);
+    const resendButton = view.getByTestId('resend-confirmation-button');
+    expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
 
-  await fireEvent.press(resendButton);
+    await fireEvent.press(resendButton);
 
-  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
-  expect(await view.findByText(
-    'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
-  )).toBeTruthy();
-  await act(async () => {
-    view.unmount();
-  });
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+    expect(await view.findByText(
+      'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+    )).toBeTruthy();
+  } finally {
+    if (view) {
+      await act(async () => view!.unmount());
+    }
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
+test('sperrt den Android-Bestätigungslinkversand bis Retry-After abgelaufen ist', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const retryAfterSeconds = 5;
+  const email = 'test@example.invalid';
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+  };
+  mockedSupabase.requestEmailConfirmation
+    .mockImplementationOnce(async () => {
+      throw Object.assign(new Error('Too many requests'), {
+        code: 'over_email_send_rate_limit',
+        status: 429,
+        retryAfter: retryAfterSeconds,
+      });
+    })
+    .mockImplementationOnce(async () => {});
+  let view: Awaited<ReturnType<typeof render>> | undefined;
+
+  try {
+    view = await openSettings();
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), email);
+    const resendButton = view.getByTestId('resend-confirmation-button');
+    jest.useFakeTimers();
+
+    await fireEvent.press(resendButton);
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.children).toBe(
+      'Zu viele Versuche in kurzer Zeit. Bitte warte noch 5 Sekunden und versuche es dann erneut.',
+    );
+    expect(resendButton.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(resendButton.props.accessibilityLabel)
+      .toBe('Bestätigungslink erneut senden. Gesperrt. Noch 5 Sekunden Wartezeit.');
+    expect(view.getByText('Erneut senden in 5 Sekunden')).toBeTruthy();
+    expect(view.getByTestId('auth-email-input').props.value).toBe(email);
+    const availableAt = Number(storageMock.__values.get(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY));
+    expect(availableAt - Date.now()).toBe(retryAfterSeconds * 1000);
+
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(view.getByText('Erneut senden in 2 Sekunden')).toBeTruthy();
+    expect(resendButton.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2000);
+    });
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityState).toEqual({ disabled: false, busy: false });
+    });
+    expect(view.getByTestId('confirmation-resend-cooldown-status').props.children).toBe(
+      'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
+    );
+    expect(view.queryByTestId('auth-error-message')).toBeNull();
+
+    await fireEvent.press(resendButton);
+
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenLastCalledWith(
+      email,
+      'cupcal-test://auth/confirm',
+    );
+    expect(await view.findByText(
+      'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+    )).toBeTruthy();
+  } finally {
+    if (view) {
+      await act(async () => view!.unmount());
+    }
+    jest.useRealTimers();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
 });
 
 test('sendet bei synchronen Mehrfachklicks nur eine Bestätigung und erlaubt den Versuch nach der Wartezeit', async () => {

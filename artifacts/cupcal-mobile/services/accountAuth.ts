@@ -358,7 +358,7 @@ export type AuthOperationResult =
 
 export type ResendAccountConfirmationResult =
   | { ok: true; message: string; resendCooldownSeconds: number }
-  | { ok: false; error: string };
+  | { ok: false; error: string; retryAfterSeconds?: number };
 
 export const ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS = 30;
 
@@ -638,12 +638,14 @@ export async function resendAccountConfirmation(options: {
       resendCooldownSeconds: ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS,
     };
   } catch (error) {
+    const retryAfterSeconds = getRateLimitRetryAfterSeconds(error);
     return {
       ok: false,
       error: friendlyAuthError(
         error,
         'Der Bestätigungslink konnte nicht angefordert werden. Bitte versuche es erneut.',
       ),
+      ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
     };
   }
 }

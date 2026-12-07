@@ -178,6 +178,7 @@ export default function SettingsScreen() {
   const [confirmationResendClock, setConfirmationResendClock] = useState(() => Date.now());
   const [confirmationResendCooldownLoaded, setConfirmationResendCooldownLoaded] = useState(false);
   const announcedResendCooldownCompletionRef = useRef<number | null>(null);
+  const confirmationResendRateLimitErrorRef = useRef<string | null>(null);
   const [passwordLinkRetryAvailableAt, setPasswordLinkRetryAvailableAt] = useState<number | null>(null);
   const [passwordLinkRetryClock, setPasswordLinkRetryClock] = useState(() => Date.now());
   const [passwordLinkRetryStatus, setPasswordLinkRetryStatus] = useState<string | null>(null);
@@ -194,6 +195,7 @@ export default function SettingsScreen() {
   const restoreDeleteAccountFocusRef = useRef(false);
   const accountDeletionRequest = useRequestAccountDeletion();
   const reportAuthError = (message: string, recoveryEmail: string | null = null) => {
+    confirmationResendRateLimitErrorRef.current = null;
     recoveryErrorEmailRef.current = recoveryEmail;
     setAuthError(message);
     setAuthErrorFocusRequest((request) => request + 1);
@@ -277,13 +279,16 @@ export default function SettingsScreen() {
         setConfirmationResendAvailableAt(null);
         if (announcedResendCooldownCompletionRef.current !== confirmationResendAvailableAt) {
           announcedResendCooldownCompletionRef.current = confirmationResendAvailableAt;
-          setConfirmationResendCooldownStatus(
-            'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
-          );
+          const status =
+            'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.';
+          setConfirmationResendCooldownStatus(status);
+          const expiredRateLimitError = confirmationResendRateLimitErrorRef.current;
+          if (expiredRateLimitError !== null) {
+            setAuthError((current) => current === expiredRateLimitError ? null : current);
+            confirmationResendRateLimitErrorRef.current = null;
+          }
           if (Platform.OS === 'ios') {
-            AccessibilityInfo.announceForAccessibility(
-              'Die Wartezeit ist vorbei. Du kannst jetzt einen neuen Bestätigungslink anfordern.',
-            );
+            AccessibilityInfo.announceForAccessibility(status);
           }
         }
       }
@@ -812,7 +817,35 @@ export default function SettingsScreen() {
           );
         }
       } else {
-        reportAuthError(result.error);
+        let retryAfterStorageFailed = false;
+        let retryAfterAvailableAt: number | null = null;
+        if (
+          Platform.OS === 'android'
+          && typeof result.retryAfterSeconds === 'number'
+          && result.retryAfterSeconds > 0
+        ) {
+          const availableAt = Date.now() + result.retryAfterSeconds * 1000;
+          retryAfterAvailableAt = availableAt;
+          try {
+            await saveAccountConfirmationResendAvailableAt(availableAt);
+          } catch {
+            retryAfterStorageFailed = true;
+          }
+          announcedResendCooldownCompletionRef.current = null;
+          setConfirmationResendAvailableAt(availableAt);
+          setConfirmationResendClock(Date.now());
+          setConfirmationResendCooldownStatus(null);
+        }
+        if (authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision) return;
+        const errorMessage = retryAfterStorageFailed
+          ? `${result.error} Die Wartezeit konnte auf diesem Gerät nicht gespeichert werden. Serverseitige Versandlimits gelten weiterhin.`
+          : result.error;
+        reportAuthError(
+          errorMessage,
+        );
+        if (retryAfterAvailableAt !== null && Platform.OS === 'android') {
+          confirmationResendRateLimitErrorRef.current = errorMessage;
+        }
       }
     } finally {
       isResendingConfirmationRef.current = false;
