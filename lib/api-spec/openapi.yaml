@@ -730,13 +730,13 @@ components:
     MhtImportResult:
       type: object
       properties:
-        importedCount: { type: integer }
-        insertedCount: { type: integer }
-        updatedCount: { type: integer }
-        skippedWarningCount: { type: integer }
-        skippedPastCount: { type: integer }
-        skippedInvalidCount: { type: integer }
-        skippedCount: { type: integer }
+        importedCount: { type: integer, minimum: 0 }
+        insertedCount: { type: integer, minimum: 0 }
+        updatedCount: { type: integer, minimum: 0 }
+        skippedWarningCount: { type: integer, minimum: 0 }
+        skippedPastCount: { type: integer, minimum: 0 }
+        skippedInvalidCount: { type: integer, minimum: 0 }
+        skippedCount: { type: integer, minimum: 0 }
       required: [importedCount, insertedCount, updatedCount, skippedWarningCount, skippedPastCount, skippedInvalidCount, skippedCount]
     MhtImportHistoryEntry:
       type: object

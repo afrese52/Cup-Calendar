@@ -225,14 +225,30 @@ export const ImportMhtScheduleHeader = zod.object({
   "Idempotency-Key": zod.string().min(1).max(importMhtScheduleHeaderIdempotencyKeyMax).regex(importMhtScheduleHeaderIdempotencyKeyRegExp).describe('Stable key for retries of one import attempt; generate a new key for a deliberate new import')
 })
 
+export const importMhtScheduleResponseImportedCountMin = 0;
+
+export const importMhtScheduleResponseInsertedCountMin = 0;
+
+export const importMhtScheduleResponseUpdatedCountMin = 0;
+
+export const importMhtScheduleResponseSkippedWarningCountMin = 0;
+
+export const importMhtScheduleResponseSkippedPastCountMin = 0;
+
+export const importMhtScheduleResponseSkippedInvalidCountMin = 0;
+
+export const importMhtScheduleResponseSkippedCountMin = 0;
+
+
+
 export const ImportMhtScheduleResponse = zod.object({
-  "importedCount": zod.number().int(),
-  "insertedCount": zod.number().int(),
-  "updatedCount": zod.number().int(),
-  "skippedWarningCount": zod.number().int(),
-  "skippedPastCount": zod.number().int(),
-  "skippedInvalidCount": zod.number().int(),
-  "skippedCount": zod.number().int()
+  "importedCount": zod.number().int().min(importMhtScheduleResponseImportedCountMin),
+  "insertedCount": zod.number().int().min(importMhtScheduleResponseInsertedCountMin),
+  "updatedCount": zod.number().int().min(importMhtScheduleResponseUpdatedCountMin),
+  "skippedWarningCount": zod.number().int().min(importMhtScheduleResponseSkippedWarningCountMin),
+  "skippedPastCount": zod.number().int().min(importMhtScheduleResponseSkippedPastCountMin),
+  "skippedInvalidCount": zod.number().int().min(importMhtScheduleResponseSkippedInvalidCountMin),
+  "skippedCount": zod.number().int().min(importMhtScheduleResponseSkippedCountMin)
 })
 
 

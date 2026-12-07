@@ -402,12 +402,19 @@ export interface MhtImportPreview {
 }
 
 export interface MhtImportResult {
+  /** @minimum 0 */
   importedCount: number;
+  /** @minimum 0 */
   insertedCount: number;
+  /** @minimum 0 */
   updatedCount: number;
+  /** @minimum 0 */
   skippedWarningCount: number;
+  /** @minimum 0 */
   skippedPastCount: number;
+  /** @minimum 0 */
   skippedInvalidCount: number;
+  /** @minimum 0 */
   skippedCount: number;
 }
 
