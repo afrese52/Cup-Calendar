@@ -580,6 +580,39 @@ test('ruft setSession nach einer dauerhaften Ablehnung desselben Legacy-Links nu
   assert.equal(updateUserAttempts, 0);
 });
 
+test('verarbeitet einen anderen gültigen Reset-Link nach dauerhafter Ablehnung', async () => {
+  const exchangeAttempts = new Map();
+  const permanentError = { message: 'Invalid recovery request', status: 400 };
+  const rejectedUrl =
+    'cupcal-android://auth/reset?flow=cupcal-password-reset&code=rejected-code';
+  const validUrl =
+    'cupcal-android://auth/reset?flow=cupcal-password-reset&code=fresh-valid-code';
+  const recoveryStorage = createMemoryStorage();
+  const recovery = createPasswordRecovery(createAuth({
+    exchangeCodeForSession: async (code) => {
+      exchangeAttempts.set(code, (exchangeAttempts.get(code) ?? 0) + 1);
+      if (code === 'rejected-code') return { error: permanentError };
+      return { data: { session: validSession }, error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(permanentError instanceof Error, false);
+  await assert.rejects(
+    recovery.handlePasswordResetUrl(rejectedUrl),
+    (error) => error === permanentError,
+  );
+  assert.equal(recovery.isPending(), false);
+  assert.equal(recoveryStorage.values.size, 0);
+
+  assert.equal(await recovery.handlePasswordResetUrl(validUrl), true);
+  assert.deepEqual(Object.fromEntries(exchangeAttempts), {
+    'rejected-code': 1,
+    'fresh-valid-code': 1,
+  });
+  assert.equal(recovery.isPending(), true);
+  assert.equal(recoveryStorage.values.size, 1);
+});
+
 test('stellt eine gespeicherte Recovery-Sitzung nach einem App-Neustart wieder her', async () => {
   const recoveryStorage = createMemoryStorage();
   const openedBeforeRestart = createPasswordRecovery(createAuth({
