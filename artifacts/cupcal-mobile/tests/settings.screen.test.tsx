@@ -1,7 +1,14 @@
 import React from 'react';
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
-import { AccessibilityInfo, AppState, Dimensions, Platform, StyleSheet } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  Dimensions,
+  Platform,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import SettingsScreen from '../app/(tabs)/settings';
 import { supabase } from '@/services/supabase';
@@ -240,6 +247,53 @@ test('öffnet nach der Passwortänderung ausdrücklich das Anmeldeformular', asy
   expect(view.getByTestId('auth-password-input')).toBeTruthy();
   expect(view.getByTestId('auth-submit-button').props.accessibilityLabel).toBe('Anmelden');
   await waitFor(() => expect(sendAccessibilityFocus).toHaveBeenCalledWith(expect.anything(), 'focus'));
+});
+
+test('fokussiert nach der Passwortänderung auf Android erst die Überschrift und dann das E-Mail-Feld', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  mockRouteParams.authMode = 'sign-in';
+  mockRouteParams.focusAccount = 'true';
+  sendAccessibilityFocus.mockClear();
+  const focusTextInput = jest.spyOn(TextInput.State, 'focusTextInput').mockImplementation(() => {});
+
+  try {
+    const view = await openSettings();
+    const heading = view.getByTestId('account-session-status');
+    const emailInput = view.getByTestId('auth-email-input');
+
+    expect(heading.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'header',
+      accessibilityLiveRegion: 'polite',
+      children: 'Bei CupCal anmelden',
+    });
+    expect(emailInput.props.accessibilityLabel).toBe('E-Mail-Adresse');
+    await waitFor(
+      () => expect(sendAccessibilityFocus).toHaveBeenCalledTimes(1),
+      { timeout: 2_000 },
+    );
+    const [focusTarget, focusEvent] = sendAccessibilityFocus.mock.calls[0]!;
+    expect(focusEvent).toBe('focus');
+    expect((focusTarget as { props?: { testID?: string; children?: string } }).props)
+      .toMatchObject({
+        testID: 'account-session-status',
+        children: 'Bei CupCal anmelden',
+      });
+
+    await waitFor(
+      () => expect(focusTextInput).toHaveBeenCalledTimes(1),
+      { timeout: 3_000 },
+    );
+    expect(focusTextInput.mock.invocationCallOrder[0])
+      .toBeGreaterThan(sendAccessibilityFocus.mock.invocationCallOrder[0]);
+  } finally {
+    focusTextInput.mockRestore();
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalPlatformOS,
+    });
+  }
 });
 
 test('zeigt die Datenschutzerklärung und den öffentlichen Löschweg in den Einstellungen', async () => {
