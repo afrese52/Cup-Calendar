@@ -1199,6 +1199,36 @@ test('behält die Wiederherstellungssitzung nach einer vorübergehenden Drosselu
   assert.equal(recovery.isPending(), false);
 });
 
+test('behält die Recovery-Sitzung nach einem plainen HTTP-503-Fehler beim Passwortwechsel', async () => {
+  let updateAttempts = 0;
+  const temporaryError = { message: 'Service unavailable', status: 503 };
+  const recoveryStorage = createMemoryStorage();
+  const recovery = createPasswordRecovery(createAuth({
+    updateUser: async ({ password }) => {
+      assert.equal(password, 'strong-new-password');
+      updateAttempts += 1;
+      return updateAttempts === 1 ? { error: temporaryError } : { error: null };
+    },
+  }), recoveryStorage);
+
+  assert.equal(await recovery.handlePasswordResetUrl(recoveryUrl), true);
+  assert.equal(recovery.isPending(), true);
+  assert.equal(recoveryStorage.values.size, 1);
+  assert.equal(temporaryError instanceof Error, false);
+
+  await assert.rejects(
+    recovery.saveNewPassword('strong-new-password'),
+    (error) => error === temporaryError,
+  );
+  assert.equal(recovery.isPending(), true);
+  assert.equal(recoveryStorage.values.size, 1);
+
+  await recovery.saveNewPassword('strong-new-password');
+  assert.equal(updateAttempts, 2);
+  assert.equal(recovery.isPending(), false);
+  assert.equal(recoveryStorage.values.size, 0);
+});
+
 test('zeigt die Retry-After-Wartezeit und erlaubt danach denselben Wiederherstellungslink erneut', async () => {
   let exchangeAttempts = 0;
   const rateLimitError = Object.assign(new Error('Too many requests'), {
