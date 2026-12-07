@@ -132,6 +132,12 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
         }));
         return;
       }
+      if (request.headers.authorization === "Bearer auth-missing-user-preview-token") {
+        response.end(JSON.stringify({
+          email: "admin@cupcal.test",
+        }));
+        return;
+      }
       const usersByToken = {
         "Bearer valid-admin-preview-token": {
           id: "admin-preview-test-user",
@@ -419,6 +425,20 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
       authorized: true,
       reason: null,
     });
+
+    const operationsBeforeMissingAuthUserCheck = databaseOperations.length;
+    const missingAuthUserResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
+      headers: {
+        Authorization: "Bearer auth-missing-user-preview-token",
+      },
+    });
+    const missingAuthUserResult = await missingAuthUserResponse.json();
+    assert.equal(missingAuthUserResponse.status, 401);
+    assert.deepEqual(missingAuthUserResult, {
+      error: "Bitte melde dich zuerst an.",
+    });
+    assert.notEqual(missingAuthUserResult.authorized, true);
+    assert.equal(databaseOperations.length, operationsBeforeMissingAuthUserCheck);
 
     const operationsBeforeAuthOutagePreview = databaseOperations.length;
     const unavailableResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
