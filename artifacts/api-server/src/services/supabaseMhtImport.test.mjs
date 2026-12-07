@@ -1688,12 +1688,13 @@ test("verbirgt Supabase-Fehlerdetails bei einem Fehler der Importvorschau", asyn
   }
 });
 
-test("verbirgt interne Parserdetails in der Importvorschau", async () => {
+test("verbirgt interne Parserdetails in Vorschau und endgültigem Import", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
       .map((key) => [key, process.env[key]]),
   );
   const parserDetails = "private parser detail: /srv/import/parser.ts:42; token=secret-value";
+  const databaseOperations = [];
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
@@ -1708,11 +1709,15 @@ test("verbirgt interne Parserdetails in der Importvorschau", async () => {
       }));
       return;
     }
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({ method: request.method, url: request.url });
+    }
     response.statusCode = 404;
     response.end(JSON.stringify({ message: "Unexpected test request" }));
   });
   let apiServer;
   let tempDir;
+  let logs = [];
 
   try {
     const fakeSupabaseUrl = await listen(fakeSupabase);
@@ -1723,6 +1728,7 @@ test("verbirgt interne Parserdetails in der Importvorschau", async () => {
 
     const loaded = await loadAdminImportApiApp({ scheduleParserError: parserDetails });
     tempDir = loaded.tempDir;
+    logs = loaded.logs;
     apiServer = loaded.app.listen(0, "127.0.0.1");
     await new Promise((resolve, reject) => {
       apiServer.once("error", reject);
@@ -1747,6 +1753,30 @@ test("verbirgt interne Parserdetails in der Importvorschau", async () => {
       error: "Die Datei konnte nicht verarbeitet werden. Bitte prüfe, ob es sich um einen gültigen MHT- oder ICS-Kalenderexport handelt.",
     });
     assert.doesNotMatch(JSON.stringify(result), /private parser detail|parser\.ts|secret-value/);
+
+    const importResponse = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import?confirmStaleSnapshot=true`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-admin-parser-error-token",
+          "Content-Type": "text/plain; charset=utf-8",
+          "Idempotency-Key": "parser-error-no-write",
+        },
+        body: "unparseable schedule",
+      },
+    );
+    const importResult = await importResponse.json();
+
+    assert.equal(importResponse.status, 503);
+    assert.deepEqual(importResult, {
+      error: "Der Import konnte nicht vollständig abgeschlossen werden. Prüfe die Termine und starte den Import bei Bedarf erneut.",
+    });
+    assert.doesNotMatch(JSON.stringify(importResult), /private parser detail|parser\.ts|secret-value/);
+    assert.deepEqual(databaseOperations, [], "Bei einem Parserfehler werden keine DB-Abfragen oder Schreibversuche ausgeführt.");
+    const serializedLogs = JSON.stringify(logs);
+    assert.match(serializedLogs, /MHT schedule import failed/);
+    assert.doesNotMatch(serializedLogs, /private parser detail|parser\.ts|secret-value/);
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
