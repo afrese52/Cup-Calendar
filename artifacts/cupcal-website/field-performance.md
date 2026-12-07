@@ -109,13 +109,40 @@ Seitenende im Arbeitsspeicher; ohne vorhandene Analytics-Schnittstelle sendet
 CupCal keine Ereignisse. Die Schnittstelle wird nur verwendet, wenn
 Replit-Analytics in den Veröffentlichungseinstellungen aktiviert ist.
 
-Diese Instrumentierung ist im Quellcode vorhanden, liefert aber noch keine
-bestätigten Live-Messwerte. Dafür muss die Website mit aktivierten
-Replit-Analytics veröffentlicht oder erneut veröffentlicht werden und echte
-Besuche müssen Werte liefern. Diese eigenen, nach Seitenart gruppierten
-Messungen sind von CrUX-Felddaten getrennt; sie ändern nicht die oben
-dokumentierten PSI-Befunde und dürfen nicht als CrUX-Stichprobe ausgegeben
-werden.
+### Erste Live-Auswertung vom 7. Dezember 2026
+
+Die Ereignisse wurden in den Analytics-Daten der veröffentlichten Website
+`https://cupcal.af-software.app` gefunden. Die Abfrage umfasste den Zeitraum
+**30. November 2026, 00:27:20 bis 7. Dezember 2026, 00:27:20 UTC**. Die
+beobachteten Ereignisse stammen vom 4. bis 6. Dezember. Die Perzentile wurden
+exakt aus den vorhandenen Ereigniswerten berechnet.
+
+| Seitenart | Kennzahl | Messwerte | Sitzungen im Dezember | p50 | p75 | Übermittelte Bewertung |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Startseite (`home`) | LCP | 12 | 5 | 476 ms | 648 ms | gut |
+| Startseite (`home`) | CLS | 7 | 4 | 0 | 0,067 | gut |
+| Startseite (`home`) | INP | 2 | 1 | 296 ms | 296 ms | verbesserungswürdig |
+| Themenseiten (`topic`) | LCP | 10 | 2 | 368 ms | 392 ms | gut |
+| Themenseiten (`topic`) | CLS | 1 | 1 | 0 | 0 | gut |
+| Themenseiten (`topic`) | INP | 0 | 0 | — | — | kein Messwert eingetroffen |
+
+„Messwerte“ zählt übermittelte Kennzahl-Ereignisse, nicht verschiedene Personen.
+Die Sitzungszahlen sind ungefähre Analytics-Sitzungen je Kennzahl innerhalb
+des Dezember-Zeitraums; Sitzungen können sich zwischen den Kennzahlen
+überschneiden. CupCal übermittelt die Werte beim Verlassen der Seite und nur,
+wenn die jeweilige Kennzahl verfügbar ist. Die Zahlen bilden daher nicht alle
+Seitenaufrufe ab.
+
+Die bisher empfangenen LCP- und CLS-Ereignisse tragen die Bewertung „gut“.
+Die zwei INP-Messwerte der Startseite wurden als „verbesserungswürdig“
+bewertet; für Themenseiten liegt noch kein INP-Ereignis vor. Die Stichprobe ist
+sehr klein und nicht repräsentativ. Insbesondere lässt sich aus den zwei
+Startseiten-INP-Ereignissen noch keine belastbare Aussage über die typische
+Interaktionsleistung ableiten.
+
+Das sind **eigene Replit-Analytics-Ereignisse**, keine CrUX-Felddaten. Sie
+ändern nicht die zuvor dokumentierten PageSpeed-Insights-/CrUX-Befunde und
+dürfen nicht als CrUX-Stichprobe ausgegeben werden.
 
 ## Mobiler Labortest aller Website-Seiten
 
