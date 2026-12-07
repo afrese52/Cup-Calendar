@@ -1788,6 +1788,123 @@ test("verbirgt interne Parserdetails in Vorschau und endgültigem Import", async
   }
 });
 
+test("gibt verständliche Hinweise für erkannte ICS-Fehler zurück", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fakeSensitiveMarker = "private ICS parser detail: /srv/ics/parser.js:88; token=secret-value";
+  const cases = [
+    {
+      label: "fehlende Region",
+      sourceText: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+      query: "",
+      expected: "Wähle zuerst eine Turnierregion für den ICS-Import aus.",
+    },
+    {
+      label: "unvollständiger Termin",
+      sourceText: [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        "UID:incomplete-event@example.invalid",
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n"),
+      query: "?region=EU",
+      expected: "Die ICS-Datei ist unvollständig. Exportiere sie erneut und prüfe, ob alle Termine abgeschlossen sind.",
+    },
+    {
+      label: "leerer Kalender",
+      sourceText: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n",
+      query: "?region=EU",
+      expected: "Die ICS-Datei enthält keine Termine. Wähle einen Kalenderexport mit mindestens einem Termin.",
+    },
+  ];
+  const databaseOperations = [];
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization !== "Bearer valid-ics-hint-token") {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ message: "Invalid test session" }));
+        return;
+      }
+      response.end(JSON.stringify({
+        id: "ics-hint-test-user",
+        email: "admin@cupcal.test",
+      }));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({ method: request.method, url: request.url });
+    }
+    response.statusCode = 500;
+    response.end(JSON.stringify({ message: fakeSensitiveMarker }));
+  });
+  let apiServer;
+  let tempDir;
+  let logs = [];
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadAdminImportApiApp();
+    tempDir = loaded.tempDir;
+    logs = loaded.logs;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    for (const [index, parserCase] of cases.entries()) {
+      for (const endpoint of ["preview", "import"]) {
+        const route = endpoint === "preview"
+          ? "/api/v1/admin/events/import/preview"
+          : "/api/v1/admin/events/import";
+        const query = endpoint === "import" && parserCase.query
+          ? `${parserCase.query}&confirmStaleSnapshot=true`
+          : endpoint === "import" && !parserCase.query
+            ? "?confirmStaleSnapshot=true"
+            : parserCase.query;
+        const response = await fetch(
+          `http://127.0.0.1:${apiServer.address().port}${route}${query}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer valid-ics-hint-token",
+              "Content-Type": "text/plain; charset=utf-8",
+              ...(endpoint === "import" ? { "Idempotency-Key": `ics-parse-hint-${index}` } : {}),
+            },
+            body: parserCase.sourceText,
+          },
+        );
+        const result = await response.json();
+
+        assert.equal(response.status, 400, `${parserCase.label} (${endpoint}): ${JSON.stringify(result)}`);
+        assert.deepEqual(result, { error: parserCase.expected }, `${parserCase.label} (${endpoint})`);
+        assert.doesNotMatch(JSON.stringify(result), /private ICS parser detail|parser\.js|secret-value/);
+      }
+    }
+
+    assert.deepEqual(databaseOperations, [], "Erkannte Parserfehler lösen keine Datenbankzugriffe aus.");
+    assert.doesNotMatch(JSON.stringify(logs), /private ICS parser detail|parser\.js|secret-value/);
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("bricht den Import bei einem Fehler beim Lesen vorhandener Termine ohne Schreibversuche ab", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]

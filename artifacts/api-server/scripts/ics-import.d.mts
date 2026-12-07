@@ -4,6 +4,17 @@ export type IcsImportIssue = {
   errors: string[];
 };
 
+export type IcsScheduleParseErrorCode =
+  | "invalid_format"
+  | "incomplete_event"
+  | "empty_calendar"
+  | "missing_region";
+
+export class IcsScheduleParseError extends Error {
+  readonly code: IcsScheduleParseErrorCode;
+  constructor(code: IcsScheduleParseErrorCode, message: string);
+}
+
 export type IcsImportSchedule = {
   sourceUrl: null;
   snapshotAt: string;

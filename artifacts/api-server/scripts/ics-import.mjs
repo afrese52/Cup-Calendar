@@ -12,6 +12,14 @@ import {
 const DEFAULT_TIME_ZONE = "Europe/Berlin";
 const REGION_CODES = new Set(["EU", "NAE", "NAC", "NAW", "BR", "ASIA", "OCE", "ME", "GLOBAL"]);
 
+export class IcsScheduleParseError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "IcsScheduleParseError";
+    this.code = code;
+  }
+}
+
 function unfoldLines(text) {
   return text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
 }
@@ -55,7 +63,7 @@ function decodeText(value) {
 
 function parseCalendar(text) {
   if (!/^\uFEFF?BEGIN:VCALENDAR(?:\r?\n|$)/im.test(text.trimStart())) {
-    throw new Error("Die Datei ist keine gültige ICS-Kalenderdatei.");
+    throw new IcsScheduleParseError("invalid_format", "Die Datei ist keine gültige ICS-Kalenderdatei.");
   }
 
   const events = [];
@@ -91,8 +99,12 @@ function parseCalendar(text) {
     }
   }
 
-  if (currentEvent) throw new Error("Ein Termin in der ICS-Datei ist nicht abgeschlossen.");
-  if (events.length === 0) throw new Error("Die ICS-Datei enthält keine Termine.");
+  if (currentEvent) {
+    throw new IcsScheduleParseError("incomplete_event", "Ein Termin in der ICS-Datei ist nicht abgeschlossen.");
+  }
+  if (events.length === 0) {
+    throw new IcsScheduleParseError("empty_calendar", "Die ICS-Datei enthält keine Termine.");
+  }
   return { events, issues, calendarName };
 }
 
@@ -278,7 +290,7 @@ function parseEvent(event, index, region, calendarName, timeZone) {
 export function parseIcsSchedule(text, options = {}) {
   const region = String(options.region ?? "").toUpperCase();
   if (!REGION_CODES.has(region)) {
-    throw new Error("Bitte wähle eine gültige Turnierregion für den ICS-Import.");
+    throw new IcsScheduleParseError("missing_region", "Bitte wähle eine gültige Turnierregion für den ICS-Import.");
   }
   const timeZone = options.timeZone ?? DEFAULT_TIME_ZONE;
   const calendar = parseCalendar(text);
