@@ -2843,6 +2843,95 @@ test('synchronisiert eine lokale Änderung nach fehlgeschlagener verzögerter Vo
   expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
 });
 
+test('synchronisiert Favoriten nach einem Fehler der Vorbereitung über Wiederholen erneut', async () => {
+  const pending = new Map([
+    ['turnier-neu', { isFavorite: true, updatedAt: '2026-01-02T00:00:00.000Z' }],
+  ]);
+  const localIds = new Set(['turnier-neu']);
+  const remote = new Map<string, boolean>();
+  let preparationCount = 0;
+
+  bookmarkStore.loadBookmarksForUser.mockImplementation(async (userId: string | null) =>
+    userId === 'konto-a' ? [...localIds] : [],
+  );
+  bookmarkStore.prepareBookmarksForSync.mockImplementation(async () => {
+    preparationCount += 1;
+    if (preparationCount === 1) {
+      throw new Error('Die lokale Vorbereitung ist vorübergehend fehlgeschlagen.');
+    }
+    return Object.fromEntries([...pending.entries()].map(([eventId, change]) => [
+      eventId,
+      { ...change },
+    ]));
+  });
+  bookmarkStore.reconcileBookmarks.mockImplementation(async (
+    _userId: string,
+    remoteBookmarks: RemoteBookmark[],
+  ) => {
+    const remoteById = new Map(remoteBookmarks.map((bookmark) => [bookmark.event_id, bookmark]));
+    for (const [eventId, change] of pending) {
+      if (remoteById.get(eventId)?.is_favorite === change.isFavorite) pending.delete(eventId);
+    }
+    const eventIds = new Set(
+      remoteBookmarks.filter((bookmark) => bookmark.is_favorite).map((bookmark) => bookmark.event_id),
+    );
+    for (const [eventId, change] of pending) {
+      if (change.isFavorite) eventIds.add(eventId);
+      else eventIds.delete(eventId);
+    }
+    return { eventIds: [...eventIds], pendingCount: pending.size };
+  });
+  mockedSupabase.fetchRemoteBookmarks.mockImplementation(async () =>
+    [...remote.entries()].map(([event_id, is_favorite], revision) => ({
+      event_id,
+      is_favorite,
+      updated_at: '2026-01-02T00:00:00.000Z',
+      revision,
+    })),
+  );
+  mockedSupabase.saveRemoteBookmark.mockImplementation(async (
+    eventId: string,
+    change: { isFavorite: boolean },
+  ) => {
+    remote.set(eventId, change.isFavorite);
+  });
+
+  const view = await renderProvider();
+  await emitUser('konto-a');
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('pending');
+    expect(preparationCount).toBe(1);
+  });
+
+  const preparationError = view.getByTestId('bookmark-sync-error').props.children;
+  expect(preparationError).toBeTruthy();
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu');
+  expect([...localIds]).toEqual(['turnier-neu']);
+  expect(mockedSupabase.fetchRemoteBookmarks).not.toHaveBeenCalled();
+  expect(mockedSupabase.saveRemoteBookmark).not.toHaveBeenCalled();
+
+  await act(async () => {
+    await fireEvent.press(view.getByTestId('retry-bookmark-sync'));
+  });
+
+  await waitFor(() => {
+    expect(view.getByTestId('bookmark-sync-status').props.children).toBe('synced');
+    expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
+  });
+  expect(preparationCount).toBe(2);
+  expect(mockedSupabase.fetchRemoteBookmarks).toHaveBeenCalledTimes(2);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledTimes(1);
+  expect(mockedSupabase.saveRemoteBookmark).toHaveBeenCalledWith('turnier-neu', {
+    isFavorite: true,
+    updatedAt: '2026-01-02T00:00:00.000Z',
+  });
+  expect([...localIds]).toEqual(['turnier-neu']);
+  expect([...remote.entries()]).toEqual([['turnier-neu', true]]);
+  expect(pending.size).toBe(0);
+  expect(view.getByTestId('bookmark-ids').props.children).toBe('turnier-neu');
+  expect(view.getByTestId('bookmark-sync-error').props.children).toBe('');
+});
+
 test('synchronisiert während eines Schreibens die neuesten Änderungen für mehrere Turniere', async () => {
   const firstWrite = deferred<void>();
   const pending = new Map<string, { isFavorite: boolean; updatedAt: string }>([
