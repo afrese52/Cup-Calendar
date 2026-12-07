@@ -182,3 +182,17 @@ mtime_ms = 1796423838612
 storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/f88767ca-e3df-45f8-ab2e-1c304490398b/a19d2c9a-5441-44f1-9075-e1de2dbe4440"
 storage_version_token = "1796423880048722"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "bgNkWK-Gqnfj0FX8UBo-B"
+uri = "file://generated-artifacts/cupcal-arabic-query-import-check.csv"
+type = "table"
+title = "CSV-Test für Excel und Google Tabellen"
+description = "Originalgetreuer CupCal-CSV-Export mit arabisch-lateinischem Suchbegriff, Jahreszahl, URL, Semikolon und Anführungszeichen."
+logical_id = "40564f27-f04b-487a-941e-e87122da4719"
+content_hash = "sha256:a5dd3ea716523d6a2e0543ac03090e451f0e790a7c1271b9a93cc68ba5abf728"
+size = 2309
+mtime_ms = 1796651607470
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/40564f27-f04b-487a-941e-e87122da4719/d344f6e3-aac6-416b-a6e2-fa8d638d98d8"
+storage_version_token = "1796651614584217"
+content_type = "text/csv"
