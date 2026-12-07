@@ -12,6 +12,7 @@
     "test:account-deletion-web": "node --test scripts/account-deletion-web.test.mjs",
     "test:serve": "node --test server/serve.test.js",
     "test:compression:live": "node scripts/check-live-compression.mjs",
+    "test:compression:assets": "node --test scripts/check-live-compression.test.mjs",
     "test:seo": "node --test scripts/store-availability-validation.test.mjs scripts/schema-org-validation.test.mjs scripts/seo-title-validation.test.mjs scripts/internal-link-validation.test.mjs && node scripts/seo-smoke.mjs",
     "test:seo-social-titles": "node --test scripts/social-title-validation.test.mjs",
     "test:seo-title-length": "node --test scripts/seo-title-validation.test.mjs",
