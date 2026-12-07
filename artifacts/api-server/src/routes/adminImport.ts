@@ -563,6 +563,7 @@ router.post(
   requireImportAdmin,
   uploadText,
   async (req, res, next): Promise<void> => {
+    res.setHeader("Cache-Control", "no-store");
     const sourceText = parseUploadBody(req, res);
     if (sourceText === null) return;
     const dateRangeResult = parseImportDateRange(req);
