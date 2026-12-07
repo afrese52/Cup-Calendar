@@ -666,31 +666,47 @@ test('ignoriert einen verspäteten Link nach dem Schließen trotz bereits regist
   }
 });
 
-test('ignoriert Routenbestätigung, wenn die Start-URL nach dem Schließen fehlschlägt', async () => {
+test('ignoriert Routen-Fallback und gepufferten Link, wenn die Start-URL nach dem Schließen fehlschlägt', async () => {
   const initialUrl = deferred<string | null>();
+  const stateUpdates = trackStateUpdatesAfterUnmount();
   mockInitialUrlPromise.current = initialUrl.promise;
   mockRouteParams.current = {
     code: 'route-confirmation-code',
     flow_id: 'route-confirmation-flow',
   };
-  const view = await render(<ConfirmEmailScreen />);
 
-  expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
-  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
-  expect(supabase.auth.setSession).not.toHaveBeenCalled();
+  try {
+    const view = await render(<ConfirmEmailScreen />);
 
-  await act(async () => view.unmount());
-  await act(async () => {
-    initialUrl.reject(new Error('Start-URL konnte nicht gelesen werden.'));
-    await initialUrl.promise.catch(() => undefined);
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+    expect(view.getByText('Bestätigung prüfen')).toBeTruthy();
+    expect(mockUrlListener.current).not.toBeNull();
+    await act(async () => {
+      mockUrlListener.current?.({
+        url: 'cupcal-android://auth/confirm?code=queued-confirmation-code&flow_id=queued-confirmation-flow',
+      });
+      await Promise.resolve();
+    });
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
 
-  expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
-  expect(supabase.auth.setSession).not.toHaveBeenCalled();
-  expect(supabase.auth.signOut).not.toHaveBeenCalled();
-  expect(mockPersistedSession).toBeNull();
+    await act(async () => view.unmount());
+    stateUpdates.markUnmounted();
+    await act(async () => {
+      initialUrl.reject(new Error('Start-URL konnte nicht gelesen werden.'));
+      await initialUrl.promise.catch(() => undefined);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(supabase.auth.setSession).not.toHaveBeenCalled();
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+    expect(mockPersistedSession).toBeNull();
+    expect(stateUpdates.updates).toEqual([]);
+  } finally {
+    stateUpdates.restore();
+  }
 });
 
 test('mischt keinen Routencode in eine unvollständige Start-URL', async () => {
