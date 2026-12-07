@@ -62,6 +62,36 @@ test('liest Auth-Codes aus Query und Sitzungstoken aus dem URL-Fragment', () => 
   );
 });
 
+test('liest ein vollständiges Sitzungstokenpaar aus der Query', () => {
+  const callback = parseAuthCallbackUrl(
+    'https://cupcal.example/auth/confirm?access_token=query-access&refresh_token=query-refresh',
+  );
+
+  assert.equal(callback.accessToken, 'query-access');
+  assert.equal(callback.refreshToken, 'query-refresh');
+});
+
+for (const { description, url } of [
+  {
+    description: 'Zugriffstoken im Query und Refresh-Token im Fragment',
+    url: 'https://cupcal.example/auth/confirm?access_token=query-access#refresh_token=fragment-refresh',
+  },
+  {
+    description: 'Refresh-Token im Query und Zugriffstoken im Fragment',
+    url: 'https://cupcal.example/auth/confirm?refresh_token=query-refresh#access_token=fragment-access',
+  },
+  {
+    description: 'zwei unterschiedliche vollständige Tokenpaare',
+    url: 'https://cupcal.example/auth/confirm?access_token=query-access&refresh_token=query-refresh#access_token=fragment-access&refresh_token=fragment-refresh',
+  },
+]) {
+  test(`mischt keine Sitzungstoken aus ${description}`, () => {
+    const callback = parseAuthCallbackUrl(url);
+    assert.equal(callback.accessToken, null);
+    assert.equal(callback.refreshToken, null);
+  });
+}
+
 test('behält Löschkennung und aktuelle PKCE-Flow-ID bei einem nativen Rücksprung', () => {
   const callback = parseAuthCallbackUrl(
     'cupcal-android://auth/confirm?flow=cupcal-account-deletion&deletion_token=signed.proof&sb_flow_id=deletion-flow&code=one-time-code',

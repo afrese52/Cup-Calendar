@@ -37,6 +37,34 @@ export function parseAuthCallbackUrl(url: string): AuthCallbackParams {
     const parsed = new URL(url);
     const query = parsed.searchParams;
     const hash = new URLSearchParams(parsed.hash.replace(/^#/, '').replace(/^\?/, ''));
+    const queryAccessToken = query.get('access_token') || null;
+    const queryRefreshToken = query.get('refresh_token') || null;
+    const hashAccessToken = hash.get('access_token') || null;
+    const hashRefreshToken = hash.get('refresh_token') || null;
+    const queryHasToken = Boolean(queryAccessToken || queryRefreshToken);
+    const hashHasToken = Boolean(hashAccessToken || hashRefreshToken);
+    let accessToken: string | null = null;
+    let refreshToken: string | null = null;
+
+    // Session tokens are one credential pair; never combine values across URL parts.
+    const queryHasPair = Boolean(queryAccessToken && queryRefreshToken);
+    const hashHasPair = Boolean(hashAccessToken && hashRefreshToken);
+    if (
+      queryHasPair &&
+      hashHasPair &&
+      queryAccessToken === hashAccessToken &&
+      queryRefreshToken === hashRefreshToken
+    ) {
+      accessToken = queryAccessToken;
+      refreshToken = queryRefreshToken;
+    } else if (queryHasPair && !hashHasToken) {
+      accessToken = queryAccessToken;
+      refreshToken = queryRefreshToken;
+    } else if (hashHasPair && !queryHasToken) {
+      accessToken = hashAccessToken;
+      refreshToken = hashRefreshToken;
+    }
+
     const read = (...keys: string[]) => {
       for (const key of keys) {
         const value = query.get(key) ?? hash.get(key);
@@ -46,8 +74,8 @@ export function parseAuthCallbackUrl(url: string): AuthCallbackParams {
     };
     return {
       code: read('code'),
-      accessToken: read('access_token'),
-      refreshToken: read('refresh_token'),
+      accessToken,
+      refreshToken,
       flowId: read('sb_flow_id', 'flow_id'),
       flow: read('flow'),
       deletionToken: read('deletion_token'),
