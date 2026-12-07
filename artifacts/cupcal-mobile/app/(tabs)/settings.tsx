@@ -675,6 +675,15 @@ export default function SettingsScreen() {
       void clearPendingAccountConfirmationEmail().catch(() => {});
       return true;
     };
+    const restorePendingRegistrationConfirmation = () => {
+      if (
+        submittedMode !== 'sign-in'
+        || registrationConfirmationEmailRef.current === null
+        || accountFocusGenerationRef.current !== submittedAccountFocusGeneration
+        || authModeRouteRevisionRef.current !== submittedAuthModeRouteRevision
+      ) return;
+      setAuthMessage(PENDING_REGISTRATION_CONFIRMATION_MESSAGE);
+    };
     try {
       const result = await submitAccountAuth(supabase.auth, {
         mode: submittedMode,
@@ -745,6 +754,7 @@ export default function SettingsScreen() {
           result.error,
           submittedMode === 'forgot-password' ? normalizedEmail : null,
         );
+        restorePendingRegistrationConfirmation();
       }
     } catch (error) {
       if (preserveConfirmedSession()) return;
@@ -765,6 +775,7 @@ export default function SettingsScreen() {
             : 'Die Anmeldung ist fehlgeschlagen. Bitte versuche es erneut.',
         { includeUnknownDetails: false },
       ), submittedMode === 'forgot-password' ? normalizedEmail : null);
+      restorePendingRegistrationConfirmation();
     } finally {
       isSubmittingAuthRef.current = false;
       isRequestingRecoveryRef.current = false;

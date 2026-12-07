@@ -1117,6 +1117,48 @@ test('behält die offene Registrierung über Anmelde- und Passwortlinkwechsel un
   );
 });
 
+test('behält nach fehlgeschlagener Anmeldung den Bestätigungshinweis und sendet an die Registrierungsadresse', async () => {
+  const registeredEmail = 'first.registration@example.invalid';
+  const changedEmail = 'different.account@example.invalid';
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  auth.signInWithPassword.mockResolvedValueOnce({
+    error: new Error('Invalid login credentials'),
+  });
+
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), registeredEmail);
+  await fireEvent.changeText(view.getByTestId('auth-password-input'), 'registration-password');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+  await view.findByTestId('registration-resend-confirmation-button');
+
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), changedEmail);
+  await fireEvent.changeText(view.getByTestId('auth-password-input'), 'wrong-password');
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'E-Mail-Adresse oder Passwort stimmen nicht. Prüfe deine Eingaben oder fordere einen neuen Passwort-Link an.',
+  );
+  expect(view.getByTestId('auth-success-message').props.children).toBe(
+    'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+  );
+  expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+    'Der Bestätigungslink wird an ',
+    registeredEmail,
+    ' gesendet.',
+  ]);
+
+  await fireEvent.press(view.getByTestId('registration-resend-confirmation-button'));
+  expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+    registeredEmail,
+    'cupcal-test://auth/confirm',
+  );
+});
+
 test('hält Registrierungsadresse und erneutes Senden bei 200 Prozent Schrift auf kleinem Display lesbar', async () => {
   const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
   Dimensions.set({
