@@ -1335,6 +1335,82 @@ test("protokolliert Turnierkorrekturfehler ohne Provider- oder Abfragedetails", 
   }
 });
 
+test("gibt bei Auth-Ausfall keine Importvorschau oder vorhandene Termine zurück", async () => {
+  const originalEnv = new Map(
+    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+      .map((key) => [key, process.env[key]]),
+  );
+  const fixturePath = new URL("../../scripts/fixtures/real-schedule-format-sample.mht", import.meta.url);
+  const sourceText = await readFile(fixturePath, "utf8");
+  const databaseOperations = [];
+  const sensitiveProviderDetails = {
+    code: "XX000",
+    message: "private Supabase Auth provider failure",
+    details: "auth.internal database host and private query",
+  };
+  const fakeSupabase = createServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/auth/v1/user") {
+      response.statusCode = 503;
+      response.end(JSON.stringify(sensitiveProviderDetails));
+      return;
+    }
+    if (request.url?.startsWith("/rest/v1/")) {
+      databaseOperations.push({ method: request.method, url: request.url });
+    }
+    response.statusCode = 500;
+    response.end(JSON.stringify({ message: "Unexpected database access" }));
+  });
+  let apiServer;
+  let tempDir;
+
+  try {
+    const fakeSupabaseUrl = await listen(fakeSupabase);
+    process.env["NODE_ENV"] = "production";
+    process.env["SUPABASE_URL"] = fakeSupabaseUrl;
+    process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
+    process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+
+    const loaded = await loadApiApp();
+    tempDir = loaded.tempDir;
+    apiServer = loaded.app.listen(0, "127.0.0.1");
+    await new Promise((resolve, reject) => {
+      apiServer.once("error", reject);
+      apiServer.once("listening", resolve);
+    });
+
+    const response = await fetch(
+      `http://127.0.0.1:${apiServer.address().port}/api/v1/admin/events/import/preview`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer unavailable-auth-preview-token",
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+        body: sourceText,
+      },
+    );
+    const result = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(result, {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.equal("events" in result, false);
+    assert.equal("issues" in result, false);
+    assert.doesNotMatch(JSON.stringify(result), /private Supabase Auth provider failure|auth\.internal|private query/);
+    assert.deepEqual(databaseOperations, [], "Bei einem Auth-Ausfall werden keine vorhandenen Termine abgefragt.");
+  } finally {
+    if (apiServer?.listening) await closeServer(apiServer);
+    if (fakeSupabase.listening) await closeServer(fakeSupabase);
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    for (const [key, value] of originalEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("verbirgt sensible Fehlerdetails bei einem unerwarteten Auth-Prüffehler", async () => {
   const originalEnv = new Map(
     ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
