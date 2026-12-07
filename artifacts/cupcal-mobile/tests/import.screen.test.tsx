@@ -789,6 +789,35 @@ test('behält die Datei nach einem fehlgeschlagenen Bestätigungscheck und verla
   alertSpy.mockRestore();
 });
 
+test('hält den Import nach erfolgreicher Wiederholungsprüfung ohne importierbare Termine gesperrt', async () => {
+  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockPreviewImport
+    .mockResolvedValueOnce({ ...preview, importableCount: 1, cardCount: 1, upcomingCount: 1 })
+    .mockRejectedValueOnce(new Error('temporärer Vorschaufehler'))
+    .mockResolvedValueOnce({ ...preview, cardCount: 1, invalidCount: 1 });
+  const screen = await openImportScreen();
+
+  await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  expect(await screen.findByTestId('confirm-import-button')).toBeTruthy();
+
+  await fireEvent.press(screen.getByTestId('confirm-import-button'));
+  expect(await screen.findByText(
+    'Die Vorschau konnte vor der Bestätigung nicht aktualisiert werden. Bitte prüfe deine Verbindung und versuche es erneut.',
+  )).toBeTruthy();
+  expect(screen.queryByTestId('confirm-import-button')).toBeNull();
+  expect(mockImportSchedule).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+  await waitFor(() => expect(mockPreviewImport).toHaveBeenCalledTimes(3));
+
+  const confirmationButton = screen.getByTestId('confirm-import-button');
+  expect(screen.getByText('0 Termine importieren')).toBeTruthy();
+  expect(confirmationButton.props.accessibilityState?.disabled ?? confirmationButton.props.disabled).toBe(true);
+  expect(mockGetDocumentAsync).toHaveBeenCalledTimes(1);
+  expect(mockImportSchedule).not.toHaveBeenCalled();
+});
+
 test('wiederverwendet den Versuchsschlüssel bei einem Retry und erneuert ihn nach erfolgreichem Import', async () => {
   mockGetDocumentAsync
     .mockResolvedValueOnce(selectedFile('plan.mht'))
