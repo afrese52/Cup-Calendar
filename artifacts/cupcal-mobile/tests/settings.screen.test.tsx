@@ -5106,6 +5106,77 @@ test('sperrt das erneute Senden, solange die gespeicherte Wartezeit noch geladen
   }
 });
 
+test('lässt den Passwortlink trotz blockiertem Laden der Bestätigungswartezeit abschließen', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      getItem: jest.Mock<(...args: unknown[]) => Promise<string | null>>;
+    };
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  let finishCooldownRead: ((value: string | null) => void) | undefined;
+  storageMock.default.getItem.mockImplementation((key: unknown) => {
+    if (String(key) === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      return new Promise((resolve) => {
+        finishCooldownRead = resolve;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(String(key)) ?? null);
+  });
+
+  let view: RenderedSettings | undefined;
+  try {
+    view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view?.getByText('Bei CupCal anmelden')).toBeTruthy();
+      expect(finishCooldownRead).toBeDefined();
+    });
+
+    const confirmationButton = view.getByTestId('resend-confirmation-button');
+    expect(confirmationButton.props.accessibilityLabel).toBe('Bestätigungswartezeit wird geladen');
+    expect(confirmationButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+
+    await fireEvent.press(view.getByTestId('forgot-password-button'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    expect(finishCooldownRead).toBeDefined();
+
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    const confirmationButtonAfterRecovery = view.getByTestId('resend-confirmation-button');
+    expect(confirmationButtonAfterRecovery.props.accessibilityLabel)
+      .toBe('Bestätigungswartezeit wird geladen');
+    expect(confirmationButtonAfterRecovery.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+
+    await act(async () => {
+      finishCooldownRead?.(null);
+    });
+    await waitFor(() => {
+      expect(view?.getByTestId('resend-confirmation-button').props.accessibilityLabel)
+        .toBe('Bestätigungslink erneut senden');
+    });
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityState)
+      .toMatchObject({ disabled: false, busy: false });
+  } finally {
+    if (view) {
+      await act(async () => {
+        finishCooldownRead?.(null);
+        view?.unmount();
+      });
+    }
+    storageMock.default.getItem.mockImplementation(originalGetItem ?? (async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null));
+  }
+});
+
 test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
