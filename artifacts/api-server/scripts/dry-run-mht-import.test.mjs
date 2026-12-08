@@ -519,6 +519,24 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     });
     assert.notEqual(importAccessUnavailableResult.authorized, true);
 
+    const operationsBeforeAuthDisconnectAccessCheck = databaseOperations.length;
+    const disconnectedAccessResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
+      headers: {
+        Authorization: "Bearer auth-disconnect-preview-token",
+      },
+    });
+    const disconnectedAccessResult = await disconnectedAccessResponse.json();
+    assert.equal(
+      disconnectedAccessResponse.status,
+      503,
+      JSON.stringify(disconnectedAccessResult),
+    );
+    assert.deepEqual(disconnectedAccessResult, {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.notEqual(disconnectedAccessResult.authorized, true);
+    assert.equal(databaseOperations.length, operationsBeforeAuthDisconnectAccessCheck);
+
     const importResponse = await fetch(`${apiUrl}/api/v1/admin/events/import`, {
       method: "POST",
       headers: {
