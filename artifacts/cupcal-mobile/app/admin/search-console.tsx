@@ -13,7 +13,12 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { buildSearchConsoleCsv, type SearchConsoleCsvPeriods } from '@/services/search-console-csv';
+import {
+  buildSearchConsoleXlsx,
+  SEARCH_CONSOLE_XLSX_MIME_TYPE,
+} from '@/services/search-console-xlsx';
 import { shareSearchConsoleCsv } from '@/services/share-search-console-csv';
+import { shareSearchConsoleXlsx } from '@/services/share-search-console-xlsx';
 
 const DEFAULT_URL = 'https://cupcal.af-software.app/turnierkalender-app/';
 const CANONICAL_HISTORY_PAGE_SIZE = 10;
@@ -528,7 +533,8 @@ export default function SearchConsoleScreen() {
   const [comparisonStartDate, setComparisonStartDate] = useState(() => defaultDate(56));
   const [comparisonEndDate, setComparisonEndDate] = useState(() => defaultDate(29));
   const [loadedPeriods, setLoadedPeriods] = useState<SearchConsoleCsvPeriods | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'csv' | 'xlsx' | null>(null);
+  const exporting = exportingFormat !== null;
 
   const loadReport = async () => {
     if (loading) return;
@@ -561,16 +567,24 @@ export default function SearchConsoleScreen() {
     }
   };
 
-  const exportReport = async () => {
+  const exportReport = async (format: 'csv' | 'xlsx') => {
     const report = reportMutation.data;
     if (!report || !loadedPeriods || exporting) return;
 
-    setExporting(true);
+    setExportingFormat(format);
     try {
       if (Platform.OS === 'web') {
-        const csv = buildSearchConsoleCsv(report.data, loadedPeriods);
-        const filename = `cupcal-suchbegriffe-${loadedPeriods.startDate}-${loadedPeriods.endDate}.csv`;
-        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        const filename =
+          `cupcal-suchbegriffe-${loadedPeriods.startDate}-${loadedPeriods.endDate}.${format}`;
+        const contents = format === 'csv'
+          ? buildSearchConsoleCsv(report.data, loadedPeriods)
+          : buildSearchConsoleXlsx(report.data, loadedPeriods);
+        const blob = format === 'csv'
+          ? new Blob([contents as string], { type: 'text/csv;charset=utf-8' })
+          : new Blob([(contents as Uint8Array).buffer as ArrayBuffer], {
+            type: SEARCH_CONSOLE_XLSX_MIME_TYPE,
+          });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
         link.download = filename;
@@ -578,8 +592,10 @@ export default function SearchConsoleScreen() {
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } else {
+      } else if (format === 'csv') {
         await shareSearchConsoleCsv(report.data, loadedPeriods);
+      } else {
+        await shareSearchConsoleXlsx(report.data, loadedPeriods);
       }
     } catch {
       Alert.alert(
@@ -587,7 +603,7 @@ export default function SearchConsoleScreen() {
         'Der Export wurde nicht abgeschlossen. Bitte versuche es erneut oder wähle eine andere Teilen-App.',
       );
     } finally {
-      setExporting(false);
+      setExportingFormat(null);
     }
   };
 
@@ -756,9 +772,9 @@ export default function SearchConsoleScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Suchbericht als CSV exportieren"
-              accessibilityState={{ disabled: exporting, busy: exporting }}
+              accessibilityState={{ disabled: exporting, busy: exportingFormat === 'csv' }}
               disabled={exporting}
-              onPress={() => void exportReport()}
+              onPress={() => void exportReport('csv')}
               style={({ pressed }) => [
                 styles.exportButton,
                 { backgroundColor: colors.card, borderColor: colors.border },
@@ -766,13 +782,38 @@ export default function SearchConsoleScreen() {
                 exporting && styles.disabled,
               ]}
             >
-              {exporting
+              {exportingFormat === 'csv'
                 ? <ActivityIndicator color={colors.primary} />
                 : <Feather name="download" size={17} color={colors.primary} />}
               <Text style={[styles.exportButtonText, { color: colors.foreground }]}>
-                {exporting ? 'CSV wird vorbereitet …' : 'Suchbericht als CSV exportieren'}
+                {exportingFormat === 'csv' ? 'CSV wird vorbereitet …' : 'Suchbericht als CSV exportieren'}
               </Text>
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Suchbericht als Excel-Datei exportieren"
+              accessibilityState={{ disabled: exporting, busy: exportingFormat === 'xlsx' }}
+              disabled={exporting}
+              onPress={() => void exportReport('xlsx')}
+              style={({ pressed }) => [
+                styles.exportButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+                exporting && styles.disabled,
+              ]}
+            >
+              {exportingFormat === 'xlsx'
+                ? <ActivityIndicator color={colors.primary} />
+                : <Feather name="download" size={17} color={colors.primary} />}
+              <Text style={[styles.exportButtonText, { color: colors.foreground }]}>
+                {exportingFormat === 'xlsx'
+                  ? 'Excel-Datei wird vorbereitet …'
+                  : 'Suchbericht als Excel-Datei exportieren'}
+              </Text>
+            </Pressable>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              Excel-Dateien speichern Klicks, Impressionen und Positionen als Zahlen. Canonical-Adressen, Status und Suchbegriffe stehen in getrennten Spalten; Umlaute bleiben erhalten.
+            </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
               Positionen im CSV nutzen den Punkt (z. B. 3.5). Excel: Daten &gt; Aus Text/CSV; in Power Query bei „Position“ Typ ändern &gt; Mit Gebietsschema &gt; Dezimalzahl, Englisch (USA). Google Tabellen: vor dem Import unter Datei &gt; Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.
             </Text>
