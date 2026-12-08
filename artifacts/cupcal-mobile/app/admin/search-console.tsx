@@ -8,7 +8,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
 import { getName, registerLocale } from 'i18n-iso-countries/index';
 import germanCountryNames from 'i18n-iso-countries/langs/de.json';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
@@ -269,15 +269,33 @@ function CanonicalComparison({
 }) {
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(CANONICAL_HISTORY_PAGE_SIZE);
+  const [copyConfirmation, setCopyConfirmation] = useState<{
+    message: string;
+    revision: number;
+  } | null>(null);
+  const copyConfirmationRevisionRef = useRef(0);
   const comparison = compareCanonicals(userCanonical, googleCanonical);
   const copyCanonical = async (value: string | null, label: string) => {
     if (!value) return;
     try {
       await Clipboard.setStringAsync(value);
+      if (Platform.OS === 'android') {
+        copyConfirmationRevisionRef.current += 1;
+        setCopyConfirmation({
+          message: `${label} kopiert.`,
+          revision: copyConfirmationRevisionRef.current,
+        });
+      }
     } catch {
+      setCopyConfirmation(null);
       Alert.alert('Kopieren fehlgeschlagen', `${label} konnte nicht in die Zwischenablage kopiert werden.`);
     }
   };
+  useEffect(() => {
+    if (!copyConfirmation) return undefined;
+    const timeout = setTimeout(() => setCopyConfirmation(null), 2_500);
+    return () => clearTimeout(timeout);
+  }, [copyConfirmation]);
   const statusColor = comparison.state === 'match'
     ? colors.success
     : comparison.state === 'different'
@@ -353,6 +371,18 @@ function CanonicalComparison({
         <Feather name="copy" size={14} color={colors.foreground} />
         <Text style={[styles.canonicalCopyText, { color: colors.foreground }]}>Kopieren</Text>
       </Pressable>
+      {Platform.OS === 'android' && copyConfirmation ? (
+        <Text
+          key={copyConfirmation.revision}
+          accessible
+          accessibilityRole="text"
+          accessibilityLiveRegion="polite"
+          testID="canonical-copy-status"
+          style={[styles.canonicalCopyConfirmation, { color: colors.success }]}
+        >
+          {copyConfirmation.message}
+        </Text>
+      ) : null}
       <View style={[styles.canonicalStatus, { borderColor: statusColor }]}>
         <Feather
           name={comparison.state === 'match' ? 'check-circle' : comparison.state === 'different' ? 'alert-triangle' : 'info'}
@@ -1154,6 +1184,7 @@ const styles = StyleSheet.create({
   canonicalUrl: { fontSize: 11, lineHeight: 16, marginTop: 3 },
   canonicalCopyButton: { minHeight: 40, borderWidth: 1, borderRadius: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 7 },
   canonicalCopyText: { fontSize: 12, fontWeight: '700' },
+  canonicalCopyConfirmation: { fontSize: 12, fontWeight: '700', lineHeight: 17, marginTop: 8 },
   canonicalStatus: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderRadius: 9, padding: 9, marginTop: 12 },
   canonicalStatusText: { flex: 1, fontSize: 11, fontWeight: '700', lineHeight: 16 },
   canonicalHistory: { gap: 4, marginTop: 10 },

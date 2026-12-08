@@ -1872,6 +1872,35 @@ test('kopiert Website- und Google-Canonical über getrennte, beschriftete Aktion
   expect(Clipboard.setStringAsync).toHaveBeenNthCalledWith(2, googleCanonical);
 });
 
+test('bestätigt Website- und Google-Canonical nach dem Kopieren auf Android zugänglich', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const view = await renderCanonicalReport(
+    'https://www.cupcal.af-software.app/turnierkalender-app/?quelle=website',
+    'https://cupcal.af-software.app/turnierkalender-app/?quelle=google',
+  );
+
+  try {
+    await fireEvent.press(view.getByTestId('website-canonical-copy'));
+    let status = await view.findByTestId('canonical-copy-status');
+    expect(status.props.accessible).toBe(true);
+    expect(status.props.accessibilityRole).toBe('text');
+    expect(status.props.accessibilityLiveRegion).toBe('polite');
+    expect(status.props.children).toBe('Website-Canonical kopiert.');
+
+    await fireEvent.press(view.getByTestId('google-canonical-copy'));
+    await waitFor(() => {
+      status = view.getByTestId('canonical-copy-status');
+      expect(status.props.children).toBe('Google-Canonical kopiert.');
+    });
+    expect(status.props.accessible).toBe(true);
+    expect(status.props.accessibilityRole).toBe('text');
+    expect(status.props.accessibilityLiveRegion).toBe('polite');
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('erklärt blockierte Abrufe und Robots-Freigaben verständlich', async () => {
   const view = await renderCanonicalReport(
     null,
