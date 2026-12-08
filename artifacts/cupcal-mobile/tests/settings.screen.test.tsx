@@ -7833,6 +7833,66 @@ test('berechnet den Bestätigungs-Countdown nach Uhränderungen neu und gibt abg
   }
 });
 
+test('hält den Registrierungs-Bestätigungslink bis zum Ablauf des Countdowns gesperrt', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const appStateSubscription = { remove: jest.fn() };
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    () => appStateSubscription,
+  );
+  let view: RenderedSettings | undefined;
+
+  try {
+    view = await openSettings();
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    expect(await view.findByTestId('auth-success-message')).toBeTruthy();
+    const resendButton = await view.findByTestId('registration-resend-confirmation-button');
+    expect(view.getByTestId('auth-success-message').props.children).toBe(
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+    );
+
+    jest.useFakeTimers();
+    await fireEvent.press(resendButton);
+    await waitFor(() => {
+      expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+      expect(view?.getByText(
+        `Erneut senden in ${ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS} Sekunden`,
+      )).toBeTruthy();
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    });
+
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+    });
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    });
+
+    await fireEvent.press(resendButton);
+    await waitFor(() => {
+      expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    if (view) {
+      await act(async () => {
+        view?.unmount();
+      });
+    }
+    jest.useRealTimers();
+    addAppStateListener.mockRestore();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('stellt den Android-Bestätigungs-Countdown nach einem App-Neustart aus der gespeicherten Zeit wieder her', async () => {
   const originalPlatformOS = Platform.OS;
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
