@@ -11,10 +11,25 @@ const emailConfirmationGenerations = new WeakMap<object, number>();
 export const SESSION_PERSISTENCE_ERROR_CODE = 'cupcal_session_persistence_failed';
 const storage = (AsyncStorage as typeof AsyncStorage & { default?: typeof AsyncStorage }).default
   ?? AsyncStorage;
+let pendingAccountConfirmationEmailRevision = 0;
+let desiredPendingAccountConfirmationEmail: string | null = null;
 export const ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY =
   'cupcal.account-confirmation-resend-available-at.v1';
 export const PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY =
   'cupcal.pending-account-confirmation-email.v1';
+
+async function reconcilePendingAccountConfirmationEmail(): Promise<void> {
+  while (true) {
+    const revision = pendingAccountConfirmationEmailRevision;
+    const email = desiredPendingAccountConfirmationEmail;
+    if (email === null) {
+      await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+    } else {
+      await storage.setItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, email);
+    }
+    if (revision === pendingAccountConfirmationEmailRevision) return;
+  }
+}
 
 export type AccountAuthMode = 'sign-in' | 'sign-up' | 'forgot-password';
 
@@ -400,20 +415,41 @@ export async function savePendingAccountConfirmationEmail(email: string): Promis
   if (!normalizedEmail) {
     throw new Error('Die E-Mail-Adresse für die Bestätigung ist ungültig.');
   }
+  const revision = ++pendingAccountConfirmationEmailRevision;
+  desiredPendingAccountConfirmationEmail = normalizedEmail;
   try {
     await storage.setItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY, normalizedEmail);
   } catch (error) {
+    if (revision === pendingAccountConfirmationEmailRevision) {
+      pendingAccountConfirmationEmailRevision += 1;
+      desiredPendingAccountConfirmationEmail = null;
+    }
     try {
-      await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+      await reconcilePendingAccountConfirmationEmail();
     } catch {
-      // Preserve the original save error; stale values must not replace the new address.
+      // Preserve the original save error.
     }
     throw error;
+  }
+  if (revision !== pendingAccountConfirmationEmailRevision) {
+    await reconcilePendingAccountConfirmationEmail();
   }
 }
 
 export async function clearPendingAccountConfirmationEmail(): Promise<void> {
-  await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+  const revision = ++pendingAccountConfirmationEmailRevision;
+  desiredPendingAccountConfirmationEmail = null;
+  try {
+    await storage.removeItem(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY);
+  } catch (error) {
+    if (revision !== pendingAccountConfirmationEmailRevision) {
+      await reconcilePendingAccountConfirmationEmail();
+    }
+    throw error;
+  }
+  if (revision !== pendingAccountConfirmationEmailRevision) {
+    await reconcilePendingAccountConfirmationEmail();
+  }
 }
 
 export function watchAuthSession(

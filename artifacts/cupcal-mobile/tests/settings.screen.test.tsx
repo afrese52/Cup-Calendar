@@ -2135,6 +2135,78 @@ test('löscht eine verspätet gespeicherte Registrierungsadresse nach bestätigt
   }
 });
 
+test('bewahrt eine neue Registrierungsadresse vor verspäteter Sitzungsbereinigung', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      removeItem: {
+        getMockImplementation: () => ((key: string) => Promise<void>) | undefined;
+        mockImplementation: (implementation: (key: string) => Promise<void>) => unknown;
+      };
+    };
+  };
+  const originalRemoveItem = storageMock.default.removeItem.getMockImplementation();
+  const finishPendingRemovals: Array<() => void> = [];
+  storageMock.default.removeItem.mockImplementation((key) => {
+    if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+      return new Promise<void>((resolve) => {
+        finishPendingRemovals.push(() => {
+          storageMock.__values.delete(key);
+          resolve();
+        });
+      });
+    }
+    storageMock.__values.delete(key);
+    return Promise.resolve();
+  });
+  const view = await openSettings();
+  const newEmail = 'new.registration@example.invalid';
+
+  try {
+    const previousSession = {
+      ...testSession,
+      user: {
+        ...testSession.user,
+        id: 'previous-confirmed-user',
+        email: 'previous@example.invalid',
+      },
+    };
+    await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', previousSession));
+    await waitFor(() => expect(finishPendingRemovals.length).toBeGreaterThan(0));
+
+    await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_OUT', null));
+    await waitFor(() => expect(view.getByText('Bei CupCal anmelden')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), newEmail);
+    await fireEvent.changeText(view.getByTestId('auth-password-input'), 'test-password');
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+    const resendButton = await view.findByTestId('registration-resend-confirmation-button');
+    expect(storageMock.__values.get(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(newEmail);
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      newEmail,
+      ' gesendet.',
+    ]);
+
+    await act(async () => {
+      finishPendingRemovals.forEach((finishRemoval) => finishRemoval());
+    });
+    await waitFor(() => {
+      expect(storageMock.__values.get(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(newEmail);
+    });
+    expect(view.getByTestId('registration-resend-confirmation-button')).toBe(resendButton);
+  } finally {
+    await act(async () => {
+      finishPendingRemovals.forEach((finishRemoval) => finishRemoval());
+      view.unmount();
+    });
+    storageMock.default.removeItem.mockImplementation(originalRemoveItem ?? (async (key) => {
+      storageMock.__values.delete(key);
+    }));
+  }
+});
+
 test('behält nach bestätigter Sitzung trotz verspäteter Registrierungsantwort den Anmeldestatus', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
