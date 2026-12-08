@@ -6617,6 +6617,37 @@ test('sendet nach Bestätigung einen zeitlich befristeten Löschlink an das ange
   });
 });
 
+test('zeigt bei 429 für den Kontolöschlink einen Fehler statt Erfolg', async () => {
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.signInWithOtp.mockResolvedValueOnce({
+    error: Object.assign(new Error('Too many requests'), {
+      code: 'over_email_send_rate_limit',
+      status: 429,
+    }),
+  });
+  const mockedApi = jest.requireMock('@workspace/api-client-react') as {
+    __requestAccountDeletion: jest.Mock;
+  };
+  const view = await render(<SettingsScreen />);
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('delete-account-button'));
+  await fireEvent.press(view.getByTestId('delete-account-confirm-button'));
+
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+  );
+  expect(errorMessage.props.accessible).toBe(true);
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(view.queryByTestId('auth-success-message')).toBeNull();
+  expect(view.getByTestId('delete-account-confirmation-title')).toBeTruthy();
+  expect(view.getByTestId('delete-account-confirm-button').props.accessibilityState)
+    .toMatchObject({ disabled: false, busy: false });
+  expect(auth.signInWithOtp).toHaveBeenCalledTimes(1);
+  expect(mockedApi.__requestAccountDeletion).toHaveBeenCalledTimes(1);
+});
+
 async function renderBrowserKeyboardButton(sourceButton: { props: Record<string, unknown> }) {
   jest.doMock('react-native-web/dist/cjs/modules/useHover', () => ({
     __esModule: true,
