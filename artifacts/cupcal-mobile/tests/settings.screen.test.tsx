@@ -2391,6 +2391,68 @@ test('sendet nach geänderter E-Mail-Adresse weiter an die registrierte Adresse'
   });
 });
 
+test('zeigt während eines verzögerten Bestätigungsversands weiter das tatsächliche Ziel', async () => {
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  let finishFirstRequest: (() => void) | undefined;
+  mockedSupabase.requestEmailConfirmation.mockImplementationOnce(
+    () => new Promise<void>((resolve) => {
+      finishFirstRequest = resolve;
+    }),
+  );
+
+  const view = await openSettings();
+  await fireEvent.changeText(view.getByTestId('auth-email-input'), 'first@example.invalid');
+  const resendButton = view.getByTestId('resend-confirmation-button');
+  jest.useFakeTimers();
+
+  try {
+    await fireEvent.press(resendButton);
+    await waitFor(() => expect(finishFirstRequest).toBeDefined());
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      'first@example.invalid',
+      'cupcal-test://auth/confirm',
+    );
+
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'second@example.invalid');
+    expect(view.getByTestId('auth-email-input').props.value).toBe('second@example.invalid');
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      'first@example.invalid',
+      ' gesendet.',
+    ]);
+    expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+
+    await act(async () => finishFirstRequest?.());
+    expect(await view.findByText(
+      'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
+    )).toBeTruthy();
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      'second@example.invalid',
+      ' gesendet.',
+    ]);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000);
+    });
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    });
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenLastCalledWith(
+      'second@example.invalid',
+      'cupcal-test://auth/confirm',
+    );
+  } finally {
+    await act(async () => {
+      view.unmount();
+    });
+    jest.useRealTimers();
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'prüft die letzte Sekunde und die Freigabe der Bestätigungswartezeit auf %s',
   async (platform) => {
