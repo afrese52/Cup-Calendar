@@ -8,6 +8,7 @@
 - [Expo-SQLite-Web-Fallback](expo-sqlite-web-fallback.md) — Ein Laufzeit-Platform-Check verhindert nicht, dass Metro SQLite-WASM fürs Web bündelt.
 - [Manueller CupCal-Terminimport](cupcal-manual-event-import.md) — Der Kalender erhält Termine über den freigegebenen MHT/MHTML-Import, nicht über FortniteAPI.io.
 - [AsyncStorage in Node-Tests](async-storage-node-tests.md) — Node-Tests für den Expo-Speicher brauchen eine Browser-Speicherattrappe und ggf. Default-Export-Auflösung.
+- [AsyncStorage-Änderungsreihenfolge](async-storage-mutation-order.md) — Revisionen und Sollwertabgleich verhindern, dass verspätete Löschungen neu gespeicherte Werte entfernen.
 - [Asynchrone Expo-Bildschirmtests](async-expo-screen-tests.md) — React-Native-Testing-Library-14-Renderings und Interaktionen immer awaiten, bevor der Zustand geprüft wird.
 - [Native Fokus in Expo-Bildschirmtests](native-accessibility-focus-tests.md) — Für Fokuswechsel den nativen Handle und AccessibilityInfo-Fokusaufruf im Test gezielt mocken.
 - [Expo-Router-Testdateien](expo-router-test-placement.md) — Bildschirmtests außerhalb von `app/` ablegen, damit Expo sie nicht als Routen bündelt.
