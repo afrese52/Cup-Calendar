@@ -5470,6 +5470,33 @@ test('behält eine bestätigte Anmeldung bei verspäteter leerer Sitzungswiederh
   expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
 });
 
+test('bleibt abgemeldet, wenn nach SIGNED_OUT eine gespeicherte Sitzung verspätet eintrifft', async () => {
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(finishSessionCheck).toBeDefined());
+
+  await act(async () => {
+    mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+  });
+  expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+
+  await act(async () => {
+    finishSessionCheck({ data: { session: testSession }, error: null });
+  });
+
+  expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+  expect(view.queryByText('test@example.invalid')).toBeNull();
+  expect(view.queryByTestId('sign-out-button')).toBeNull();
+  expect(view.queryByText('Turniertermine importieren')).toBeNull();
+});
+
 test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart nicht wieder her', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;

@@ -1140,6 +1140,33 @@ test('ignoriert ein veraltetes gespeichertes Ergebnis nach einem Auth-Ereignis',
   assert.deepEqual(sessions, [latestSession]);
 });
 
+test('lässt SIGNED_OUT Vorrang vor einer verspäteten gespeicherten Sitzung', async () => {
+  let emitAuthEvent;
+  let resolveStoredSession;
+  const sessions = [];
+  const storedSessionPromise = new Promise((resolve) => {
+    resolveStoredSession = resolve;
+  });
+  const stop = watchAuthSession(createAuth({
+    getSession: () => storedSessionPromise,
+    onAuthStateChange: (callback) => {
+      emitAuthEvent = callback;
+      return { data: { subscription: { unsubscribe() {} } } };
+    },
+  }), {
+    onSession: (session) => sessions.push(session),
+    onError: (error) => assert.fail(`Unerwarteter Fehler: ${error}`),
+    onReady: () => {},
+  });
+
+  emitAuthEvent('SIGNED_OUT', null);
+  resolveStoredSession({ data: { session: savedSession }, error: null });
+  await new Promise((resolve) => setImmediate(resolve));
+  stop();
+
+  assert.deepEqual(sessions, [null]);
+});
+
 test('beendet den Ladezustand auch bei Fehlern beim Sitzungsabruf', async () => {
   const errors = [];
   let readyCount = 0;
