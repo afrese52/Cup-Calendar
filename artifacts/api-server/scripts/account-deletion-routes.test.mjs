@@ -63,6 +63,7 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     [thirdAuthenticatedUserId, ["favorite-c-one"]],
   ]);
   let failNextDeleteWithNetworkError = false;
+  let failNextDeleteWithSupabaseError = false;
   let rejectDeletedAccountSessions = false;
   let concurrentDeleteTarget = null;
   let concurrentDeleteArrivals = 0;
@@ -111,6 +112,13 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
           if (failNextDeleteWithNetworkError) {
             failNextDeleteWithNetworkError = false;
             throw new TypeError("fetch failed");
+          }
+          if (failNextDeleteWithSupabaseError) {
+            failNextDeleteWithSupabaseError = false;
+            return Response.json(
+              { code: "unexpected_failure", message: "The account could not be deleted." },
+              { status: 500 },
+            );
           }
           mockAccounts.delete(requestedAccountId);
           mockFavoritesByAccount.delete(requestedAccountId);
@@ -253,6 +261,29 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
       captureMockState(),
       stateBeforeNetworkFailure,
       "Ein Netzwerkfehler beim Auth-DELETE muss beide Konten und alle Favoriten unverändert lassen.",
+    );
+
+    const stateBeforeSupabaseError = captureMockState();
+    const deletionsBeforeSupabaseError = deletionRequests.length;
+    failNextDeleteWithSupabaseError = true;
+    const supabaseErrorResponse = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmationToken: issued.confirmationToken }),
+    });
+    assert.equal(supabaseErrorResponse.status, 503);
+    assert.deepEqual(await supabaseErrorResponse.json(), {
+      error: "Das Konto konnte gerade nicht gelöscht werden. Bitte versuche es erneut.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeSupabaseError + 1,
+      "Der Auth-DELETE muss den zurückgegebenen Supabase-Fehler erreicht haben.",
+    );
+    assert.deepEqual(
+      captureMockState(),
+      stateBeforeSupabaseError,
+      "Ein zurückgegebener Supabase-Fehler darf weder Konto noch Favoriten verändern.",
     );
 
     const oldLink = createAccountDeletionToken(authenticatedUserId, previousSigningKey);
