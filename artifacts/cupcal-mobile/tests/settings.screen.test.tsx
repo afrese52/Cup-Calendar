@@ -6330,6 +6330,44 @@ test('zeigt einen Abmeldefehler sichtbar an', async () => {
   expect(auth.signOut).toHaveBeenCalledTimes(3);
 });
 
+test('behält nach Netzwerk-Ausnahmen beim Abmelden das Konto bis zum erfolgreichen Versuch', async () => {
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.signOut
+    .mockRejectedValueOnce(new TypeError('Network request failed'))
+    .mockRejectedValueOnce(new TypeError('Network request failed'))
+    .mockImplementationOnce(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+      return { error: null };
+    });
+  const view = await render(<SettingsScreen />);
+  expect(await view.findByText('test@example.invalid')).toBeTruthy();
+
+  await fireEvent.press(view.getByTestId('sign-out-button'));
+
+  expect(await view.findByText(
+    'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+  )).toBeTruthy();
+  expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+  expect(view.getByText('test@example.invalid')).toBeTruthy();
+  expect(view.getByTestId('sign-out-button').props.accessibilityState)
+    .toMatchObject({ disabled: false, busy: false });
+  expect(view.queryByTestId('auth-email-input')).toBeNull();
+  expect(view.queryByTestId('auth-password-input')).toBeNull();
+  expect(auth.signOut).toHaveBeenNthCalledWith(1);
+  expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
+
+  await fireEvent.press(view.getByTestId('sign-out-button'));
+
+  await waitFor(() => {
+    expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+  });
+  expect(view.getByTestId('auth-email-input').props.value).toBe('');
+  expect(view.getByTestId('auth-password-input').props.value).toBe('');
+  expect(view.queryByTestId('sign-out-button')).toBeNull();
+  expect(view.getByTestId('auth-success-message').props.children).toBe('Du bist abgemeldet.');
+  expect(auth.signOut).toHaveBeenCalledTimes(3);
+});
+
 test('startet bei synchronen Abmeldeklicks nur eine Anfrage', async () => {
   auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
   let finishSignOut!: (result: { error: Error | null }) => void;
