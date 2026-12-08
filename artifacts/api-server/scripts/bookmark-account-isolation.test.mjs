@@ -920,6 +920,164 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
   });
 });
 
+test("Realtime-Abos wechseln auf demselben Client sicher zu Konto B", async () => {
+  await withTestAccounts(async (accountA, accountB) => {
+    const device = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const eventA = `session-switch-a-${randomUUID()}`;
+    const eventB = `session-switch-b-${randomUUID()}`;
+    const sync = (client, eventId) => client.rpc("sync_user_event_bookmark", {
+      p_event_id: eventId,
+      p_is_favorite: true,
+      p_updated_at: new Date(0).toISOString(),
+    });
+
+    let oldAccountChannel = null;
+    let activeAccountChannel = null;
+    let hasSession = false;
+    try {
+      const signInA = await device.auth.signInWithPassword({
+        email: accountA.email,
+        password: accountA.password,
+      });
+      assert.ifError(signInA.error);
+      assert.equal(signInA.data.user?.id, accountA.id);
+      assert.ok(signInA.data.session?.access_token);
+      hasSession = true;
+      await device.realtime.setAuth(signInA.data.session.access_token);
+
+      let resolveAccountASubscribed;
+      let rejectAccountASubscription;
+      const accountASubscribed = new Promise((resolve, reject) => {
+        resolveAccountASubscribed = resolve;
+        rejectAccountASubscription = reject;
+      });
+      let resolveOldAccountChange;
+      const oldAccountChange = new Promise((resolve) => {
+        resolveOldAccountChange = resolve;
+      });
+      oldAccountChannel = device
+        .channel(`session-switch-account-a-${randomUUID()}`, {
+          config: { postgres_changes_options: { wait: true } },
+        })
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "user_event_bookmarks",
+            filter: `user_id=eq.${accountA.id}`,
+          },
+          (payload) => {
+            if (payload.new?.event_id === eventA) resolveOldAccountChange(payload);
+          },
+        )
+        .subscribe((status, error) => {
+          if (status === "SUBSCRIBED") resolveAccountASubscribed();
+          if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+            rejectAccountASubscription(
+              error ?? new Error(`Konto-A-Realtime-Status: ${status}`),
+            );
+          }
+        });
+      await waitForSignal(
+        accountASubscribed,
+        "Das alte Konto-A-Abo konnte Realtime nicht abonnieren.",
+      );
+
+      const signOutA = await device.auth.signOut({ scope: "local" });
+      assert.ifError(signOutA.error);
+      const removedOldChannel = await device.removeChannel(oldAccountChannel);
+      assert.equal(removedOldChannel, "ok");
+      oldAccountChannel = null;
+
+      const signInB = await device.auth.signInWithPassword({
+        email: accountB.email,
+        password: accountB.password,
+      });
+      assert.ifError(signInB.error);
+      assert.equal(signInB.data.user?.id, accountB.id);
+      assert.ok(signInB.data.session?.access_token);
+      await device.realtime.setAuth(signInB.data.session.access_token);
+
+      let resolveAccountBSubscribed;
+      let rejectAccountBSubscription;
+      const accountBSubscribed = new Promise((resolve, reject) => {
+        resolveAccountBSubscribed = resolve;
+        rejectAccountBSubscription = reject;
+      });
+      let resolveActiveAccountAChange;
+      const activeAccountAChange = new Promise((resolve) => {
+        resolveActiveAccountAChange = resolve;
+      });
+      let resolveActiveAccountBChange;
+      const activeAccountBChange = new Promise((resolve) => {
+        resolveActiveAccountBChange = resolve;
+      });
+      activeAccountChannel = device
+        .channel(`session-switch-account-b-${randomUUID()}`, {
+          config: { postgres_changes_options: { wait: true } },
+        })
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "user_event_bookmarks",
+            filter: `user_id=eq.${accountB.id}`,
+          },
+          (payload) => {
+            if (payload.new?.event_id === eventA) resolveActiveAccountAChange(payload);
+            if (payload.new?.event_id === eventB) resolveActiveAccountBChange(payload);
+          },
+        )
+        .subscribe((status, error) => {
+          if (status === "SUBSCRIBED") resolveAccountBSubscribed();
+          if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+            rejectAccountBSubscription(
+              error ?? new Error(`Konto-B-Realtime-Status: ${status}`),
+            );
+          }
+        });
+      await waitForSignal(
+        accountBSubscribed,
+        "Das neue Konto-B-Abo konnte Realtime nicht abonnieren.",
+      );
+
+      const changeA = await sync(accountA.client, eventA);
+      assert.ifError(changeA.error);
+      await Promise.all([
+        assertNoSignal(
+          oldAccountChange,
+          "Das alte Konto-A-Abo erhielt nach dem Wechsel noch ein Ereignis von Konto A.",
+        ),
+        assertNoSignal(
+          activeAccountAChange,
+          "Das neue Konto-B-Abo erhielt ein Ereignis von Konto A.",
+        ),
+      ]);
+
+      const changeB = await sync(accountB.client, eventB);
+      assert.ifError(changeB.error);
+      const activeAccountBEvent = await waitForSignal(
+        activeAccountBChange,
+        "Das aktive Konto-B-Abo erhielt keine eigene Favoritenänderung.",
+      );
+      assert.equal(activeAccountBEvent.new.user_id, accountB.id);
+      assert.equal(activeAccountBEvent.new.event_id, eventB);
+      assert.equal(activeAccountBEvent.new.is_favorite, true);
+    } finally {
+      const channels = [oldAccountChannel, activeAccountChannel].filter(Boolean);
+      await Promise.all(channels.map((channel) => device.removeChannel(channel)));
+      if (hasSession) {
+        const signOut = await device.auth.signOut({ scope: "local" });
+        assert.ifError(signOut.error);
+      }
+    }
+  });
+});
+
 test("Realtime-Löschmeldungen verraten keine fremden Favoritendetails", async () => {
   await withTestAccounts(async (accountA, accountB) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
