@@ -925,6 +925,40 @@ test.each([
   expect(view.getByTestId('auth-password-input').props.value).toBe('test-password');
 });
 
+test('zeigt bei Supabase-429 während der Registrierung den Wartehinweis statt Erfolg', async () => {
+  const rateLimitError = Object.assign(new Error('Too many requests'), {
+    code: 'over_email_send_rate_limit',
+    status: 429,
+  });
+  auth.signUp.mockResolvedValue({
+    data: { session: null },
+    error: rateLimitError,
+  });
+
+  const view = await openSettings();
+  await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+  await enterCredentials(view);
+  announceForAccessibility.mockClear();
+
+  await fireEvent.press(view.getByTestId('auth-submit-button'));
+
+  const errorMessage = await view.findByTestId('auth-error-message');
+  expect(errorMessage.props.children).toBe(
+    'Zu viele Versuche in kurzer Zeit. Warte bitte einige Minuten und versuche es dann erneut.',
+  );
+  expect(errorMessage.props.accessibilityRole).toBe('alert');
+  expect(view.queryByTestId('auth-success-message')).toBeNull();
+  expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  expect(announceForAccessibility.mock.calls.some(([message]) =>
+    String(message).includes('Dein Konto ist erstellt'),
+  )).toBe(false);
+  expect(auth.signUp).toHaveBeenCalledWith({
+    email: 'test@example.invalid',
+    password: 'test-password',
+    options: { emailRedirectTo: 'cupcal-test://auth/confirm' },
+  });
+});
+
 test('zeigt Ladezustand und sperrt die Anmeldeschaltfläche während der Anfrage', async () => {
   let finishSignIn!: (result: { error: null }) => void;
   auth.signInWithPassword.mockImplementation(
