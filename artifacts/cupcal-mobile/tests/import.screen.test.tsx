@@ -1582,9 +1582,11 @@ test('verwirft den Import auf iOS, wenn die Veraltungswarnung abgebrochen wird',
   }
 });
 
-test('verwirft den Import auf Android, wenn die Veraltungswarnung abgebrochen wird', async () => {
+test('behält auf Android Datei und Prüfergebnis nach abgelehnter Veraltungswarnung', async () => {
   setPlatformOS('android');
-  mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
+  mockGetDocumentAsync
+    .mockResolvedValueOnce(selectedFile('plan.mht'))
+    .mockResolvedValueOnce(selectedFile('current-plan.mht'));
   const freshPreview = {
     ...preview,
     importableCount: 1,
@@ -1598,7 +1600,10 @@ test('verwirft den Import auf Android, wenn die Veraltungswarnung abgebrochen wi
     snapshotAgeMs: 25 * 60 * 60 * 1000,
     isSnapshotStale: true,
   };
-  mockPreviewImport.mockResolvedValueOnce(freshPreview).mockResolvedValue(stalePreview);
+  mockPreviewImport
+    .mockResolvedValueOnce(freshPreview)
+    .mockResolvedValueOnce(stalePreview)
+    .mockResolvedValue(freshPreview);
   const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
   try {
@@ -1617,8 +1622,24 @@ test('verwirft den Import auf Android, wenn die Veraltungswarnung abgebrochen wi
 
     const buttons = alertSpy.mock.calls[0]?.[2] ?? [];
     expect(buttons.map((button) => button.text)).toEqual(['Abbrechen', 'Importieren']);
-    buttons.find((button) => button.text === 'Abbrechen')?.onPress?.();
+    await act(async () => {
+      buttons.find((button) => button.text === 'Abbrechen')?.onPress?.();
+    });
+    expect(mockImportSchedule).not.toHaveBeenCalled();
+    expect(screen.getByText('plan.mht')).toBeTruthy();
+    expect(screen.getByText('Prüfergebnis')).toBeTruthy();
+    expect(screen.getByTestId('snapshot-age-warning')).toBeTruthy();
+    expect(screen.getByTestId('confirm-import-button')).toBeTruthy();
 
+    await fireEvent.press(screen.getByTestId('choose-import-file-button'));
+    expect(screen.getByText('current-plan.mht')).toBeTruthy();
+    expect(screen.queryByText('plan.mht')).toBeNull();
+    expect(screen.queryByTestId('snapshot-age-warning')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('preview-import-file-button'));
+    await waitFor(() => expect(screen.getByTestId('confirm-import-button')).toBeTruthy());
+    expect(screen.queryByTestId('snapshot-age-warning')).toBeNull();
+    expect(mockPreviewImport).toHaveBeenCalledTimes(3);
     expect(mockImportSchedule).not.toHaveBeenCalled();
   } finally {
     alertSpy.mockRestore();
