@@ -55,6 +55,24 @@ const tournamentTypeUpdateSchema = z.object({
   tournamentType: z.enum(ALLOWED_TOURNAMENT_TYPES),
 }).strict();
 const TOURNAMENT_TYPE_CORRECTION_HISTORY_LIMIT = 50;
+const DEFAULT_ADMIN_AUTH_TIMEOUT_MS = 8_000;
+
+function getAdminAuthTimeoutMs() {
+  const configuredTimeout = Number(process.env["CUPCAL_ADMIN_AUTH_TIMEOUT_MS"]);
+  return Number.isFinite(configuredTimeout) && configuredTimeout > 0
+    ? configuredTimeout
+    : DEFAULT_ADMIN_AUTH_TIMEOUT_MS;
+}
+
+function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeout = setTimeout(() => reject(new Error("Supabase Auth request timed out.")), timeoutMs);
+  });
+  return Promise.race([operation, timeoutPromise]).finally(() => {
+    if (timeout) clearTimeout(timeout);
+  });
+}
 
 type ImportDateRange = { startDate: string; endDate: string };
 type ParsedSchedule = {
@@ -83,7 +101,10 @@ class ExistingEventsQueryError extends Error {
   }
 }
 
-async function resolveSignedInUser(req: Request): Promise<
+async function resolveSignedInUser(
+  req: Request,
+  authTimeoutMs = DEFAULT_ADMIN_AUTH_TIMEOUT_MS,
+): Promise<
   | { id: string; email: string | null }
   | { error: "unauthenticated" | "unavailable" }
 > {
@@ -92,7 +113,10 @@ async function resolveSignedInUser(req: Request): Promise<
   if (!token) return { error: "unauthenticated" };
 
   try {
-    const { data, error } = await getSupabaseAdmin().auth.getUser(token);
+    const { data, error } = await withTimeout(
+      getSupabaseAdmin().auth.getUser(token),
+      authTimeoutMs,
+    );
     if (error) {
       req.log.warn(
         { authStatus: error.status, authCode: error.code },
@@ -126,8 +150,9 @@ export async function requireImportAdmin(
   req: Request,
   res: Response,
   next: NextFunction,
+  authTimeoutMs = DEFAULT_ADMIN_AUTH_TIMEOUT_MS,
 ): Promise<void> {
-  const user = await resolveSignedInUser(req);
+  const user = await resolveSignedInUser(req, authTimeoutMs);
   if ("error" in user) {
     res.status(user.error === "unavailable" ? 503 : 401).json({
       error: user.error === "unavailable"
@@ -385,12 +410,19 @@ async function buildPreview(
 export function createAdminImportRouter(options: {
   scheduleParser?: typeof parseSchedule;
   historyQueryTimeoutMs?: number;
+  authQueryTimeoutMs?: number;
 } = {}): IRouter {
   const router: IRouter = Router();
   const scheduleParser = options.scheduleParser ?? parseSchedule;
+  const authQueryTimeoutMs = options.authQueryTimeoutMs ?? getAdminAuthTimeoutMs();
+  const requireImportAdminWithTimeout = (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => requireImportAdmin(req, res, next, authQueryTimeoutMs);
 
 router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
-  const user = await resolveSignedInUser(req);
+  const user = await resolveSignedInUser(req, authQueryTimeoutMs);
   if ("error" in user) {
     res.status(user.error === "unavailable" ? 503 : 401).json({
       error: user.error === "unavailable"
@@ -413,7 +445,7 @@ router.get("/v1/admin/import-access", async (req, res): Promise<void> => {
 
 router.get(
   "/v1/admin/events/tournament-type/search",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   async (req, res): Promise<void> => {
     res.setHeader("Cache-Control", "no-store");
     const parsed = tournamentTypeSearchQuerySchema.safeParse(req.query);
@@ -448,7 +480,7 @@ router.get(
 
 router.post(
   "/v1/admin/events/tournament-type/preview",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   async (req, res): Promise<void> => {
     const parsed = tournamentTypePreviewSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -485,7 +517,7 @@ router.post(
 
 router.patch(
   "/v1/admin/events/tournament-type",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   async (req, res): Promise<void> => {
     const parsed = tournamentTypeUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -541,7 +573,7 @@ router.patch(
 
 router.get(
   "/v1/admin/events/tournament-type/history",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   async (req, res): Promise<void> => {
     try {
       const entries = await listRecentTournamentTypeCorrections(
@@ -560,7 +592,7 @@ router.get(
 
 router.post(
   "/v1/admin/events/import/preview",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   uploadText,
   async (req, res, next): Promise<void> => {
     res.setHeader("Cache-Control", "no-store");
@@ -593,7 +625,7 @@ router.post(
 
 router.post(
   "/v1/admin/events/import",
-  requireImportAdmin,
+  requireImportAdminWithTimeout,
   uploadText,
   async (req, res): Promise<void> => {
     const sourceText = parseUploadBody(req, res);
@@ -715,7 +747,7 @@ router.post(
   },
 );
 
-router.get("/v1/admin/events/import/history", requireImportAdmin, async (req, res): Promise<void> => {
+router.get("/v1/admin/events/import/history", requireImportAdminWithTimeout, async (req, res): Promise<void> => {
   const parsedRange = parseImportDateRange(req);
   if (parsedRange.error) {
     res.status(400).json({ error: parsedRange.error });
