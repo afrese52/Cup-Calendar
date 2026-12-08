@@ -7832,3 +7832,73 @@ test('berechnet den Bestätigungs-Countdown nach Uhränderungen neu und gibt abg
     jest.useRealTimers();
   }
 });
+
+test('stellt den Android-Bestätigungs-Countdown nach einem App-Neustart aus der gespeicherten Zeit wieder her', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+  };
+  const appStateSubscription = { remove: jest.fn() };
+  const addAppStateListener = jest.spyOn(AppState, 'addEventListener').mockImplementation(
+    () => appStateSubscription,
+  );
+  jest.useFakeTimers();
+  const sentAt = Date.now();
+  let firstView: RenderedSettings | undefined;
+  let restartedView: RenderedSettings | undefined;
+
+  try {
+    firstView = await openSettings();
+    await fireEvent.changeText(firstView.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.press(firstView.getByTestId('resend-confirmation-button'));
+    await waitFor(() => {
+      expect(firstView?.getByText(
+        `Erneut senden in ${ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS} Sekunden`,
+      )).toBeTruthy();
+    });
+
+    const storedAvailableAt = Number(
+      storageMock.__values.get(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY),
+    );
+    expect(storedAvailableAt).toBe(
+      sentAt + ACCOUNT_CONFIRMATION_RESEND_COOLDOWN_SECONDS * 1000,
+    );
+    await act(async () => firstView?.unmount());
+    firstView = undefined;
+
+    jest.setSystemTime(sentAt + 12_000);
+    restartedView = await openSettings();
+    await fireEvent.changeText(
+      restartedView.getByTestId('auth-email-input'),
+      'test@example.invalid',
+    );
+    const resendButton = restartedView.getByTestId('resend-confirmation-button');
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityLabel)
+        .toBe('Bestätigungslink erneut senden. Gesperrt. Noch 18 Sekunden Wartezeit.');
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    });
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(storedAvailableAt - Date.now());
+    });
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    });
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => {
+      firstView?.unmount();
+      restartedView?.unmount();
+    });
+    jest.useRealTimers();
+    addAppStateListener.mockRestore();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
