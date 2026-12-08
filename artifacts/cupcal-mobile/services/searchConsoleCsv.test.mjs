@@ -111,8 +111,9 @@ test("hält die Positionsspalte numerisch und erklärt den Import mit deutscher 
 
   assert.deepEqual(positionCells, ["3.5"]);
   assert.ok(positionCells.every((value) => Number.isFinite(Number(value))));
+  assert.ok(rows.some((row) => row[2].includes("Für deutsches Excel den XLSX-Export direkt öffnen")));
   assert.ok(rows.some((row) => row[2].includes("Excel: Daten > Aus Text/CSV")));
-  assert.ok(rows.some((row) => row[2].includes("Google Tabellen: vor dem Import")));
+  assert.ok(rows.some((row) => row[2].includes("Google Tabellen: vor dem CSV-Import")));
   assert.ok(rows.every((row) => row[2].includes("Positionen verwenden den Dezimalpunkt")
     ? row[positionIndex] === ""
     : true));

@@ -606,7 +606,8 @@ test('lädt Suchdaten mit Admin-Sitzung und zeigt deutsche Ländernamen mit ISO-
   expect(view.getByText(/anonymisierte Suchanfragen möglicherweise aus/)).toBeTruthy();
   expect(view.getByTestId('query-limit-warning-current').props.children).toMatch(/aktuellen Zeitraum/);
   expect(view.getByTestId('query-limit-warning-comparison').props.children).toMatch(/Vergleichszeitraum/);
-  expect(view.getByText(/Positionen im CSV nutzen den Punkt/)).toBeTruthy();
+  expect(view.getByText(/CSV-Positionen nutzen den Punkt/)).toBeTruthy();
+  expect(view.getByText(/Für Excel mit deutschem Gebietsschema empfiehlt sich der XLSX-Export/)).toBeTruthy();
   await waitFor(() => {
     const reportCall = mockFetch.mock.calls[1];
     const reportRequest = reportCall?.[1];

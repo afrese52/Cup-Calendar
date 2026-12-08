@@ -815,7 +815,7 @@ export default function SearchConsoleScreen() {
               Excel-Dateien speichern Klicks, Impressionen und Positionen als Zahlen. Canonical-Adressen, Status und Suchbegriffe stehen in getrennten Spalten; Umlaute bleiben erhalten.
             </Text>
             <Text style={[styles.help, { color: colors.mutedForeground }]}>
-              Positionen im CSV nutzen den Punkt (z. B. 3.5). Excel: Daten &gt; Aus Text/CSV; in Power Query bei „Position“ Typ ändern &gt; Mit Gebietsschema &gt; Dezimalzahl, Englisch (USA). Google Tabellen: vor dem Import unter Datei &gt; Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.
+              Für Excel mit deutschem Gebietsschema empfiehlt sich der XLSX-Export: Datei direkt öffnen, Positionen bleiben Zahlen; CSV-Trennzeichen oder Zeichensatz müssen nicht gewählt werden. CSV-Positionen nutzen den Punkt (z. B. 3.5); beim CSV-Import kann Power Query mit Gebietsschema Englisch (USA) nötig sein. Google Tabellen: vor dem CSV-Import unter Datei &gt; Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.
             </Text>
           </>
         ) : null}

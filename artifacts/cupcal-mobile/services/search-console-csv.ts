@@ -51,7 +51,7 @@ const ROBOTS_TXT_STATE_LABELS: Record<string, string> = {
 const HIDDEN_QUERIES_NOTICE =
   'Hinweis: Google blendet seltene oder anonymisierte Suchanfragen möglicherweise aus. Die Liste kann unvollständig sein.';
 const POSITION_IMPORT_NOTICE =
-  'Importhinweis: Positionen verwenden den Dezimalpunkt (z. B. 3.5). Excel: Daten > Aus Text/CSV; in Power Query bei „Position“ Typ ändern > Mit Gebietsschema > Dezimalzahl, Englisch (USA). Google Tabellen: vor dem Import unter Datei > Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.';
+  'Importhinweis: Positionen verwenden den Dezimalpunkt (z. B. 3.5). Für deutsches Excel den XLSX-Export direkt öffnen; Positionen bleiben Zahlen, ohne CSV-Trennzeichen- oder Zeichensatzauswahl. Beim CSV-Import in Excel: Daten > Aus Text/CSV; in Power Query bei „Position“ Typ ändern > Mit Gebietsschema > Dezimalzahl, Englisch (USA). Google Tabellen: vor dem CSV-Import unter Datei > Einstellungen das Gebietsschema USA wählen; danach bei Bedarf auf Deutschland zurückstellen.';
 
 function canonicalCsvValues(item: SearchConsoleReportItem): [string, string, string] {
   const websiteCanonical = item.indexing?.userCanonical?.trim() || null;
