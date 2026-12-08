@@ -5497,6 +5497,38 @@ test('bleibt abgemeldet, wenn nach SIGNED_OUT eine gespeicherte Sitzung verspät
   expect(view.queryByText('Turniertermine importieren')).toBeNull();
 });
 
+test('ignoriert ein spätes Anmeldeereignis nach dem Verlassen der Einstellungen', async () => {
+  const originalPlatformOS = Platform.OS;
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+
+  try {
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => expect(finishSessionCheck).toBeDefined());
+
+    await act(async () => {
+      await view.unmount();
+    });
+    announceForAccessibility.mockClear();
+
+    await act(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_IN', testSession);
+      finishSessionCheck({ data: { session: testSession }, error: null });
+    });
+
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('stellt eine verspätet geladene Bestätigungsadresse nach Sitzungsstart nicht wieder her', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
