@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { warnIfAccountDeletionSigningKeyUnavailable } from "./services/accountDeletionToken";
 import { startSearchConsoleCanonicalMonitor } from "./services/searchConsoleCanonicalMonitorRuntime";
 
 const rawPort = process.env["PORT"];
@@ -15,6 +16,8 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+warnIfAccountDeletionSigningKeyUnavailable((message) => logger.warn(message));
 
 export const server = app.listen(port, (err) => {
   if (err) {
