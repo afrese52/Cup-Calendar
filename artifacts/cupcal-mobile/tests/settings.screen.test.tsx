@@ -5177,6 +5177,62 @@ test('lässt den Passwortlink trotz blockiertem Laden der Bestätigungswartezeit
   }
 });
 
+test('ignoriert eine verspätete Wartezeitantwort nach dem Schließen der Einstellungen', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      getItem: jest.Mock<(...args: unknown[]) => Promise<string | null>>;
+    };
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  let finishCooldownRead: ((value: string | null) => void) | undefined;
+  storageMock.default.getItem.mockImplementation((key: unknown) => {
+    if (String(key) === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      return new Promise((resolve) => {
+        finishCooldownRead = resolve;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(String(key)) ?? null);
+  });
+
+  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+  let view: RenderedSettings | undefined;
+  let isUnmounted = false;
+  try {
+    view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view?.getByText('Bei CupCal anmelden')).toBeTruthy();
+      expect(finishCooldownRead).toBeDefined();
+    });
+    expect(view.getByTestId('resend-confirmation-button').props.accessibilityLabel)
+      .toBe('Bestätigungswartezeit wird geladen');
+
+    await act(async () => {
+      view?.unmount();
+      isUnmounted = true;
+    });
+    await act(async () => {
+      finishCooldownRead?.(String(Date.now() + 60_000));
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    if (view && !isUnmounted) {
+      await act(async () => {
+        finishCooldownRead?.(null);
+        view?.unmount();
+      });
+    } else {
+      await act(async () => {
+        finishCooldownRead?.(null);
+      });
+    }
+    consoleError.mockRestore();
+    storageMock.default.getItem.mockImplementation(originalGetItem ?? (async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null));
+  }
+});
+
 test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die Anfrage zu', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
