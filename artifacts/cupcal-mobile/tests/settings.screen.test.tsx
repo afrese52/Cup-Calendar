@@ -6261,6 +6261,59 @@ test('aktualisiert bei gleicher Nutzer-ID die Statusadresse und sagt sie auf iOS
   }
 });
 
+test('ignoriert eine verspätete Sitzung derselben Nutzer-ID nach USER_UPDATED auf Android', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+
+  try {
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => expect(finishSessionCheck).toBeDefined());
+    announceForAccessibility.mockClear();
+
+    const updatedEmail = 'updated@example.invalid';
+    const updatedSession = {
+      ...testSession,
+      access_token: 'updated-email-session-token',
+      user: { ...testSession.user, email: updatedEmail },
+    };
+    expect(updatedSession.user.id).toBe(testSession.user.id);
+    await act(async () => mockSupabase.__emitAuthStateChange('USER_UPDATED', updatedSession));
+
+    const updatedStatus = view.getByTestId('account-session-status');
+    expect(updatedStatus.props.accessible).toBe(true);
+    expect(updatedStatus.props.accessibilityRole).toBe('text');
+    expect(updatedStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(updatedStatus.props.accessibilityLabel).toBe(`Angemeldet. ${updatedEmail}`);
+    expect(view.getByText(updatedEmail)).toBeTruthy();
+    expect(view.queryByText(testSession.user.email)).toBeNull();
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishSessionCheck({ data: { session: testSession }, error: null });
+    });
+
+    const finalStatus = view.getByTestId('account-session-status');
+    expect(finalStatus.props.accessibilityLabel).toBe(`Angemeldet. ${updatedEmail}`);
+    expect(view.getByText(updatedEmail)).toBeTruthy();
+    expect(view.queryByText(testSession.user.email)).toBeNull();
+    expect(finalStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(announceForAccessibility).not.toHaveBeenCalledWith(
+      `Angemeldet. ${testSession.user.email}`,
+    );
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('zeigt die lokale Abmeldung an, wenn die globale Offline-Abmeldung scheitert', async () => {
   let currentSession = null as typeof testSession | null;
   auth.getSession.mockImplementation(async () => ({
