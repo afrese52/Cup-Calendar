@@ -1572,13 +1572,38 @@ test("RLS blockiert Upserts auf vorhandene Favoriten eines fremden Kontos", asyn
       user_id: accountB.id,
       event_id: eventId,
       is_favorite: true,
-      revision: 0,
     };
 
     const seed = await accountB.client
       .from("user_event_bookmarks")
       .insert(originalState);
     assert.ifError(seed.error);
+
+    const [beforeB, beforeAdmin] = await Promise.all([
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .order("event_id"),
+      admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .order("event_id"),
+    ]);
+    assert.ifError(beforeB.error);
+    assert.ifError(beforeAdmin.error);
+    assert.deepEqual(
+      beforeB.data?.map(({ revision, ...row }) => row),
+      [originalState],
+      "Konto B muss vor dem Angriff genau seinen ursprünglichen Favoriten sehen.",
+    );
+    assert.ok(Number.isInteger(beforeB.data?.[0]?.revision));
+    assert.deepEqual(
+      beforeB.data,
+      beforeAdmin.data,
+      "Konto B und der privilegierte Prüfclient müssen denselben Ausgangsbestand sehen.",
+    );
 
     const attemptedUpsert = await accountA.client
       .from("user_event_bookmarks")
@@ -1602,26 +1627,24 @@ test("RLS blockiert Upserts auf vorhandene Favoriten eines fremden Kontos", asyn
         .from("user_event_bookmarks")
         .select("user_id, event_id, is_favorite, revision")
         .eq("user_id", accountB.id)
-        .eq("event_id", eventId)
-        .single(),
+        .order("event_id"),
       admin
         .from("user_event_bookmarks")
         .select("user_id, event_id, is_favorite, revision")
         .eq("user_id", accountB.id)
-        .eq("event_id", eventId)
-        .single(),
+        .order("event_id"),
     ]);
     assert.ifError(visibleToB.error);
     assert.ifError(visibleToAdmin.error);
     assert.deepEqual(
       visibleToB.data,
-      originalState,
-      "Konto B muss seinen ursprünglichen Favoritenzustand behalten.",
+      beforeB.data,
+      "Konto B muss seinen ursprünglichen Favoritenbestand ohne zusätzliche Zeilen behalten.",
     );
     assert.deepEqual(
       visibleToAdmin.data,
-      originalState,
-      "Der privilegierte Prüfclient muss den ursprünglichen Zustand bestätigen.",
+      beforeAdmin.data,
+      "Der privilegierte Prüfclient muss den ursprünglichen Favoritenbestand ohne zusätzliche Zeilen bestätigen.",
     );
   });
 });
