@@ -231,6 +231,9 @@ test("anonyme Tabellenzugriffe können Favoriten weder lesen, schreiben noch lö
 
 test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
   await withTestAccounts(async (accountA, accountB) => {
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const eventA = `isolation-a-${randomUUID()}`;
     const eventB = `isolation-b-${randomUUID()}`;
 
@@ -258,6 +261,28 @@ test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
     assert.ifError(ownB.error);
     assert.deepEqual(ownA.data?.map(({ event_id }) => event_id), [eventA]);
     assert.deepEqual(ownB.data?.map(({ event_id }) => event_id), [eventB]);
+
+    const [beforeB, beforeAdmin] = await Promise.all([
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventB)
+        .single(),
+      admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventB)
+        .single(),
+    ]);
+    assert.ifError(beforeB.error);
+    assert.ifError(beforeAdmin.error);
+    assert.deepEqual(
+      beforeB.data,
+      beforeAdmin.data,
+      "Konto B und der privilegierte Prüfclient müssen denselben Ausgangsstatus sehen.",
+    );
 
     const foreignReadA = await accountA.client
       .from("user_event_bookmarks")
@@ -289,6 +314,33 @@ test("Supabase-RLS trennt Favoriten-Lese- und Schreibzugriffe", async () => {
       .select("event_id");
     assert.ifError(foreignUpdate.error);
     assert.deepEqual(foreignUpdate.data, []);
+
+    const [afterB, afterAdmin] = await Promise.all([
+      accountB.client
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventB)
+        .single(),
+      admin
+        .from("user_event_bookmarks")
+        .select("user_id, event_id, is_favorite, revision")
+        .eq("user_id", accountB.id)
+        .eq("event_id", eventB)
+        .single(),
+    ]);
+    assert.ifError(afterB.error);
+    assert.ifError(afterAdmin.error);
+    assert.deepEqual(
+      afterB.data,
+      beforeB.data,
+      "Konto B muss nach dem fremden Update denselben Favoritenstatus und dieselbe Revision sehen.",
+    );
+    assert.deepEqual(
+      afterAdmin.data,
+      beforeAdmin.data,
+      "Der privilegierte Prüfclient muss nach dem fremden Update denselben Favoritenstatus und dieselbe Revision sehen.",
+    );
   });
 });
 
