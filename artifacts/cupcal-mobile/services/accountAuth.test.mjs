@@ -1167,6 +1167,33 @@ test('lässt SIGNED_OUT Vorrang vor einer verspäteten gespeicherten Sitzung', a
   assert.deepEqual(sessions, [null]);
 });
 
+test('ignoriert Auth-Ereignisse und Sitzungsantworten nach dem Beenden des Beobachters', async () => {
+  let emitAuthEvent;
+  let resolveStoredSession;
+  const sessions = [];
+  const storedSessionPromise = new Promise((resolve) => {
+    resolveStoredSession = resolve;
+  });
+  const stop = watchAuthSession(createAuth({
+    getSession: () => storedSessionPromise,
+    onAuthStateChange: (callback) => {
+      emitAuthEvent = callback;
+      return { data: { subscription: { unsubscribe() {} } } };
+    },
+  }), {
+    onSession: (session) => sessions.push(session),
+    onError: (error) => assert.fail(`Unerwarteter Fehler: ${error}`),
+    onReady: () => {},
+  });
+
+  stop();
+  emitAuthEvent('SIGNED_IN', savedSession);
+  resolveStoredSession({ data: { session: savedSession }, error: null });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(sessions, []);
+});
+
 test('beendet den Ladezustand auch bei Fehlern beim Sitzungsabruf', async () => {
   const errors = [];
   let readyCount = 0;
