@@ -1258,6 +1258,61 @@ test('aktualisiert eine zunächst frische Vorschau und verlangt Bestätigung, we
   alertSpy.mockRestore();
 });
 
+test('überträgt die Snapshot-Freigabe mit dem generierten API-Client im Query', async () => {
+  const apiClient = jest.requireActual<typeof import('@workspace/api-client-react')>(
+    '@workspace/api-client-react',
+  );
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const importResult = {
+    importedCount: 1,
+    insertedCount: 1,
+    updatedCount: 0,
+    skippedWarningCount: 0,
+    skippedPastCount: 0,
+    skippedInvalidCount: 0,
+    skippedCount: 0,
+  };
+  apiClient.setBaseUrl('https://cupcal-api.test');
+  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({ url: String(input), init });
+    return new Response(JSON.stringify(importResult), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await apiClient.importMhtSchedule(
+      'MIME-Version: 1.0\n',
+      { confirmStaleSnapshot: false, startDate: '2026-11-12', endDate: '2026-11-12' },
+      { headers: { Authorization: 'Bearer test-token', 'Idempotency-Key': 'unconfirmed-attempt' } },
+    );
+    await apiClient.importMhtSchedule(
+      'MIME-Version: 1.0\n',
+      { confirmStaleSnapshot: true, startDate: '2026-11-12', endDate: '2026-11-12' },
+      { headers: { Authorization: 'Bearer test-token', 'Idempotency-Key': 'confirmed-attempt' } },
+    );
+
+    expect(requests).toHaveLength(2);
+    const unconfirmedUrl = new URL(requests[0]!.url);
+    expect(unconfirmedUrl.pathname).toBe('/api/v1/admin/events/import');
+    expect(unconfirmedUrl.searchParams.get('confirmStaleSnapshot')).toBe('false');
+
+    const confirmedUrl = new URL(requests[1]!.url);
+    expect(confirmedUrl.pathname).toBe('/api/v1/admin/events/import');
+    expect(confirmedUrl.searchParams.get('confirmStaleSnapshot')).toBe('true');
+    expect(confirmedUrl.searchParams.get('startDate')).toBe('2026-11-12');
+    expect(confirmedUrl.searchParams.get('endDate')).toBe('2026-11-12');
+    expect(requests[1]!.init?.method).toBe('POST');
+    expect(new Headers(requests[1]!.init?.headers).get('content-type')).toBe('text/plain');
+    expect(new Headers(requests[1]!.init?.headers).get('idempotency-key')).toBe('confirmed-attempt');
+  } finally {
+    globalThis.fetch = originalFetch;
+    apiClient.setBaseUrl(null);
+  }
+});
+
 test('verlangt nach Vorschaufehler eine neue Bestätigung für den wieder veralteten Snapshot', async () => {
   mockGetDocumentAsync.mockResolvedValue(selectedFile('plan.mht'));
   const firstStalePreview = {
