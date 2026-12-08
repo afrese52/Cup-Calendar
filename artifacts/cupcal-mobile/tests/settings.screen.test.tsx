@@ -4984,6 +4984,48 @@ test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die An
   }
 });
 
+test('macht den asynchronen Wartezeitfehler auf Android als Warnung hörbar', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      getItem: {
+        getMockImplementation: () => ((key: unknown) => Promise<string | null>) | undefined;
+        mockImplementation: (implementation: (key: unknown) => Promise<string | null>) => unknown;
+      };
+    };
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  storageMock.default.getItem.mockImplementation(async (key: unknown) => {
+    const storageKey = String(key);
+    if (storageKey === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      throw new Error('Wartezeit konnte nicht gelesen werden');
+    }
+    return storageMock.__values.get(storageKey) ?? null;
+  });
+  sendAccessibilityFocus.mockClear();
+  const view = await render(<SettingsScreen />);
+
+  try {
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.accessible).toBe(true);
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+    expect(errorMessage.props.children).toBe(
+      'Die lokale Wartezeit konnte nicht geladen werden. Serverseitige Versandlimits gelten weiterhin.',
+    );
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => {
+      view.unmount();
+    });
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    storageMock.default.getItem.mockImplementation(originalGetItem ?? (async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null));
+  }
+});
+
 test('erklärt Serverlimits auch bei fehlender lokaler Wartezeit für eine offene Registrierung', async () => {
   const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
     __values: Map<string, string>;
