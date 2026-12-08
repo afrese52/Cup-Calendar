@@ -7,6 +7,7 @@ import {
   getAccountDeletionTokenStatus,
   getPreviousAccountDeletionSigningKey,
   verifyAccountDeletionToken,
+  warnIfAccountDeletionSigningKeyUnavailable,
 } from "./accountDeletionToken.ts";
 
 const signingKey = "test-only-signing-key-for-account-deletion";
@@ -83,6 +84,34 @@ test("liest nur den eigenen ausreichend starken Signaturschlüssel", () => {
   );
   assert.throws(() => createAccountDeletionToken(userId, "too-short", now));
   assert.equal(verifyAccountDeletionToken("payload.signature", "", now), null);
+});
+
+test("warnt bei fehlendem oder unzureichendem Schlüssel ohne Werte auszugeben", () => {
+  const warnings = [];
+  const missingKeyEnvironment = {};
+  const weakKeyEnvironment = {
+    CUPCAL_ACCOUNT_DELETION_SIGNING_KEY: "too-short-test-value",
+    SUPABASE_SERVICE_ROLE_KEY: "separate-service-role-test-value",
+  };
+
+  warnIfAccountDeletionSigningKeyUnavailable((message) => warnings.push(message), missingKeyEnvironment);
+  warnIfAccountDeletionSigningKeyUnavailable((message) => warnings.push(message), weakKeyEnvironment);
+
+  assert.deepEqual(warnings, [
+    "Account deletion is unavailable because its dedicated signing key is missing or too weak.",
+    "Account deletion is unavailable because its dedicated signing key is missing or too weak.",
+  ]);
+  assert.ok(warnings.every((message) => !message.includes("too-short-test-value")));
+  assert.ok(warnings.every((message) => !message.includes("separate-service-role-test-value")));
+
+  warnIfAccountDeletionSigningKeyUnavailable(
+    (message) => warnings.push(message),
+    {
+      CUPCAL_ACCOUNT_DELETION_SIGNING_KEY: signingKey,
+      SUPABASE_SERVICE_ROLE_KEY: "separate-service-role-test-value",
+    },
+  );
+  assert.equal(warnings.length, 2, "Ein ausreichend starker, eigener Schlüssel darf keine Warnung auslösen.");
 });
 
 test("akzeptiert alte Links nur mit freigegebenem vorherigem Schlüssel bis zum ursprünglichen Ablauf", () => {

@@ -29,6 +29,15 @@ export function getAccountDeletionSigningKey(
     : null;
 }
 
+export function warnIfAccountDeletionSigningKeyUnavailable(
+  warn: (message: string) => void,
+  environment: NodeJS.ProcessEnv = process.env,
+): void {
+  if (!getAccountDeletionSigningKey(environment)) {
+    warn("Account deletion is unavailable because its dedicated signing key is missing or too weak.");
+  }
+}
+
 export function getPreviousAccountDeletionSigningKey(
   environment: NodeJS.ProcessEnv = process.env,
 ): string | null {
