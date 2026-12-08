@@ -731,6 +731,14 @@ export default function SettingsScreen() {
         if (result.emailConfirmationRequired) {
           try {
             await savePendingAccountConfirmationEmail(normalizedEmail);
+            if (sessionSwitchRevisionRef.current !== submittedSessionSwitchRevision) {
+              try {
+                await clearPendingAccountConfirmationEmail();
+              } catch {
+                // The session listener also attempts cleanup; don't restore the
+                // registration resend action after a delayed save completes.
+              }
+            }
           } catch {
             reportRequestError(
               'Die Registrierung war erfolgreich, aber die Bestätigungsadresse konnte auf diesem Gerät nicht für einen Neustart gespeichert werden. Du kannst den Bestätigungslink auf diesem Bildschirm weiterhin erneut anfordern.',
