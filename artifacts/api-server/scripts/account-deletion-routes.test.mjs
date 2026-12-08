@@ -205,6 +205,52 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, currentSigningKey)?.sub, authenticatedUserId);
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, previousSigningKey), null);
 
+    const confirmationBody = JSON.stringify({ confirmationToken: issued.confirmationToken });
+    const stateBeforeUnauthenticatedConfirmation = captureMockState();
+    const deletionsBeforeUnauthenticatedConfirmation = deletionRequests.length;
+    const unauthenticatedConfirmation = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: confirmationBody,
+    });
+    assert.equal(unauthenticatedConfirmation.status, 401);
+    assert.deepEqual(await unauthenticatedConfirmation.json(), {
+      error: "Bitte melde dich zuerst an.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeUnauthenticatedConfirmation,
+      "Ein gültiger Bestätigungslink ohne Anmeldung darf keinen Supabase-DELETE-Aufruf auslösen.",
+    );
+    assert.deepEqual(
+      captureMockState(),
+      stateBeforeUnauthenticatedConfirmation,
+      "Ein gültiger Bestätigungslink ohne Anmeldung muss Konto und Favoriten unverändert lassen.",
+    );
+
+    const rejectedSessionConfirmation = await originalFetch(`${baseUrl}/confirm`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer invalid-session-token",
+        "Content-Type": "application/json",
+      },
+      body: confirmationBody,
+    });
+    assert.equal(rejectedSessionConfirmation.status, 401);
+    assert.deepEqual(await rejectedSessionConfirmation.json(), {
+      error: "Bitte melde dich zuerst an.",
+    });
+    assert.equal(
+      deletionRequests.length,
+      deletionsBeforeUnauthenticatedConfirmation,
+      "Eine vom Auth-Dienst abgelehnte Sitzung darf keinen Supabase-DELETE-Aufruf auslösen.",
+    );
+    assert.deepEqual(
+      captureMockState(),
+      stateBeforeUnauthenticatedConfirmation,
+      "Eine abgelehnte Sitzung muss Konto und Favoriten unverändert lassen.",
+    );
+
     const deletionsBeforeExpiredConfirmation = deletionRequests.length;
     const expiredLink = createAccountDeletionToken(authenticatedUserId, currentSigningKey, 0);
     const expiredConfirmResponse = await originalFetch(`${baseUrl}/confirm`, {
