@@ -2102,6 +2102,55 @@ test('unterdrückt einen verspäteten Registrierungsfehler nach bestätigter Sit
 });
 
 test.each(['ios', 'android'] as const)(
+  'zeigt auf %s den verspäteten Registrierungsfehler für ein anderes angemeldetes Konto',
+  async (platform) => {
+    const originalPlatformOS = Platform.OS;
+    let rejectSignUp!: (error: Error) => void;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: platform });
+    auth.signUp.mockImplementation(
+      () => new Promise((_resolve, reject) => { rejectSignUp = reject; }),
+    );
+
+    try {
+      const view = await openSettings();
+      await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+      await enterCredentials(view);
+      await fireEvent.press(view.getByTestId('auth-submit-button'));
+      await waitFor(() => expect(rejectSignUp).toBeDefined());
+
+      const otherAccountSession = {
+        ...testSession,
+        user: {
+          ...testSession.user,
+          id: 'other-confirmed-user',
+          email: 'other@example.invalid',
+          email_confirmed_at: '2026-11-14T12:00:00.000Z',
+        },
+      };
+      await act(async () => {
+        mockSupabase.__emitAuthStateChange('SIGNED_IN', otherAccountSession);
+      });
+
+      await act(async () => {
+        rejectSignUp(new Error('registration rejected for a different account'));
+      });
+
+      expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+      expect(view.getByText('other@example.invalid')).toBeTruthy();
+      expect(view.getByTestId('auth-error-message').props.children).toBe(
+        'Die Registrierung ist fehlgeschlagen. Bitte versuche es erneut.',
+      );
+      expect(view.queryByTestId('auth-success-message')).toBeNull();
+      expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+      expect(view.queryByTestId('confirmation-resend-recipient')).toBeNull();
+      expect(view.getByTestId('sign-out-button')).toBeTruthy();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
+  },
+);
+
+test.each(['ios', 'android'] as const)(
   'behält die bestätigte Anmeldung auf %s trotz verspätetem Netzwerkfehler',
   async (platform) => {
     const originalPlatformOS = Platform.OS;

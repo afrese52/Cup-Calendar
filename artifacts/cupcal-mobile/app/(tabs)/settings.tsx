@@ -668,10 +668,15 @@ export default function SettingsScreen() {
       setPasswordLinkRetryStatus(null);
     }
     const preserveConfirmedSession = () => {
+      const currentSession = sessionRef.current;
       if (
         (submittedMode !== 'sign-in' && submittedMode !== 'sign-up')
-        || !sessionRef.current
+        || !currentSession
         || sessionSwitchRevisionRef.current === submittedSessionSwitchRevision
+      ) return false;
+      if (
+        submittedMode === 'sign-up'
+        && currentSession.user.email?.trim().toLowerCase() !== normalizedEmail.toLowerCase()
       ) return false;
       setAuthError(null);
       setAuthMessage('Du bist angemeldet.');
