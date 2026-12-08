@@ -64,6 +64,8 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
   ]);
   let failNextDeleteWithNetworkError = false;
   let failNextDeleteWithSupabaseError = false;
+  let failNextSessionVerificationWithResponse = false;
+  let failNextSessionVerificationWithException = false;
   let rejectDeletedAccountSessions = false;
   let concurrentDeleteTarget = null;
   let concurrentDeleteArrivals = 0;
@@ -136,6 +138,14 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
         });
       }
       if (url.endsWith("/auth/v1/user")) {
+        if (failNextSessionVerificationWithResponse) {
+          failNextSessionVerificationWithResponse = false;
+          return Response.json({ message: "Auth service temporarily unavailable" }, { status: 503 });
+        }
+        if (failNextSessionVerificationWithException) {
+          failNextSessionVerificationWithException = false;
+          throw new TypeError("fetch failed");
+        }
         const userId = accountIdsByAccessToken.get(authorization.replace(/^Bearer\s+/i, ""));
         if (!userId || (rejectDeletedAccountSessions && !mockAccounts.has(userId))) {
           return Response.json({ message: "Invalid session" }, { status: 401 });
@@ -206,6 +216,32 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, previousSigningKey), null);
 
     const confirmationBody = JSON.stringify({ confirmationToken: issued.confirmationToken });
+    const stateBeforeUnavailableSessionCheck = captureMockState();
+    const deletionsBeforeUnavailableSessionCheck = deletionRequests.length;
+    for (const failureMode of ["response", "exception"]) {
+      if (failureMode === "response") failNextSessionVerificationWithResponse = true;
+      else failNextSessionVerificationWithException = true;
+      const unavailableSessionResponse = await originalFetch(`${baseUrl}/confirm`, {
+        method: "POST",
+        headers,
+        body: confirmationBody,
+      });
+      assert.equal(unavailableSessionResponse.status, 503);
+      assert.deepEqual(await unavailableSessionResponse.json(), {
+        error: "Die Anmeldung kann gerade nicht geprüft werden.",
+      });
+      assert.equal(
+        deletionRequests.length,
+        deletionsBeforeUnavailableSessionCheck,
+        "Ein Fehler bei der Sitzungsprüfung darf keinen Supabase-DELETE-Aufruf auslösen.",
+      );
+      assert.deepEqual(
+        captureMockState(),
+        stateBeforeUnavailableSessionCheck,
+        "Ein Fehler bei der Sitzungsprüfung muss Konto und Favoriten unverändert lassen.",
+      );
+    }
+
     const stateBeforeUnauthenticatedConfirmation = captureMockState();
     const deletionsBeforeUnauthenticatedConfirmation = deletionRequests.length;
     const unauthenticatedConfirmation = await originalFetch(`${baseUrl}/confirm`, {
