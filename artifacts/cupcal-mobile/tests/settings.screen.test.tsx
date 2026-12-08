@@ -6759,6 +6759,52 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('macht den Abmeldefehler auf Android einmalig über die Alert-Live-Region hörbar', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+  auth.signOut
+    .mockResolvedValueOnce({ error: new Error('Globale Abmeldung fehlgeschlagen') })
+    .mockResolvedValueOnce({ error: new Error('Lokale Sitzung konnte nicht gelöscht werden') })
+    .mockImplementationOnce(async () => {
+      mockSupabase.__emitAuthStateChange('SIGNED_OUT', null);
+      return { error: null };
+    });
+
+  try {
+    const view = await render(<SettingsScreen />);
+    expect(await view.findByText('test@example.invalid')).toBeTruthy();
+    announceForAccessibility.mockClear();
+    sendAccessibilityFocus.mockClear();
+
+    await fireEvent.press(view.getByTestId('sign-out-button'));
+
+    const errorMessage = await view.findByTestId('auth-error-message');
+    expect(errorMessage.props.accessible).toBe(true);
+    expect(errorMessage.props.accessibilityRole).toBe('alert');
+    expect(errorMessage.props.accessibilityLiveRegion).toBe('assertive');
+    expect(errorMessage.props.children).toBe(
+      'Die lokale Sitzung konnte nicht sicher gelöscht werden. Sie kann beim nächsten Start wiederhergestellt werden. Bitte versuche es erneut.',
+    );
+    expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+    expect(view.getByText('test@example.invalid')).toBeTruthy();
+    expect(view.getByTestId('sign-out-button').props.accessibilityState)
+      .toMatchObject({ disabled: false, busy: false });
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+
+    await fireEvent.press(view.getByTestId('sign-out-button'));
+    await waitFor(() => {
+      expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+    });
+    expect(view.getByTestId('auth-email-input').props.value).toBe('');
+    expect(view.getByTestId('auth-password-input').props.value).toBe('');
+    expect(view.queryByTestId('sign-out-button')).toBeNull();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('fragt vor dem Versand des Kontolöschungslinks ausdrücklich nach', async () => {
   auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
   const view = await render(<SettingsScreen />);
