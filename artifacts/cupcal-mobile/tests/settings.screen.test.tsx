@@ -4984,6 +4984,75 @@ test('erklärt fehlende lokale Wartezeit nach einem Lesefehler und lässt die An
   }
 });
 
+test('erklärt Serverlimits auch bei fehlender lokaler Wartezeit für eine offene Registrierung', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      getItem: {
+        getMockImplementation: () => ((key: unknown) => Promise<string | null>) | undefined;
+        mockImplementation: (implementation: (key: unknown) => Promise<string | null>) => unknown;
+      };
+    };
+  };
+  const originalGetItem = storageMock.default.getItem.getMockImplementation();
+  let rejectCooldownRead: ((error: Error) => void) | undefined;
+  storageMock.default.getItem.mockImplementation((key: unknown) => {
+    if (String(key) === ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY) {
+      return new Promise((_resolve, reject) => {
+        rejectCooldownRead = reject;
+      });
+    }
+    return Promise.resolve(storageMock.__values.get(String(key)) ?? null);
+  });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+  const view = await render(<SettingsScreen />);
+  await waitFor(() => expect(rejectCooldownRead).toBeDefined());
+
+  try {
+    await waitFor(() => {
+      expect(view.getByTestId('account-session-status').props.children).toBe('Bei CupCal anmelden');
+    });
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    const resendButton = await view.findByTestId('registration-resend-confirmation-button');
+
+    await act(async () => {
+      rejectCooldownRead?.(new Error('Wartezeit konnte nicht gelesen werden'));
+    });
+
+    expect(await view.findByText(
+      'Die lokale Wartezeit konnte nicht geladen werden. Serverseitige Versandlimits gelten weiterhin.',
+    )).toBeTruthy();
+    expect(view.getByTestId('auth-success-message').props.children).toBe(
+      'Dein Konto ist erstellt. Bitte bestätige deine E-Mail-Adresse über den Link in deinem Postfach.',
+    );
+    expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
+    expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
+
+    jest.useFakeTimers();
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledWith(
+      'test@example.invalid',
+      'cupcal-test://auth/confirm',
+    );
+    expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    expect(resendButton.props.accessibilityLabel).toMatch(
+      /^Bestätigungslink erneut senden\. Gesperrt\. Noch \d+ Sekunden Wartezeit\.$/,
+    );
+  } finally {
+    await act(async () => {
+      rejectCooldownRead?.(new Error('Wartezeit konnte nicht gelesen werden'));
+      view.unmount();
+    });
+    jest.useRealTimers();
+    storageMock.default.getItem.mockImplementation(originalGetItem ?? (async (key: unknown) =>
+      storageMock.__values.get(String(key)) ?? null));
+  }
+});
+
 test('zeigt und sendet im Kontobereich die bereinigte Bestätigungsadresse', async () => {
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
