@@ -6493,6 +6493,49 @@ test('ignoriert eine verspätete Sitzung derselben Nutzer-ID nach USER_UPDATED a
   }
 });
 
+test('verarbeitet wiederholte Android-USER_UPDATED-Ereignisse ohne manuelle Doppelansage', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+
+  try {
+    auth.getSession.mockResolvedValue({ data: { session: testSession }, error: null });
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByTestId('account-session-status').props.accessibilityLabel)
+        .toBe('Angemeldet. test@example.invalid');
+    });
+    announceForAccessibility.mockClear();
+    sendAccessibilityFocus.mockClear();
+
+    const updatedEmail = 'updated@example.invalid';
+    const updatedSession = {
+      ...testSession,
+      access_token: 'updated-email-session-token',
+      user: { ...testSession.user, email: updatedEmail },
+    };
+    await act(async () => mockSupabase.__emitAuthStateChange('USER_UPDATED', updatedSession));
+    await act(async () => mockSupabase.__emitAuthStateChange('USER_UPDATED', {
+      ...updatedSession,
+      access_token: 'repeated-updated-email-session-token',
+    }));
+
+    const status = view.getByTestId('account-session-status');
+    expect(status.props).toMatchObject({
+      accessible: true,
+      accessibilityRole: 'text',
+      accessibilityLiveRegion: 'polite',
+      accessibilityLabel: `Angemeldet. ${updatedEmail}`,
+    });
+    expect(view.getByText(updatedEmail)).toBeTruthy();
+    expect(view.queryByText(testSession.user.email)).toBeNull();
+    expect(view.queryAllByTestId('account-session-status')).toHaveLength(1);
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    expect(sendAccessibilityFocus).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('zeigt die lokale Abmeldung an, wenn die globale Offline-Abmeldung scheitert', async () => {
   let currentSession = null as typeof testSession | null;
   auth.getSession.mockImplementation(async () => ({
