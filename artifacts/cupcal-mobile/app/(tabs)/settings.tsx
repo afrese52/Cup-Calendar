@@ -128,6 +128,7 @@ export default function SettingsScreen() {
   const previousRequestedAuthModeRef = useRef(requestedAuthMode);
   const authModeRouteRevisionRef = useRef(0);
   const [email, setEmail] = useState('');
+  const [confirmationResendInFlightEmail, setConfirmationResendInFlightEmail] = useState<string | null>(null);
   const [registrationRequestEmail, setRegistrationRequestEmail] = useState<string | null>(null);
   const [registrationConfirmationEmail, setRegistrationConfirmationEmail] = useState<string | null>(null);
   const registrationConfirmationEmailRef = useRef(registrationConfirmationEmail);
@@ -219,6 +220,10 @@ export default function SettingsScreen() {
   const passwordLinkRetryAccessibilityLabel =
     `Passwortlink erneut anfordern. Gesperrt. Noch ${passwordLinkRetryTimeLabel} Wartezeit.`;
   const confirmationResendEmail = (registrationConfirmationEmail ?? email).trim();
+  const confirmationResendDisplayEmail =
+    submittingAction === 'resend-confirmation' && confirmationResendInFlightEmail !== null
+      ? confirmationResendInFlightEmail
+      : confirmationResendEmail;
   const confirmationResendHasEmail = confirmationResendEmail.length > 0;
   const confirmationResendDisabled =
     !confirmationResendHasEmail ||
@@ -793,15 +798,17 @@ export default function SettingsScreen() {
       confirmationResendSecondsLeft > 0
     ) return;
 
+    const submittedEmail = confirmationResendEmail;
     const submittedAuthModeRouteRevision = authModeRouteRevisionRef.current;
     isResendingConfirmationRef.current = true;
+    setConfirmationResendInFlightEmail(submittedEmail);
     setSubmittingAction('resend-confirmation');
     setAuthError(null);
     setAuthMessage(null);
     setConfirmationResendCooldownStatus(null);
     try {
       const result = await resendAccountConfirmation({
-        email: confirmationResendEmail,
+        email: submittedEmail,
         emailConfirmationRedirectTo: getEmailConfirmationRedirectUrl(),
         requestEmailConfirmation,
       });
@@ -860,6 +867,7 @@ export default function SettingsScreen() {
       }
     } finally {
       isResendingConfirmationRef.current = false;
+      setConfirmationResendInFlightEmail(null);
       setSubmittingAction(null);
     }
   };
@@ -1451,7 +1459,7 @@ export default function SettingsScreen() {
                       testID="confirmation-resend-recipient"
                       style={[styles.accountSubtitle, { color: colors.mutedForeground, lineHeight: accountSubtitleLineHeight }]}
                     >
-                      Der Bestätigungslink wird an {confirmationResendEmail} gesendet.
+                      Der Bestätigungslink wird an {confirmationResendDisplayEmail} gesendet.
                     </Text>
                   ) : null}
                   <Pressable
@@ -1556,7 +1564,7 @@ export default function SettingsScreen() {
                     testID="confirmation-resend-recipient"
                     style={[styles.accountSubtitle, { color: colors.mutedForeground, lineHeight: accountSubtitleLineHeight }]}
                   >
-                    Der Bestätigungslink wird an {confirmationResendEmail} gesendet.
+                      Der Bestätigungslink wird an {confirmationResendDisplayEmail} gesendet.
                   </Text>
                   <Pressable
                     accessibilityRole="button"
