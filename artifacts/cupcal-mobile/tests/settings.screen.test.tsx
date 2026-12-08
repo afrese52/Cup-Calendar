@@ -6141,6 +6141,58 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('stellt nach dem Android-App-Neustart den Kontostatus ohne veraltete oder doppelte Ausgabe wieder her', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  let finishSessionCheck!: (
+    result: { data: { session: typeof testSession | null }; error: null },
+  ) => void;
+  auth.getSession.mockImplementation(
+    () => new Promise((resolve) => {
+      finishSessionCheck = resolve;
+    }),
+  );
+  announceForAccessibility.mockClear();
+
+  try {
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => expect(finishSessionCheck).toBeDefined());
+    const loadingStatus = view.getByTestId('account-session-status');
+    expect(loadingStatus.props.accessible).toBe(true);
+    expect(loadingStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(loadingStatus.props.children).toBe('Sitzung wird geprüft …');
+
+    await act(async () => {
+      finishSessionCheck({ data: { session: testSession }, error: null });
+    });
+
+    const restoredStatus = await view.findByTestId('account-session-status');
+    expect(restoredStatus.props.accessible).toBe(true);
+    expect(restoredStatus.props.accessibilityRole).toBe('text');
+    expect(restoredStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(restoredStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+    expect(view.getByText('test@example.invalid')).toBeTruthy();
+
+    const refreshedSession = {
+      ...testSession,
+      access_token: 'restart-restored-refresh-token',
+      expires_in: 7200,
+    };
+    await act(async () => {
+      mockSupabase.__emitAuthStateChange('TOKEN_REFRESHED', refreshedSession);
+      mockSupabase.__emitAuthStateChange('SIGNED_IN', refreshedSession);
+    });
+
+    const finalStatus = view.getByTestId('account-session-status');
+    expect(finalStatus.props.accessibilityLabel).toBe('Angemeldet. test@example.invalid');
+    expect(finalStatus.props.accessibilityLiveRegion).toBe('polite');
+    expect(view.getByText('test@example.invalid')).toBeTruthy();
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test.each(['ios', 'android'] as const)(
   'unterdrückt Statusansagen auf dem verborgenen Info-Tab und zeigt nach der Rückkehr den aktuellen Status auf %s',
   async (platform) => {
