@@ -107,11 +107,17 @@ function csvRow(values: Array<string | number | null>) {
   return values.map(quoteCsvCell).join(';');
 }
 
-export function buildSearchConsoleCsv(
+export type SearchConsoleExportCell = string | number | null;
+export type SearchConsoleRowsOptions = {
+  includeCsvImportNotice?: boolean;
+};
+
+export function buildSearchConsoleRows(
   items: SearchConsoleReportItem[],
   periods: SearchConsoleCsvPeriods,
-) {
-  const rows = [csvRow(CSV_HEADERS)];
+  options: SearchConsoleRowsOptions = {},
+): SearchConsoleExportCell[][] {
+  const rows: SearchConsoleExportCell[][] = [CSV_HEADERS];
   const reportPeriods = [
     {
       label: 'Aktuell',
@@ -143,7 +149,7 @@ export function buildSearchConsoleCsv(
       );
 
       if (visibleQueries.length === 0) {
-        rows.push(csvRow([
+        rows.push([
           item.url,
           periodLabel,
           'Keine sichtbaren Suchbegriffe für diesen Zeitraum gemeldet',
@@ -152,12 +158,12 @@ export function buildSearchConsoleCsv(
           null,
           ...canonicalValues,
           ...crawlValues,
-        ]));
+        ]);
         continue;
       }
 
       for (const query of visibleQueries) {
-        rows.push(csvRow([
+        rows.push([
           item.url,
           periodLabel,
           query.query,
@@ -166,11 +172,11 @@ export function buildSearchConsoleCsv(
           query[period.position],
           ...canonicalValues,
           ...crawlValues,
-        ]));
+        ]);
       }
     }
 
-    rows.push(csvRow([
+    rows.push([
       item.url,
       '',
       HIDDEN_QUERIES_NOTICE,
@@ -179,18 +185,28 @@ export function buildSearchConsoleCsv(
       null,
       ...canonicalValues,
       ...crawlValues,
-    ]));
-    rows.push(csvRow([
-      item.url,
-      '',
-      POSITION_IMPORT_NOTICE,
-      null,
-      null,
-      null,
-      ...canonicalValues,
-      ...crawlValues,
-    ]));
+    ]);
+    if (options.includeCsvImportNotice !== false) {
+      rows.push([
+        item.url,
+        '',
+        POSITION_IMPORT_NOTICE,
+        null,
+        null,
+        null,
+        ...canonicalValues,
+        ...crawlValues,
+      ]);
+    }
   }
 
+  return rows;
+}
+
+export function buildSearchConsoleCsv(
+  items: SearchConsoleReportItem[],
+  periods: SearchConsoleCsvPeriods,
+) {
+  const rows = buildSearchConsoleRows(items, periods).map(csvRow);
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }

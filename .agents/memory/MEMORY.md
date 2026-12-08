@@ -5,6 +5,7 @@
 - [EAS-Android-Signaturrechte](eas-android-signing-permissions.md) — Für neue Remote-Keystores braucht der EAS-Zugriff CREATE-Rechte oder zuvor angelegte Signaturdaten.
 - [EAS-Android-JDK-Version](eas-android-jdk-version.md) — Gradle 9.4.1 scheitert mit JVM 11; die EAS-Android-Umgebung braucht Java 17 oder neuer.
 - [Expo-Go-Dateiauswahl](expo-go-file-picker.md) — Android braucht den DocumentPicker-Anzeigenamen; Legacy-Reader unterstützen nicht alle Dokumentanbieter-URIs.
+- [Binäre Expo-Dateien](expo-binary-file-write.md) — Die öffentliche `File`-Klasse schreibt Binärdaten mit `write(Uint8Array)`, nicht mit der ähnlich benannten Low-Level-Methode.
 - [Expo-SQLite-Web-Fallback](expo-sqlite-web-fallback.md) — Ein Laufzeit-Platform-Check verhindert nicht, dass Metro SQLite-WASM fürs Web bündelt.
 - [Manueller CupCal-Terminimport](cupcal-manual-event-import.md) — Der Kalender erhält Termine über den freigegebenen MHT/MHTML-Import, nicht über FortniteAPI.io.
 - [AsyncStorage in Node-Tests](async-storage-node-tests.md) — Node-Tests für den Expo-Speicher brauchen eine Browser-Speicherattrappe und ggf. Default-Export-Auflösung.

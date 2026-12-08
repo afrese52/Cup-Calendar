@@ -286,6 +286,9 @@ importers:
       expo-updates:
         specifier: ~58.0.23
         version: 58.0.23(expo@58.0.23)(react-native@0.88.1(@babel/core@7.29.7)(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       i18n-iso-countries:
         specifier: ^7.14.0
         version: 7.14.0
@@ -4345,6 +4348,9 @@ packages:
 
   fetch-nodeshim@0.4.10:
     resolution: {integrity: sha512-m6I8ALe4L4XpdETy7MJZWs6L1IVMbjs99bwbpIKphxX+0CTns4IKDWJY0LWfr4YsFjfg+z1TjzTMU8lKl8rG0w==}
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   figures@6.1.0:
     resolution: {integrity: sha512-d+l3qxjSesT4V7v2fh+QnmFnUWv9lSpjarhShNTgBOfA0ttejbQUAlHLitbjkoRiDulW0OPoQPYIGhIC8ohejg==}
@@ -10767,6 +10773,8 @@ snapshots:
       picomatch: 4.0.7(patch_hash=49d5dac70d102a49e45c98518ed47887dc5de396f097e3708b20423b2a836da3)
 
   fetch-nodeshim@0.4.10: {}
+
+  fflate@0.8.4: {}
 
   figures@6.1.0:
     dependencies:

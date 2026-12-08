@@ -4,6 +4,7 @@ import { fireEvent, render, waitFor, within } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import type { SearchConsoleReportItem } from '@workspace/api-client-react';
+import { strFromU8, unzipSync } from 'fflate';
 import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import SearchConsoleScreen from '../app/admin/search-console';
@@ -93,7 +94,7 @@ const samplePerformanceTrend = {
 
 jest.mock('@expo/vector-icons', () => ({ Feather: () => null }));
 jest.mock('expo-file-system', () => {
-  const files = new Map<string, { content: string; lastModified: number }>();
+  const files = new Map<string, { content: string; bytes?: Uint8Array; lastModified: number }>();
   const fileInstances = new Map<string, object>();
   let writeError: Error | null = null;
   const File = jest.fn().mockImplementation((_directory, filename) => {
@@ -107,16 +108,21 @@ jest.mock('expo-file-system', () => {
         }
         files.set(uri, { content: '', lastModified: Date.now() });
       }),
-      write: jest.fn((contents: string) => {
+      write: jest.fn((contents: string | Uint8Array) => {
         if (writeError) throw writeError;
         const existingFile = files.get(uri);
         if (existingFile) {
-          files.set(uri, { content: contents, lastModified: Date.now() });
+          files.set(uri, typeof contents === 'string'
+            ? { content: contents, lastModified: Date.now() }
+            : { content: '', bytes: contents, lastModified: Date.now() });
         }
       }),
       delete: jest.fn(() => files.delete(uri)),
       get content() {
         return files.get(uri)?.content;
+      },
+      get bytes() {
+        return files.get(uri)?.bytes;
       },
       get lastModified() {
         return files.get(uri)?.lastModified ?? null;
@@ -275,7 +281,10 @@ async function renderCanonicalReport(
   return view;
 }
 
-async function renderShareableNativeReport() {
+async function renderShareableNativeReport(canonicals = {
+  googleCanonical: null as string | null,
+  userCanonical: null as string | null,
+}) {
   mockFetch
     .mockResolvedValueOnce(Response.json({
       configured: true,
@@ -293,8 +302,8 @@ async function renderShareableNativeReport() {
           indexingState: 'INDEXING_ALLOWED',
           lastCrawlTime: null,
           pageFetchState: 'SUCCESSFUL',
-          googleCanonical: null,
-          userCanonical: null,
+          googleCanonical: canonicals.googleCanonical,
+          userCanonical: canonicals.userCanonical,
           canonicalHistory: { firstDetectedAt: null, lastChangedAt: null, entries: [] },
           crawlStatusHistory: { problemStartedAt: null, problemLastChangedAt: null },
         },
@@ -679,6 +688,114 @@ test.each(['ios', 'android'] as const)(
     );
   },
 );
+
+test('teilt eine echte XLSX-Datei mit getrennten Spalten und numerischen Positionen', async () => {
+  const { view, periods } = await renderShareableNativeReport({
+    userCanonical: 'https://cupcal.af-software.app/',
+    googleCanonical: 'https://www.cupcal.af-software.app/',
+  });
+
+  await fireEvent.press(view.getByLabelText('Suchbericht als Excel-Datei exportieren'));
+
+  await waitFor(() => {
+    expect(Sharing.shareAsync).toHaveBeenCalledWith(
+      expect.stringMatching(/^file:\/\/\/cache\/cupcal-suchbegriffe-.*\.xlsx$/),
+      expect.objectContaining({
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        UTI: 'org.openxmlformats.spreadsheetml.sheet',
+      }),
+    );
+  });
+
+  const mockFileModule = jest.requireMock('expo-file-system') as {
+    File: jest.Mock & {
+      mock: { results: Array<{ value: { uri: string; name: string; bytes?: Uint8Array } }> };
+    };
+  };
+  const file = mockFileModule.File.mock.results.at(-1)?.value as
+    | { uri: string; name: string; bytes?: Uint8Array }
+    | undefined;
+  expect(file?.name).toMatch(
+    new RegExp(`^cupcal-suchbegriffe-${periods.startDate}-${periods.endDate}-\\d+-\\d+\\.xlsx$`),
+  );
+  expect(file?.bytes).toBeInstanceOf(Uint8Array);
+
+  const workbook = unzipSync(file!.bytes!);
+  expect(workbook['[Content_Types].xml']).toBeInstanceOf(Uint8Array);
+  const sheet = strFromU8(workbook['xl/worksheets/sheet1.xml']!);
+  expect(sheet).toContain('Seite');
+  expect(sheet).toContain('Website-Canonical');
+  expect(sheet).toContain('Canonical-Status');
+  expect(sheet).toContain('Mädchen Cup');
+  expect(sheet).toContain('https://www.cupcal.af-software.app/');
+  expect(sheet).toContain('https://cupcal.af-software.app/');
+  expect(sheet).toContain(
+    '<c r="D2"><v>12</v></c><c r="E2"><v>80</v></c><c r="F2"><v>4.2</v></c>',
+  );
+  expect(sheet).not.toContain('Excel: Daten &gt; Aus Text/CSV');
+  expect(sheet).toContain(
+    '<c r="I2" t="inlineStr"><is><t xml:space="preserve">Abweichend</t></is></c>',
+  );
+});
+
+test('lädt den Suchbericht im Web mit XLSX-Dateityp herunter', async () => {
+  const originalPlatformOS = Platform.OS;
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const createObjectUrlDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+  const anchor = {
+    href: '',
+    download: '',
+    click: jest.fn(),
+    remove: jest.fn(),
+  };
+  const createObjectURL = jest.fn((_value: Blob | MediaSource) => 'blob:cupcal-xlsx');
+  const mockDocument = {
+    createElement: jest.fn(() => anchor),
+    body: { appendChild: jest.fn() },
+  };
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: mockDocument,
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { setTimeout: jest.fn() },
+  });
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: createObjectURL as typeof URL.createObjectURL,
+  });
+
+  let view: Awaited<ReturnType<typeof renderScreen>> | undefined;
+  try {
+    const report = await renderShareableNativeReport();
+    view = report.view;
+    await fireEvent.press(view.getByLabelText('Suchbericht als Excel-Datei exportieren'));
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob | undefined;
+    expect(blob?.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(anchor.download).toBe(
+      `cupcal-suchbegriffe-${report.periods.startDate}-${report.periods.endDate}.xlsx`,
+    );
+    expect(anchor.click).toHaveBeenCalledTimes(1);
+    expect(mockDocument.body.appendChild).toHaveBeenCalledWith(anchor);
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+    const workbook = unzipSync(new Uint8Array(await blob!.arrayBuffer()));
+    expect(workbook['xl/worksheets/sheet1.xml']).toBeInstanceOf(Uint8Array);
+  } finally {
+    if (view) await view.unmount();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor);
+    else Reflect.deleteProperty(globalThis, 'document');
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (createObjectUrlDescriptor) Object.defineProperty(URL, 'createObjectURL', createObjectUrlDescriptor);
+    else Reflect.deleteProperty(URL, 'createObjectURL');
+  }
+});
 
 test('bewahrt zusammengesetzte und kombinierte Akzente in der geteilten Exportdatei', async () => {
   const url = 'https://cupcal.af-software.app/turnierkalender-app/';
