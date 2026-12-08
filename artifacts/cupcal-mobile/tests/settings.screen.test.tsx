@@ -2067,6 +2067,74 @@ test('zeigt nach bestätigter Registrierung auch nach Abmeldung keine alte Versa
   expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
 });
 
+test('löscht eine verspätet gespeicherte Registrierungsadresse nach bestätigter Sitzung erneut', async () => {
+  const storageMock = jest.requireMock('@react-native-async-storage/async-storage') as {
+    __values: Map<string, string>;
+    default: {
+      setItem: {
+        getMockImplementation: () =>
+          ((key: string, value: string) => Promise<void>) | undefined;
+        mockImplementation: (
+          implementation: (key: string, value: string) => Promise<void>,
+        ) => unknown;
+      };
+    };
+  };
+  const originalSetItem = storageMock.default.setItem.getMockImplementation();
+  let finishPendingSave: (() => void) | undefined;
+  let pendingSaveCompleted = false;
+  storageMock.default.setItem.mockImplementation((key, value) => {
+    if (key === PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY) {
+      return new Promise<void>((resolve) => {
+        finishPendingSave = () => {
+          if (pendingSaveCompleted) return;
+          pendingSaveCompleted = true;
+          storageMock.__values.set(key, value);
+          resolve();
+        };
+      });
+    }
+    storageMock.__values.set(key, value);
+    return Promise.resolve();
+  });
+  const view = await openSettings();
+
+  try {
+    await fireEvent.press(view.getByTestId('auth-mode-toggle'));
+    await enterCredentials(view);
+    await fireEvent.press(view.getByTestId('auth-submit-button'));
+    await waitFor(() => expect(finishPendingSave).toBeDefined());
+    expect(await view.findByTestId('registration-resend-confirmation-button')).toBeTruthy();
+
+    const confirmedSession = {
+      ...testSession,
+      user: {
+        ...testSession.user,
+        email_confirmed_at: '2026-11-14T12:00:00.000Z',
+      },
+    };
+    await act(async () => mockSupabase.__emitAuthStateChange('SIGNED_IN', confirmedSession));
+    expect(view.getByTestId('account-session-status').props.children).toBe('Angemeldet');
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+    await waitFor(() => {
+      expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
+    });
+
+    await act(async () => finishPendingSave?.());
+
+    expect(storageMock.__values.has(PENDING_ACCOUNT_CONFIRMATION_EMAIL_KEY)).toBe(false);
+    expect(view.queryByTestId('registration-resend-confirmation-button')).toBeNull();
+  } finally {
+    await act(async () => {
+      finishPendingSave?.();
+      view.unmount();
+    });
+    storageMock.default.setItem.mockImplementation(originalSetItem ?? (async (key, value) => {
+      storageMock.__values.set(key, value);
+    }));
+  }
+});
+
 test('behält nach bestätigter Sitzung trotz verspäteter Registrierungsantwort den Anmeldestatus', async () => {
   let finishSignUp!: (result: { data: { session: null }; error: null }) => void;
   auth.signUp.mockImplementation(
