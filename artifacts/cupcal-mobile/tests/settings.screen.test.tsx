@@ -4919,6 +4919,34 @@ test.each([
   expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
 });
 
+test('zeigt den Adresshinweis bei 200 Prozent Schrift auf kleinem Display vollständig und erreichbar', async () => {
+  const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
+  Dimensions.set({
+    window: compactDimensions,
+    screen: compactDimensions,
+  });
+
+  const view = await openSettings();
+  const scrollView = view.getByTestId('settings-scroll-view');
+  const compactScreen = within(scrollView);
+  const emailInput = compactScreen.getByTestId('auth-email-input');
+  const resendButton = compactScreen.getByTestId('resend-confirmation-button');
+  const hint = within(resendButton).getByText('Zuerst E-Mail-Adresse eingeben');
+
+  expect(Dimensions.get('window')).toMatchObject({ width: 320, height: 480, fontScale: 2 });
+  expect(emailInput.props.value).toBe('');
+  expect(scrollView.props.scrollEnabled).toBe(true);
+  expect(resendButton.props.accessibilityRole).toBe('button');
+  expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true });
+  expect(resendButton.props.accessibilityLabel).toBe(
+    'Gib zuerst eine E-Mail-Adresse ein, um den Bestätigungslink erneut zu senden',
+  );
+  expect(hint.props.allowFontScaling).not.toBe(false);
+  expect(hint.props.numberOfLines).toBeUndefined();
+  expect(hint.props.ellipsizeMode).toBeUndefined();
+  expect(StyleSheet.flatten(resendButton.props.style).minHeight).toBeGreaterThanOrEqual(40);
+});
+
 test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async () => {
   const originalPlatformOS = Platform.OS;
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
