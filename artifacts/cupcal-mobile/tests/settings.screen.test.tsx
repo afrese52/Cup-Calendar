@@ -5041,6 +5041,7 @@ test('zeigt den Adresshinweis bei 200 Prozent Schrift auf kleinem Display vollst
 test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async () => {
   const originalPlatformOS = Platform.OS;
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const normalizedEmail = 'test@example.invalid';
   const mockedSupabase = jest.requireMock('@/services/supabase') as {
     requestEmailConfirmation: jest.Mock;
   };
@@ -5056,10 +5057,15 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
   let view: Awaited<ReturnType<typeof render>> | undefined;
   try {
     view = await openSettings();
-    await fireEvent.changeText(view.getByTestId('auth-email-input'), 'test@example.invalid');
+    await fireEvent.changeText(view.getByTestId('auth-email-input'), `  ${normalizedEmail}  `);
 
     await fireEvent.press(view.getByTestId('resend-confirmation-button'));
 
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenNthCalledWith(
+      1,
+      normalizedEmail,
+      'cupcal-test://auth/confirm',
+    );
     const errorMessage = await view.findByTestId('auth-error-message');
     expect(errorMessage.props.accessibilityRole).toBe('alert');
     expect(errorMessage.props.children).toBe(
@@ -5069,6 +5075,11 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
     expect(view.queryByTestId('confirmation-resend-cooldown-status')).toBeNull();
     expect(view.queryByText(/Erneut senden in \d+ Sekunden/)).toBeNull();
     expect(storageMock.__values.has(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY)).toBe(false);
+    expect(view.getByTestId('confirmation-resend-recipient').props.children).toEqual([
+      'Der Bestätigungslink wird an ',
+      normalizedEmail,
+      ' gesendet.',
+    ]);
     const resendButton = view.getByTestId('resend-confirmation-button');
     expect(resendButton.props.accessibilityState).toMatchObject({ disabled: false, busy: false });
     expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
@@ -5076,6 +5087,10 @@ test('zeigt einen Fehler beim erneuten Anfordern des Bestätigungslinks', async 
     await fireEvent.press(resendButton);
 
     expect(mockedSupabase.requestEmailConfirmation).toHaveBeenCalledTimes(2);
+    expect(mockedSupabase.requestEmailConfirmation).toHaveBeenLastCalledWith(
+      normalizedEmail,
+      'cupcal-test://auth/confirm',
+    );
     expect(await view.findByText(
       'Wenn dein Konto noch nicht bestätigt ist, erhältst du in Kürze einen neuen Bestätigungslink.',
     )).toBeTruthy();
