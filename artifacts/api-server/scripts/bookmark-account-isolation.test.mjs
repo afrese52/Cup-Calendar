@@ -590,6 +590,20 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
     const anonymousRealtimeChange = new Promise((resolve) => {
       resolveAnonymousChange = resolve;
     });
+    let resolveAnonymousUnfilteredSubscribed;
+    let rejectAnonymousUnfilteredSubscription;
+    const anonymousUnfilteredSubscribed = new Promise((resolve, reject) => {
+      resolveAnonymousUnfilteredSubscribed = resolve;
+      rejectAnonymousUnfilteredSubscription = reject;
+    });
+    let resolveAnonymousUnfilteredAccountAChange;
+    const anonymousUnfilteredAccountAChange = new Promise((resolve) => {
+      resolveAnonymousUnfilteredAccountAChange = resolve;
+    });
+    let resolveAnonymousUnfilteredAccountBChange;
+    const anonymousUnfilteredAccountBChange = new Promise((resolve) => {
+      resolveAnonymousUnfilteredAccountBChange = resolve;
+    });
     let resolveForeignAccountChange;
     const foreignAccountRealtimeChange = new Promise((resolve) => {
       resolveForeignAccountChange = resolve;
@@ -673,6 +687,34 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
           rejectAnonymousSubscription(
             error ?? new Error(`Anonymer Realtime-Status: ${status}`),
+          );
+        }
+      });
+    const anonymousUnfilteredRealtimeChannel = anonymousClient
+      .channel(`anonymous-unfiltered-bookmark-test-${randomUUID()}`, {
+        config: { postgres_changes_options: { wait: true } },
+      })
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_event_bookmarks",
+        },
+        (payload) => {
+          if (payload.new?.event_id === realtimeEventId) {
+            resolveAnonymousUnfilteredAccountAChange(payload);
+          }
+          if (payload.new?.event_id === foreignAccountEventId) {
+            resolveAnonymousUnfilteredAccountBChange(payload);
+          }
+        },
+      )
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") resolveAnonymousUnfilteredSubscribed();
+        if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
+          rejectAnonymousUnfilteredSubscription(
+            error ?? new Error(`Anonymer ungefilterter Realtime-Status: ${status}`),
           );
         }
       });
@@ -768,6 +810,10 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
           "Anonymer Client konnte Realtime nicht abonnieren.",
         ),
         waitForSignal(
+          anonymousUnfilteredSubscribed,
+          "Anonymer Client konnte Realtime ohne Kontofilter nicht abonnieren.",
+        ),
+        waitForSignal(
           accountASubscribed,
           "Konto A konnte Realtime nicht abonnieren.",
         ),
@@ -797,6 +843,10 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         anonymousRealtimeChange,
         "Anonymer Client erhielt eine Favoritenänderung.",
       );
+      await assertNoSignal(
+        anonymousUnfilteredAccountAChange,
+        "Anonymer Client erhielt ohne Kontofilter eine Favoritenänderung von Konto A.",
+      );
 
       const foreignAccountSync = await sync(accountB.client, foreignAccountEventId, true);
       assert.ifError(foreignAccountSync.error);
@@ -808,6 +858,10 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
         assertNoSignal(
           unfilteredForeignAccountRealtimeChange,
           "Konto A erhielt ohne Kontofilter eine Favoritenänderung von Konto B.",
+        ),
+        assertNoSignal(
+          anonymousUnfilteredAccountBChange,
+          "Anonymer Client erhielt ohne Kontofilter eine Favoritenänderung von Konto B.",
         ),
         assertNoSignal(
           foreignFilterAccountRealtimeChange,
@@ -827,6 +881,7 @@ test("RPC schützt Konten und synchronisiert eine zweite Gerätesitzung", async 
       await Promise.all([
         secondDevice.removeChannel(realtimeChannel),
         anonymousClient.removeChannel(anonymousRealtimeChannel),
+        anonymousClient.removeChannel(anonymousUnfilteredRealtimeChannel),
         accountA.client.removeChannel(accountARealtimeChannel),
         accountA.client.removeChannel(unfilteredAccountARealtimeChannel),
         accountA.client.removeChannel(foreignFilterAccountARealtimeChannel),
