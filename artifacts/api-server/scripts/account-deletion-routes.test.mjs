@@ -215,6 +215,31 @@ test("beide Kontolösch-Endpunkte antworten mit fehlendem oder zu schwachem Schl
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, currentSigningKey)?.sub, authenticatedUserId);
     assert.equal(verifyAccountDeletionToken(issued.confirmationToken, previousSigningKey), null);
 
+    const stateBeforeIncompleteConfirmation = captureMockState();
+    const deletionsBeforeIncompleteConfirmation = deletionRequests.length;
+    for (const [label, body] of [
+      ["fehlendes Token", {}],
+      ["leeres Token", { confirmationToken: "" }],
+      ["falsch formatiertes Token", { confirmationToken: "not-a-signed-token" }],
+    ]) {
+      const incompleteConfirmationResponse = await originalFetch(`${baseUrl}/confirm`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(incompleteConfirmationResponse.status, 400, `${label} muss zurückgewiesen werden.`);
+      assert.equal(
+        deletionRequests.length,
+        deletionsBeforeIncompleteConfirmation,
+        `${label} darf keinen Supabase-DELETE-Aufruf auslösen.`,
+      );
+      assert.deepEqual(
+        captureMockState(),
+        stateBeforeIncompleteConfirmation,
+        `${label} muss Konto und Favoriten unverändert lassen.`,
+      );
+    }
+
     const confirmationBody = JSON.stringify({ confirmationToken: issued.confirmationToken });
     const stateBeforeUnavailableSessionCheck = captureMockState();
     const deletionsBeforeUnavailableSessionCheck = deletionRequests.length;
