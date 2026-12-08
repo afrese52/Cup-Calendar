@@ -7884,7 +7884,21 @@ test('stellt den Android-Bestätigungs-Countdown nach einem App-Neustart aus der
     });
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(storedAvailableAt - Date.now());
+      jest.setSystemTime(sentAt + 2_000);
+      jest.advanceTimersByTime(1_000);
+    });
+    await waitFor(() => {
+      expect(resendButton.props.accessibilityLabel)
+        .toBe('Bestätigungslink erneut senden. Gesperrt. Noch 27 Sekunden Wartezeit.');
+      expect(resendButton.props.accessibilityState).toMatchObject({ disabled: true, busy: false });
+    });
+
+    expect(Number(
+      storageMock.__values.get(ACCOUNT_CONFIRMATION_RESEND_AVAILABLE_AT_KEY),
+    )).toBe(storedAvailableAt);
+    await act(async () => {
+      jest.setSystemTime(storedAvailableAt + 1_000);
+      jest.advanceTimersByTime(1_000);
     });
     await waitFor(() => {
       expect(resendButton.props.accessibilityLabel).toBe('Bestätigungslink erneut senden');
