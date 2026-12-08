@@ -4919,6 +4919,35 @@ test.each([
   expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
 });
 
+test('macht den gesperrten Bestätigungsversand auf Android verständlich', async () => {
+  const originalPlatformOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  const mockedSupabase = jest.requireMock('@/services/supabase') as {
+    requestEmailConfirmation: jest.Mock;
+  };
+
+  try {
+    const view = await openSettings();
+    const resendButton = view.getByTestId('resend-confirmation-button');
+
+    expect(view.getByTestId('auth-email-input').props.value).toBe('');
+    expect(resendButton.props.accessibilityRole).toBe('button');
+    expect(resendButton.props.accessibilityLabel).toBe(
+      'Gib zuerst eine E-Mail-Adresse ein, um den Bestätigungslink erneut zu senden',
+    );
+    expect(resendButton.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+    expect(within(resendButton).getByText('Zuerst E-Mail-Adresse eingeben')).toBeTruthy();
+
+    await fireEvent.press(resendButton);
+    expect(mockedSupabase.requestEmailConfirmation).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  }
+});
+
 test('zeigt den Adresshinweis bei 200 Prozent Schrift auf kleinem Display vollständig und erreichbar', async () => {
   const compactDimensions = { width: 320, height: 480, scale: 1, fontScale: 2 };
   Dimensions.set({
