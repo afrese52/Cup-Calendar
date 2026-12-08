@@ -110,16 +110,27 @@ async function loadApiApp() {
 
 test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vorschau-Endpunkt", async () => {
   const originalEnv = new Map(
-    ["NODE_ENV", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CUPCAL_IMPORT_ADMIN_EMAILS"]
+    [
+      "NODE_ENV",
+      "SUPABASE_URL",
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "CUPCAL_IMPORT_ADMIN_EMAILS",
+      "CUPCAL_ADMIN_AUTH_TIMEOUT_MS",
+    ]
       .map((key) => [key, process.env[key]]),
   );
   const previousRequire = globalThis.require;
   const databaseOperations = [];
   const importRpcRequests = [];
+  const timedOutAuthResponses = [];
   let failExistingEventsQuery = false;
   const fakeSupabase = createServer((request, response) => {
     response.setHeader("Content-Type", "application/json");
     if (request.url === "/auth/v1/user") {
+      if (request.headers.authorization === "Bearer auth-timeout-preview-token") {
+        timedOutAuthResponses.push(response);
+        return;
+      }
       if (request.headers.authorization === "Bearer auth-disconnect-preview-token") {
         response.destroy();
         return;
@@ -216,6 +227,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     process.env["SUPABASE_URL"] = fakeSupabaseUrl;
     process.env["SUPABASE_SERVICE_ROLE_KEY"] = "test-service-role-key";
     process.env["CUPCAL_IMPORT_ADMIN_EMAILS"] = "admin@cupcal.test";
+    process.env["CUPCAL_ADMIN_AUTH_TIMEOUT_MS"] = "25";
 
     const loaded = await loadApiApp();
     tempDir = loaded.tempDir;
@@ -472,6 +484,25 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     });
     assert.equal(databaseOperations.length, operationsBeforeAuthDisconnectPreview);
 
+    const operationsBeforeAuthTimeoutPreview = databaseOperations.length;
+    const timedOutResponse = await fetch(`${apiUrl}/api/v1/admin/events/import/preview`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer auth-timeout-preview-token",
+        "Content-Type": "text/plain; charset=utf-8",
+      },
+      body: "invalid schedule body",
+    });
+    const timedOutResult = await timedOutResponse.json();
+    assert.equal(timedOutResponse.status, 503, JSON.stringify(timedOutResult));
+    assert.deepEqual(timedOutResult, {
+      error: "Die Anmeldung kann gerade nicht geprüft werden.",
+    });
+    assert.equal(databaseOperations.length, operationsBeforeAuthTimeoutPreview);
+    assert.equal(timedOutAuthResponses.length, 1);
+    for (const response of timedOutAuthResponses) response.destroy();
+    timedOutAuthResponses.length = 0;
+
     const importAccessUnavailableResponse = await fetch(`${apiUrl}/api/v1/admin/import-access`, {
       headers: {
         Authorization: "Bearer auth-outage-preview-token",
@@ -517,6 +548,7 @@ test("liefert Snapshot-Alter und Warnstatus über den authentifizierten Admin-Vo
     );
   } finally {
     if (apiServer?.listening) await closeServer(apiServer);
+    for (const response of timedOutAuthResponses) response.destroy();
     if (fakeSupabase.listening) await closeServer(fakeSupabase);
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
     if (previousRequire === undefined) delete globalThis.require;
