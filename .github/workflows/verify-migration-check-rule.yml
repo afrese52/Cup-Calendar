@@ -39,3 +39,5 @@ jobs:
 
       - name: Workflow-Check mit aktivem GitHub-Regelset vergleichen
         run: node .github/scripts/verify-migration-check-rule.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
