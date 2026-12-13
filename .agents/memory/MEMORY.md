@@ -1,0 +1,60 @@
+- [Google-Play-Zugriff](google-play-access.md) — Blockierter Connector-OAuth kann unabhängig vom funktionierenden direkten Play-Console-Browserzugriff sein.
+- [Expo-Vorschau-Timing](expo-preview-timing.md) — Screenshots direkt nach einem Expo-Neustart können vor dem ersten Web-Bundle leer sein.
+- [EAS- und Replit-GitHub-Zugriff](eas-github-replit-access.md) — EAS-Zugriff auf ein Repository ersetzt nicht die Replit-GitHub-Verbindung fürs Projekt.
+- [GitHub-Agent-API-Zugriff](github-agent-api-status.md) — Aktive GitHub-Synchronisierung belegt nicht, dass Actions- und Environment-Abfragen für den Agenten verfügbar sind.
+- [EAS-Android-Signaturrechte](eas-android-signing-permissions.md) — Für neue Remote-Keystores braucht der EAS-Zugriff CREATE-Rechte oder zuvor angelegte Signaturdaten.
+- [EAS-Android-JDK-Version](eas-android-jdk-version.md) — Gradle 9.4.1 scheitert mit JVM 11; die EAS-Android-Umgebung braucht Java 17 oder neuer.
+- [Expo-Go-Dateiauswahl](expo-go-file-picker.md) — Android braucht den DocumentPicker-Anzeigenamen; Legacy-Reader unterstützen nicht alle Dokumentanbieter-URIs.
+- [Binäre Expo-Dateien](expo-binary-file-write.md) — Die öffentliche `File`-Klasse schreibt Binärdaten mit `write(Uint8Array)`, nicht mit der ähnlich benannten Low-Level-Methode.
+- [Expo-SQLite-Web-Fallback](expo-sqlite-web-fallback.md) — Ein Laufzeit-Platform-Check verhindert nicht, dass Metro SQLite-WASM fürs Web bündelt.
+- [Manueller CupCal-Terminimport](cupcal-manual-event-import.md) — Der Kalender erhält Termine über den freigegebenen MHT/MHTML-Import, nicht über FortniteAPI.io.
+- [AsyncStorage in Node-Tests](async-storage-node-tests.md) — Node-Tests für den Expo-Speicher brauchen eine Browser-Speicherattrappe und ggf. Default-Export-Auflösung.
+- [AsyncStorage-Änderungsreihenfolge](async-storage-mutation-order.md) — Revisionen und Sollwertabgleich verhindern, dass verspätete Löschungen neu gespeicherte Werte entfernen.
+- [Asynchrone Expo-Bildschirmtests](async-expo-screen-tests.md) — React-Native-Testing-Library-14-Renderings und Interaktionen immer awaiten, bevor der Zustand geprüft wird.
+- [Native Fokus in Expo-Bildschirmtests](native-accessibility-focus-tests.md) — Für Fokuswechsel den nativen Handle und AccessibilityInfo-Fokusaufruf im Test gezielt mocken.
+- [Expo-Router-Testdateien](expo-router-test-placement.md) — Bildschirmtests außerhalb von `app/` ablegen, damit Expo sie nicht als Routen bündelt.
+- [Expo-Router-Integrationstests](expo-router-integration-tests.md) — `renderRouter` braucht eigene ungemockte Router-Tests und In-Memory-Routenschlüssel ohne Dateiendung.
+- [Supabase-Projekt-URL](supabase-base-url.md) — Supabase-Clients brauchen die Projektbasis; API-Endpfade können Auth-Fehler wie 401 oder 404 auslösen.
+- [Supabase-PKCE auf nativen Geräten](supabase-native-pkce.md) — `sb_flow_id` wird nur mit aktivierter Flow-ID-Option angehängt; Redirect-Allowlist und Callback müssen den Namen erhalten.
+- [Gesperrte Supabase-Mailvorlage](supabase-locked-email-template.md) — Die Magic-Link-Vorlage kann im CupCal-Supabase-Projekt schreibgeschützt sein; einen unterstützten Rücksprung nicht voraussetzen.
+- [Supabase-Profile für Auth-Konten](supabase-user-profiles.md) — Jedes CupCal-Auth-Konto braucht einen passenden Eintrag in `public.user_profiles`.
+- [Supabase-Migrationen für Live-Tests](supabase-live-migrations.md) — Vor Konto-Isolationstests muss das Live-Schema die lokalen Favoritenmigrationen enthalten.
+- [Supabase-Postgres-Testimages](supabase-postgres-test-images.md) — Beim direkten Image-Start Standard-CMD und Healthcheck erhalten; vorhandene Rollen nur anlegen, nicht ändern.
+- [Supabase-CLI-Migrationstests](supabase-cli-migrations.md) — `supabase start` wendet lokale Migrationen an; `db reset` kann beim Neustart von Kong in dieser Umgebung scheitern.
+- [Supabase-Realtime-Testabos](supabase-realtime-test-subscriptions.md) — `SUBSCRIBED` kann vor aktiver Postgres-Changes-Replikation kommen; lokale E2E-Tests sollen auf die Bestätigung warten.
+- [Supabase-Realtime-Löschidentität](supabase-realtime-delete-identity.md) — Veröffentlichte Favoritentabellen brauchen eine Replica Identity für Updates; eine separate undurchsichtige Kennung schützt Löschpayloads.
+- [Supabase-Passwortregel](supabase-password-policy.md) — Beim CupCal-Passwort-Reset gelten mindestens sechs Zeichen, ohne zusätzliche Zeichenklassen.
+- [Supabase-Retry-After](supabase-retry-after.md) — Die Auth-SDK-Fehler enthalten die HTTP-Header nicht; die Client-Fetch-Schicht muss die Wartezeit in den Fehlertext übernehmen.
+- [Bookmark-Zeitordnung](bookmark-clock-ordering.md) — Favoritenänderungen anhand serverseitiger Revisionen statt Gerätezeitstempeln ordnen.
+- [Favoriten über Geräte hinweg](cross-device-bookmarks.md) — Favoriten gehören zum angemeldeten Konto und sollen auf all seinen Geräten erscheinen.
+- [Zod-Schemas in Node-Tests](zod-schemas-node-tests.md) — Generierte Zod-Schemas direkt aus der TS-Ausgabe importieren, wenn Node den Paketindex mit extensionlosen TS-Exports nicht auflöst.
+- [Zustimmung für alte Gast-Favoriten](legacy-bookmark-consent.md) — Vorhandene lokale Gast-Favoriten dürfen erst nach ausdrücklicher Wahl dem aktuellen Konto zugeordnet werden.
+- [Supabase-Admin-Löschtests](supabase-admin-delete-tests.md) — `auth.admin.deleteUser()` lädt das Konto zuerst per Admin-GET und sendet danach erst das DELETE.
+- [Supabase-Migrationsabgleich](supabase-remote-migration-baseline.md) — Das verbundene Supabase-Schema kann Tabellen ohne Migrationserfassung enthalten; Remote-Migrationen nie blind vollständig erneut ausführen.
+- [Countdown-Screen-Tests](confirmation-cooldown-screen-tests.md) — Countdowns unmounten und AppState-Stubs so isolieren, dass spätere Tests gültige Listener behalten.
+- [Plattformgetrennte Screenreader-Ansagen](password-save-screenreader.md) — Pro Plattform einen Ansageweg nutzen und Sitzungsstatus außerhalb des aktiven Kontotabs stumm halten.
+- [Stabile Daten in Hook-Tests](stable-hook-test-data.md) — Mock-Antwortobjekte für useEffect-Abhängigkeiten müssen über Renderings hinweg referenziell stabil bleiben.
+- [Turnierart-Korrekturprotokoll](tournament-type-audit-history.md) — Audit-Snapshots ohne Fremdschlüssel behalten Einträge auch nach Löschung von Termin oder Konto.
+- [Datenschutz bei Kontoauth-Fehlern](account-auth-error-privacy.md) — Unbekannte Anmelde- und Registrierungsfehler bleiben allgemein; andere Auth-Abläufe behalten ihre bisherige Diagnose.
+- [Favoriten-Sync nach Sitzungswechsel](bookmark-session-generation.md) — Asynchrone Favoritenantworten müssen an die konkrete Anmeldung gebunden und bei Kontowechsel verworfen werden.
+- [Supabase-RLS bei Löschversuchen](supabase-rls-delete-results.md) — Eine von RLS blockierte DELETE-Anfrage kann ohne Fehler null Zeilen zurückgeben; Löschwirkung und Bestand prüfen.
+- [Vite-Assets in Layouttests](vite-assets-layout-tests.md) — Browserchecks für Builds müssen den in `index.html` verwendeten Asset-Präfix mit dem Testserver bereitstellen.
+- [Live-Komprimierung hinter Proxys](cupcal-live-compression-proxy.md) — Die vorgeschaltete Live-Schicht kann Analytics in Identity-HTML einfügen; dekomprimierte und unkomprimierte HTML-Bytes deshalb nicht pauschal gleichsetzen.
+- [Speicherfehler nach Codeaustausch](supabase-session-save-failures.md) — Ein PKCE-Codeaustausch kann serverseitig erfolgreich sein, bevor ein fehlgeschlagenes lokales Schreiben die Sitzung verwirft.
+- [Android-Paketkennung für Play](android-package-id.md) — Wird die App-Kennung nach einem Play-Test geändert, entsteht ein separater Play-Eintrag statt eines Updates.
+- [Supabase-Aufbewahrung nach Upgrade](supabase-retention-activation.md) — Sieben Tage für Backups und Logs sind vereinbart, gelten aber erst nach dem Supabase-Upgrade.
+- [Expo-Release-Manifest prüfen](expo-release-manifest-audits.md) — Native Abhängigkeiten können Rechte ergänzen; für Store-Angaben das fertige AAB statt nur die Expo-Konfiguration prüfen.
+- [Bestätigungslink-Idempotenz](confirmation-link-idempotency.md) — Ein offener Bestätigungsbildschirm muss bereits verarbeitete Linkkennungen auch nach anderen Ereignissen dauerhaft ignorieren.
+- [WebKit-Tests in Replit](webkit-replit-tests.md) — Playwright WebKit braucht GTK unter Xvfb, Nix-Bibliotheken und ein geladenes GIO-TLS-Modul.
+- [Playwright-Chromium in Replit](playwright-chromium-replit.md) — Fehlt Playwrights Browserpaket, kann Replits Chromium unter `/repl/tools/bin/chromium` verfügbar sein.
+- [React-Native-Web-Tastaturtests](react-native-web-keyboard-tests.md) — Den RNW-Tastaturpfad im Screen-Renderer mit echten Pressable-Key-Handlern testen, nicht nur `onClick` aufrufen.
+- [Expo-Geräteautomation](expo-native-automation.md) — Expo Go kann laufen, obwohl kein steuerbares MCP-Gerät verbunden ist; Cloud-Simulatoren sind in fresea nicht verfügbar.
+- [Gerätetests und Task-Fortsetzung](task-queue-device-testing.md) — Echte Gerätetests erst nach Go Live; zugewiesene Tasks und vorab genehmigte Folgeaufgaben automatisch fortsetzen.
+- [Gemischte Schreibrichtungen in Screenreader-Labels](bidi-accessibility-labels.md) — Isoliere fremdsprachige Werte in Labels, damit ein deutscher Präfix ihre Leserichtung nicht beeinflusst.
+- [Recovery nach App-Neustart](password-recovery-restart.md) — Recovery-Berechtigung getrennt von der Sitzung speichern und beim Start an die tatsächlich wiederhergestellte Benutzer-ID binden.
+- [Recovery-Link-Fehlertexte](password-recovery-error-messages.md) — Nur bekannte OAuth-Fehlercodes konkret übersetzen; unbekannte Linkdetails nicht an Nutzer weitergeben.
+- [Supabase-Live-Tests für MHT-Importe](supabase-live-mht-rpc-tests.md) — RPC-Livetests brauchen einen temporären Auth-Nutzer und getrennte Service-Role- und Anmeldeclients.
+- [EAS-Remote-Versionszähler](eas-remote-version-counters.md) — Ein fehlgeschlagener Android-Store-Build kann den Remote-Versionscode bereits erhöhen, obwohl kein AAB entsteht.
+- [Supabase-Recovery-Link-Generierung](supabase-recovery-link-generation.md) — `auth.admin.generateLink` liefert `hashed_token` direkt auf oberster Ebene der Antwort.
+- [CupCal-Kalenderarchiv](cupcal-calendar-archive.md) — Historische Turniere bleiben im Kalenderarchiv; vergangene ICS-Termine werden nur bei ausdrücklich gewähltem Zeitraum importiert.
+- [Supabase-Sitzungen nach Passwortwechsel](supabase-password-change-sessions.md) — Im CupCal-Live-Test wurden Zugriff und Erneuerung der zweiten Sitzung nach dem Passwortwechsel abgewiesen.

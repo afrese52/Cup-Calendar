@@ -1,0 +1,23 @@
+{
+  "strings": [
+    "Lcom/google/android/gms/location/FusedLocationProviderClient;",
+    "Lcom/google/android/gms/common/GoogleApiAvailability;",
+    "Lcom/google/android/gms/tasks/Task;",
+    "Lcom/facebook/react/ReactApplication;",
+    "Lcom/facebook/hermes/HermesExecutor;",
+    "Lcom/facebook/drawee/view/SimpleDraweeView;",
+    "Lcom/facebook/imagepipeline/core/ImagePipeline;",
+    "Lcom/google/firebase/components/Component;"
+  ],
+  "dependencies": [
+    ["com.google.android.gms", "play-services-location", "21.3.0"],
+    ["com.google.android.gms", "play-services-base", "18.5.0"],
+    ["com.google.android.gms", "play-services-basement", "18.4.0"],
+    ["com.google.android.gms", "play-services-tasks", "18.2.0"],
+    ["com.facebook.react", "react-android", "0.88.1"],
+    ["com.facebook.react", "hermes-android", "0.88.1"],
+    ["com.facebook.fresco", "fresco", "3.6.0"],
+    ["com.facebook.android", "facebook-core", "18.0.0"],
+    ["com.google.firebase", "firebase-components", "18.0.0"]
+  ]
+}

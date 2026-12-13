@@ -1,0 +1,198 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "zfgsII0rmf6f9PdIkqG6g"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/store-preview.html"
+type = "html"
+title = "CupCal – Google-Play-Paket"
+description = "Vorschau der deutschen Store-Texte, Grafik und Smartphone-Bilder mit Hinweisen vor einer öffentlichen Veröffentlichung."
+logical_id = "27706d35-4611-498f-932f-6cadf00350bd"
+content_hash = "sha256:87f7f2e9564fa030bfecf28399123b9165452aa17bd87a00aad09295cbbf605e"
+size = 1150794
+mtime_ms = 1795392957578
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/27706d35-4611-498f-932f-6cadf00350bd/6414eddc-8628-4514-8afb-010f32bf2657"
+storage_version_token = "1795392979949113"
+content_type = "text/html"
+
+[[outputs]]
+id = "OGahGJemm67UDggRrSEkX"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/play-icon-512.png"
+type = "image"
+title = "CupCal – App-Symbol 512 × 512"
+description = "Google-Play-Symbol als 32-Bit-PNG mit Alpha."
+logical_id = "72bd502d-259c-4068-8e89-291723bc6879"
+content_hash = "sha256:e799121c72486dd560b7639eef72b01ca60abc337006e15dc7260b2d844a907f"
+size = 302275
+mtime_ms = 1795392736169
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/72bd502d-259c-4068-8e89-291723bc6879/fb5132c9-699c-4a22-9994-768f6d3bfc08"
+storage_version_token = "1795392991862544"
+content_type = "image/png"
+
+[[outputs]]
+id = "0Etgkxez2VrPilrzRDxdY"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/feature-graphic-1024x500.jpg"
+type = "image"
+title = "Korrigierte CupCal-Featuregrafik"
+description = "Der Telefonbildschirm enthält jetzt die korrigierte Kalenderaufnahme mit mittig ausgerichteter Menükurve."
+logical_id = "88fa3b7e-26b0-4ef9-90e8-1a219703c7cc"
+content_hash = "sha256:b70bf4947a0c510c6da87de3784555a2a08c546d25684e3588f88274df372df6"
+size = 118719
+mtime_ms = 1795432487310
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/88fa3b7e-26b0-4ef9-90e8-1a219703c7cc/e4822418-07fa-4f79-b721-98a81d15e746"
+storage_version_token = "1795432517939968"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "pDRWA_6Vsavl4FtM8Mr4W"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/screenshots/play-phone-01-calendar.png"
+type = "image"
+title = "CupCal – Kalender-Vorschau"
+description = "Smartphone-Screenshot 9:16 aus der aktuellen App-Vorschau; vor Veröffentlichung mit Android und Berliner Gerätezeit neu aufnehmen."
+logical_id = "fc1a0f57-b6ce-4276-a1e4-6723211cd380"
+content_hash = "sha256:de57527221e53e3c02acb893ced34160d5c1dea3ca701f8ec623d82cc5e1690f"
+size = 181748
+mtime_ms = 1795392736415
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/fc1a0f57-b6ce-4276-a1e4-6723211cd380/b267b10d-05f4-4957-b49b-83ab24e05684"
+storage_version_token = "1795392993247904"
+content_type = "image/png"
+
+[[outputs]]
+id = "ztWNT5n8PnLBYx3NTxb45"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/screenshots/play-phone-03-account.png"
+type = "image"
+title = "CupCal – Konto-Vorschau"
+description = "Smartphone-Screenshot der Info- und Kontoansicht aus der aktuellen App-Vorschau."
+logical_id = "cc7ea5fa-61b0-4624-ba6a-7e9b8d10fda9"
+content_hash = "sha256:25aa9c60d7379e1bab8f5db09354286580b288dc225ef80028281bb653044d34"
+size = 116584
+mtime_ms = 1795392736896
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/cc7ea5fa-61b0-4624-ba6a-7e9b8d10fda9/4ea8db42-e39a-447e-a6b7-ded1faddf15c"
+storage_version_token = "1795392993947685"
+content_type = "image/png"
+
+[[outputs]]
+id = "pGfg_CuCEijwJYWGG3Lf0"
+uri = "file://.local/outputs/cupcal-status-cta-funnel.chart.json"
+type = "unspecified"
+title = "CupCal: Status-CTA-Auswertung"
+description = "Aggregierte Funnel-Daten der letzten sieben Tage; die zugehörige visualisierte Auswertung wird anschließend bereitgestellt."
+logical_id = "ff4410e5-1823-46b9-b78e-5b8c04f6f019"
+content_hash = "sha256:0a47a4ed992978929f29b996faebac03cc4a2bbfc369030d44e5a86ad17e541d"
+size = 218
+mtime_ms = 1795451562966
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/ff4410e5-1823-46b9-b78e-5b8c04f6f019/a2baf786-4d0d-4c24-a48c-90de352a24ac"
+storage_version_token = "1795451563859244"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "AebZ7qTbmzkuDejj1-rpA"
+uri = "file://.local/outputs/cupcal-status-cta-funnel.chart.html"
+type = "text"
+title = "Drei Hero-Klickbesuche sahen den Verfügbarkeitsbereich."
+description = "Funnel der letzten sieben Tage: 3 CTA-Besuche, 3 Besuche mit Bereichsansicht und 2 Ansichten nach dem Klick. Kleine Stichprobe."
+logical_id = "76b830a0-db43-4745-8c99-b7430da6214c"
+content_hash = "sha256:ac70b18d6fcef085d5fc0cdde5d6e64d09bf016bf212dd1569d452b8104e1619"
+size = 3272
+mtime_ms = 1795451579566
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/76b830a0-db43-4745-8c99-b7430da6214c/e366ebaa-5f2b-4791-bbd7-7eb42d6656e2"
+storage_version_token = "1795451579902953"
+content_type = "text/html;profile=replit-chart"
+
+[[outputs]]
+id = "qPmup6dyGc0XDCHYdVXCl"
+uri = "file://generated-artifacts/cupcal-upload-certificate.pem"
+type = "unspecified"
+title = "CupCal-Upload-Zertifikat"
+description = "Öffentliches Zertifikat des aktuellen EAS-AABs für die Anfrage zum Google-Play-Upload-Schlüssel-Reset."
+logical_id = "cb7963ee-bb31-4b06-af83-6bde9e66b5ad"
+content_hash = "sha256:350465e8971e67f1720664c92f1a5c14e06df31045c0fa6c8d47875b91859a16"
+size = 1164
+mtime_ms = 1795563933859
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/cb7963ee-bb31-4b06-af83-6bde9e66b5ad/3cb3b65c-8f07-434e-8bcb-85a90f9eb4e3"
+storage_version_token = "1795563948642249"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "esFtMvGICq82l98IR56JA"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/RELEASE-AAB-AUDIT-DE.md"
+type = "text"
+title = "Prüfbericht zum hochgeladenen CupCal-AAB"
+description = "Statische Prüfung: leere Supabase-Konfiguration, tatsächliche Berechtigungen, Paketkennung und offene Punkte vor der Store-Erklärung."
+logical_id = "746797f6-4a4b-49ef-8287-9c0e31cdf9f4"
+content_hash = "sha256:65ad480d6b8d38c9f4cda845687bc7709082e7cbaa4815cb6de7da8cd6ed43b3"
+size = 5911
+mtime_ms = 1795688809096
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/746797f6-4a4b-49ef-8287-9c0e31cdf9f4/f6726a65-878a-4a9f-9720-51fa780b6bc6"
+storage_version_token = "1795688836697036"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "BBA9CNYUeKhcgA-AMWubG"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/ADVERTISING-ID-AUDIT-DE.md"
+type = "text"
+title = "Prüfbericht zur Werbe-ID-Erklärung"
+description = "Geprüftes Release-AAB, vorbereitete Nein-Antwort und verbleibender Play-Console-Nachweis."
+logical_id = "17c2fe78-e605-4fd3-bbc8-694b9bdc1a03"
+content_hash = "sha256:f501bbab8228309b91a1ee9c7ee949f2a16382c9b755f3c72e6b39dc5786bd3b"
+size = 10114
+mtime_ms = 1795771166073
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/17c2fe78-e605-4fd3-bbc8-694b9bdc1a03/58293155-517a-469b-87f6-56360f9ba351"
+storage_version_token = "1795771195421119"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "pUTEmrwIuDQDb-_73JONg"
+uri = "file://generated-artifacts/cupcal-search-console-import-check.csv"
+type = "table"
+title = "CSV-Testdatei für Excel und Google Tabellen"
+description = "Enthält deutsche Umlaute, Anführungszeichen, Canonical-Adressen und alle drei Statusfälle für den echten Importtest."
+logical_id = "ca149d8d-0065-460b-8a21-8f72988e9701"
+content_hash = "sha256:bf1ab95794e03fe1e30d49239358409f77d4e502b6efa92f475912e26227e30c"
+size = 2767
+mtime_ms = 1795906386381
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/ca149d8d-0065-460b-8a21-8f72988e9701/bcde3183-e96b-4d50-a3b1-20cf0e6fab46"
+storage_version_token = "1795906780249690"
+content_type = "text/csv"
+
+[[outputs]]
+id = "263NrPr8TArGjGXc-Pqp5"
+uri = "file://generated-artifacts/CupCal-1.0.0-7.aab"
+type = "unspecified"
+title = "CupCal Android AAB 1.0.0 (7)"
+description = "Signiertes Produktions-App-Bundle für de.cup.calendar. Paketkennung, Werbe-ID-Berechtigungen und SDK-Marker wurden geprüft; nicht an Google Play übermittelt."
+logical_id = "6faf9025-a41f-4a93-a561-64025ba814da"
+content_hash = "sha256:cdc2a85ffa1c3f6b948506b910a5fdce1307ec79e109faf0f680e68d7335334a"
+size = 82247907
+mtime_ms = 1796421115023
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/6faf9025-a41f-4a93-a561-64025ba814da/ea2bb8ac-fc66-44bf-a23b-f4710d90517f"
+storage_version_token = "1796421143829609"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zQUfNsvZdQs35XyqKYG4M"
+uri = "file://artifacts/cupcal-mobile/store-assets/google-play/feature-graphic-cupcal-1024x500.jpg"
+type = "image"
+title = "CupCal Google-Play-Vorstellungsgrafik"
+description = "JPEG in exakt 1024 × 500 Pixeln und 114 KB. Mit CupCal-Farben, echtem App-Screenshot und Community-Projekt-Hinweis; bereit für den Upload in die Play Console."
+logical_id = "f88767ca-e3df-45f8-ab2e-1c304490398b"
+content_hash = "sha256:393c7de0f5f437c3af7506bcb767bcced160e58fd64cd1c941cff735941f8b95"
+size = 114146
+mtime_ms = 1796423838612
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/f88767ca-e3df-45f8-ab2e-1c304490398b/a19d2c9a-5441-44f1-9075-e1de2dbe4440"
+storage_version_token = "1796423880048722"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bgNkWK-Gqnfj0FX8UBo-B"
+uri = "file://generated-artifacts/cupcal-arabic-query-import-check.csv"
+type = "table"
+title = "CSV-Test für Excel und Google Tabellen"
+description = "Originalgetreuer CupCal-CSV-Export mit arabisch-lateinischem Suchbegriff, Jahreszahl, URL, Semikolon und Anführungszeichen."
+logical_id = "40564f27-f04b-487a-941e-e87122da4719"
+content_hash = "sha256:a5dd3ea716523d6a2e0543ac03090e451f0e790a7c1271b9a93cc68ba5abf728"
+size = 2309
+mtime_ms = 1796651607470
+storage_uri = "gcs://replit-rams-assets-archer/rams/assets/repl:fba06988-5dc0-49ce-a88d-6c2b15091cfa/40564f27-f04b-487a-941e-e87122da4719/d344f6e3-aac6-416b-a6e2-fa8d638d98d8"
+storage_version_token = "1796651614584217"
+content_type = "text/csv"

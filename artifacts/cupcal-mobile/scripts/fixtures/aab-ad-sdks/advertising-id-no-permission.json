@@ -1,0 +1,10 @@
+{
+  "strings": [
+    "Lcom/google/android/gms/ads/identifier/AdvertisingIdClient;",
+    "getAdvertisingIdInfo",
+    "AdvertisingIdClient$Info"
+  ],
+  "dependencies": [
+    ["com.google.android.gms", "play-services-ads-identifier", "18.2.0"]
+  ]
+}

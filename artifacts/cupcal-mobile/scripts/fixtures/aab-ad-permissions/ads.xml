@@ -1,0 +1,8 @@
+<manifest xmlns:a="http://schemas.android.com/apk/res/android" package="de.cup.calendar.feature">
+  <uses-permission a:name="com.google.android.gms.permission.AD_ID" a:maxSdkVersion="32" />
+  <uses-permission-sdk-23 a:name="android.permission.ACCESS_ADSERVICES_AD_ID" />
+  <uses-permission a:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" />
+  <uses-permission a:name="android.permission.ACCESS_ADSERVICES_TOPICS" />
+  <uses-permission a:name="android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE" />
+  <uses-permission a:name="android.permission.ACCESS_ADSERVICES_FUTURE_PERMISSION" />
+</manifest>

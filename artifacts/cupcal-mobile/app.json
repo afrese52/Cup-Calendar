@@ -1,0 +1,71 @@
+{
+  "expo": {
+    "name": "CupCal: Kalender für FN",
+    "slug": "cupcol-for-fn",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/112401ab-4241-4e9c-b7c8-857b508ceb05"
+    },
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "cupcal-android",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/images/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090e17"
+    },
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "de.cup.calendar",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#090e17"
+      },
+      "softwareKeyboardLayoutMode": "pan",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/images/icon.png",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "CupCal nutzt deinen ungefähren Standort nur auf deinem Gerät, um die nächstgelegene Fortnite-Turnierregion auszuwählen. Standortkoordinaten werden weder gespeichert noch übertragen. Du kannst die Region auch manuell wählen.",
+          "isIosReducedAccuracyByDefault": true
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "112401ab-4241-4e9c-b7c8-857b508ceb05"
+      }
+    }
+  }
+}
