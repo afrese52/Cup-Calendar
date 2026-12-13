@@ -34,7 +34,7 @@ jobs:
           version: 10.26.1
 
       - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile --filter "@workspace/api-server..."
+        run: pnpm install --frozen-lockfile --filter "@workspace/api-server..." --filter "@workspace/cupcal-mobile..."
 
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install --yes postgresql-client
